@@ -1,0 +1,201 @@
+package org.firstinspires.ftc.teamcode.lr1.bench;
+
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+
+import org.firstinspires.ftc.teamcode.lr1.CsvLog;
+import org.firstinspires.ftc.teamcode.lr1.FlywheelController;
+import org.firstinspires.ftc.teamcode.lr1.LR1Names;
+import org.firstinspires.ftc.teamcode.lr1.ReadyGate;
+import org.firstinspires.ftc.teamcode.lr1.ShotAnalyzer;
+import org.firstinspires.ftc.teamcode.lr1.TunableParams;
+
+/*
+ * TEST_PLAN S-cal / S1 / S2 on the bench: shooter (6000 RPM, belt 1:1, 2 Hogbacks + 2 steel flywheels) on the printed
+ * shooter side plates bolted to a board. Needs "shooter"; uses "kicker" (feed) and "blocker" if configured.
+ *
+ *   Y          flywheel ON / OFF                 X   next RPM preset (2442 .. 3400)
+ *   RB (hold)  kicker feeds (only once READY if gate = ON; the blocker retracts first and waits 0.71 s)
+ *   B          flywheel OFF now                  BACK  reset the shot statistics
+ *   D-pad      rpm, controller (swCtl ON = our FlywheelController, OFF = the hub's velocity PIDF) and gains
+ *
+ * Every loop is logged (/sdcard/FIRST/lr1/shooter_*.csv, typically 150-300 Hz); every shot is a row in shots_*.csv.
+ */
+@TeleOp(name = "LR1 S-cal Shooter Speed + Scatter", group = "LR1 Bench")
+public class LR1BenchShooter extends LR1BenchBase {
+
+    private static double rpmToTps(double rpm) {
+        return rpm * LR1Names.TICKS_6000 / 60.0;
+    }
+
+    private static double tpsToRpm(double tps) {
+        return tps * 60.0 / LR1Names.TICKS_6000;
+    }
+
+    @Override
+    public void runOpMode() {
+        if (!setUp("LR1 S-cal Shooter", LR1Names.SHOOTER)) {
+            return;
+        }
+        DcMotorEx sh = hw.shooter;
+        TunableParams p = new TunableParams()
+                .add("rpm", 2700, 25, 500, 5800, "%.0f")
+                .addSwitch("swCtl", true)
+                .add("kV_x1e4", 1e4 / 2800.0, 0.05, 1.0, 8.0, "%.2f")
+                .add("kS", 0.02, 0.005, 0.0, 0.2, "%.3f")
+                .add("kP_x1e3", 2.0, 0.25, 0.0, 30.0, "%.2f")
+                .add("kI_x1e3", 2.0, 0.25, 0.0, 30.0, "%.2f")
+                .add("hubP", 1.2, 0.1, 0.0, 50.0, "%.2f")
+                .add("hubI", 0.12, 0.02, 0.0, 10.0, "%.2f")
+                .add("hubD", 0.0, 0.1, 0.0, 10.0, "%.2f")
+                .add("hubF", 32767.0 / 2800.0, 0.1, 0.0, 30.0, "%.2f")
+                .add("kickPower", 1.0, 0.05, -1.0, 1.0, "%.2f")
+                .addSwitch("gate", true)
+                .add("dipStartPct", 3.0, 0.5, 1.0, 10.0, "%.1f")
+                .add("readyTolPct", 1.0, 0.25, 0.25, 5.0, "%.2f");
+        FlywheelController fc = new FlywheelController();
+        ReadyGate ready = new ReadyGate();
+        ShotAnalyzer an = new ShotAnalyzer();
+        CsvLog log = new CsvLog("shooter", "t", "targetRpm", "rpm", "ticks", "power", "volts", "ready", "kick", "inShot",
+                "ctl");
+        CsvLog shots = new CsvLog("shots", "n", "t", "targetRpm", "preRpm", "minRpm", "dipPct", "recoveryS",
+                "energyFrac", "volts", "ctl", "params");
+        showIntro("LR1 S-cal Shooter (S1 dip/recovery, S2 scatter)",
+                "Y on/off  X preset  RB feed  B off  BACK reset   EYE PROTECTION, guards on,",
+                "nobody in front of the hood exit. Clamp the board to the table.");
+
+        boolean on = false, feeding = false, hubMode = false, readyOnce = false;
+        double onAt = 0, spinUpS = Double.NaN, retractAt = -10, volts = hw.volts(), lastT = 0;
+        int loopN = 0, preset = 2, hubVersion = -1;
+        double lastTarget = -1;
+        if (hw.blocker != null) {
+            hw.blocker.setPosition(LR1Names.BLOCKER_BLOCK_POS);
+        }
+
+        while (opModeIsActive()) {
+            hw.refresh();
+            double t = clock.seconds(), dt = t - lastT;
+            lastT = t;
+            double vel = sh.getVelocity();
+            int ticks = sh.getCurrentPosition();
+            if (loopN++ % 10 == 0) {
+                volts = hw.volts();
+            }
+
+            if (gamepad1.yWasPressed()) {
+                on = !on;
+                onAt = t;
+                spinUpS = Double.NaN;
+                readyOnce = false;
+                fc.reset();
+                ready.reset();
+                if (hw.blocker != null) {
+                    hw.blocker.setPosition(on ? LR1Names.BLOCKER_RETRACT_POS : LR1Names.BLOCKER_BLOCK_POS);
+                    retractAt = t;
+                }
+            }
+            if (gamepad1.bWasPressed()) {
+                on = false;
+                if (hw.blocker != null) {
+                    hw.blocker.setPosition(LR1Names.BLOCKER_BLOCK_POS);
+                }
+            }
+            if (gamepad1.xWasPressed()) {
+                preset = (preset + 1) % LR1Names.SHOOTER_RPM_PRESETS.length;
+                p.set("rpm", LR1Names.SHOOTER_RPM_PRESETS[preset]);
+                ready.reset();
+                readyOnce = false;
+                onAt = t;
+                spinUpS = Double.NaN;
+            }
+            if (gamepad1.backWasPressed()) {
+                an.reset();
+            }
+            tune(p);
+            fc.kV = p.get("kV_x1e4") / 1e4;
+            fc.kS = p.get("kS");
+            fc.kP = p.get("kP_x1e3") / 1e3;
+            fc.kI = p.get("kI_x1e3") / 1e3;
+            ready.tolFrac = p.get("readyTolPct") / 100.0;
+            an.dipStartFrac = p.get("dipStartPct") / 100.0;
+
+            double target = on ? rpmToTps(p.get("rpm")) : 0;
+            boolean wantHub = !p.on("swCtl");
+            if (wantHub != hubMode) {
+                hubMode = wantHub;
+                sh.setMode(hubMode ? DcMotor.RunMode.RUN_USING_ENCODER : DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+                fc.reset();
+            }
+            double power;
+            if (hubMode) {
+                if (p.version() != hubVersion || target != lastTarget) {
+                    sh.setVelocityPIDFCoefficients(p.get("hubP"), p.get("hubI"), p.get("hubD"), p.get("hubF"));
+                    sh.setVelocity(target);
+                    hubVersion = p.version();
+                    lastTarget = target;
+                }
+                power = Double.NaN;
+            } else {
+                hubVersion = -1;
+                lastTarget = -1;
+                power = fc.update(dt, target, vel, volts);
+                sh.setPower(power);
+            }
+            boolean isReady = ready.update(t, vel, target);
+            if (isReady && !readyOnce) {
+                readyOnce = true;
+                spinUpS = t - onAt;
+            }
+
+            boolean blockerOpen = hw.blocker == null || t - retractAt >= LR1Names.BLOCKER_DWELL_S;
+            boolean rb = gamepad1.right_bumper;
+            feeding = on && rb && blockerOpen && (feeding || isReady || !p.on("gate"));
+            if (hw.kicker != null) {
+                hw.kicker.setPower(feeding ? p.get("kickPower") : 0);
+            }
+
+            ShotAnalyzer.Shot s = an.update(t, ticks, vel, target);
+            if (s != null) {
+                shots.row(s.index, s.t, tpsToRpm(s.target), tpsToRpm(s.preSpeed), tpsToRpm(s.minSpeed), s.dipPct,
+                        s.recoveryS, s.energyFrac, volts, hubMode ? "hub" : "sw", p.compact());
+                gamepad1.rumble(60);
+            }
+            log.row(t, tpsToRpm(target), tpsToRpm(vel), ticks, power, volts, isReady ? 1 : 0, feeding ? 1 : 0,
+                    an.inShot() ? 1 : 0, hubMode ? "hub" : "sw");
+
+            if (screenDue()) {
+                telemetry.addData("Flywheel", "%s  %.0f / %.0f RPM  %s  %s", on ? "ON" : "off", tpsToRpm(vel),
+                        p.get("rpm"), isReady ? "READY" : "", hubMode ? "(hub PIDF)" : "(software FF+PI)");
+                telemetry.addData("Spin-up to ready", "%.2f s (sim 2.26 s to 3000 RPM)", spinUpS);
+                telemetry.addData("Power / battery", "%.2f / %.2f V   loop %.0f Hz", power, volts, loopHz());
+                int n = an.shots().size();
+                telemetry.addData("Shots", "%d   dip mean %.1f %% max %.1f %%   recovery mean %.2f s max %.2f s", n,
+                        an.dipStats().mean(), an.dipStats().max(), an.recoveryStats().mean(), an.recoveryStats().max());
+                telemetry.addData("Contact speed sd", "%.2f %% (controller; own target <= 0.5 %%)",
+                        an.preSpeedStats().cvPercent());
+                telemetry.addData("Exit-speed proxy sd", "%.2f %% (target <= 3 %%, stretch 1.5 %%; video = real)",
+                        an.exitSpeedProxySigmaPct());
+                if (n >= 10) {
+                    telemetry.addLine("S1 dip <= 8 %: " + passFail(an.dipStats().max() <= 8.0)
+                            + "   recovery <= 0.20 s: " + passFail(an.recoveryStats().mean() <= 0.20));
+                    double sig = an.exitSpeedProxySigmaPct();
+                    telemetry.addLine("Scatter proxy: " + (sig <= 1.5 ? "PASS (stretch 1.5 %)" : sig <= 3.0 ? "PASS (3 %)"
+                            : "FAIL (> 3 %)") + (n < 40 ? "  - S2 needs 40 shots" : ""));
+                }
+                showParams(p);
+                telemetry.addData("Log", log.status());
+                telemetry.update();
+            }
+        }
+        sh.setPower(0);
+        if (hw.kicker != null) {
+            hw.kicker.setPower(0);
+        }
+        if (hw.blocker != null) {
+            hw.blocker.setPosition(LR1Names.BLOCKER_BLOCK_POS);
+        }
+        log.close();
+        shots.close();
+    }
+}

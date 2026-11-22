@@ -16,6 +16,7 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -72,6 +73,11 @@ public class LR1Hardware {
         scoop = positionServo(hw, LR1Names.SCOOP);
         blocker = positionServo(hw, LR1Names.BLOCKER);
         pinpoint = note(LR1Names.PINPOINT, hw.tryGet(GoBildaPinpointDriver.class, LR1Names.PINPOINT));
+        if (pinpoint != null) {
+            // SOFTWARE_PLAN "Pinpoint (v13)": 4-bar pods, X pod 30 mm LEFT of the centre, Y pod 174 mm BEHIND it
+            pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
+            pinpoint.setOffsets(30.0, -174.0, DistanceUnit.MM);
+        }
         if (hubs.isEmpty()) {
             warnings.add("no REV hub found");
         }
