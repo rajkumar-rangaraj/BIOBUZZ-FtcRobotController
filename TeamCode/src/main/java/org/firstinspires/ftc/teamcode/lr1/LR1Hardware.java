@@ -1,0 +1,200 @@
+package org.firstinspires.ftc.teamcode.lr1;
+
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.hardware.lynx.LynxModule;
+import com.qualcomm.robotcore.hardware.CRServo;
+import com.qualcomm.robotcore.hardware.CRServoImplEx;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.HardwareDevice;
+import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.PwmControl;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.hardware.ServoImplEx;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
+import com.qualcomm.robotcore.util.Range;
+
+import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The ONLY LR1 class that calls hardwareMap. Every device is optional: a name that is missing from the active
+ * configuration gives null here and is listed in {@link #missing}, so the bench OpModes run with only the parts that
+ * are plugged in (e.g. just "indexer" on a Control Hub).
+ *
+ * Bulk reads: MANUAL mode, call {@link #refresh()} once at the top of every loop; encoder position + velocity of
+ * every motor of a hub then cost ONE command per hub. Motor CURRENT is NOT part of the REV bulk data: every
+ * {@link #amps(DcMotorEx)} call is its own hub command (~1.5-3 ms) - read only the currents you need.
+ */
+public class LR1Hardware {
+    public final DcMotorEx fl, bl, fr, br, turret, shooter, indexer, rollers;
+    public final CRServo kicker;
+    public final Servo scoop, blocker;
+    public final GoBildaPinpointDriver pinpoint;
+    public final VoltageSensor battery;
+    public final List<LynxModule> hubs;
+    public final List<String> found = new ArrayList<>();
+    public final List<String> missing = new ArrayList<>();
+    public final List<String> warnings = new ArrayList<>();
+
+    public LR1Hardware(HardwareMap hw) {
+        hubs = hw.getAll(LynxModule.class);
+        for (LynxModule hub : hubs) {
+            hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
+        }
+        VoltageSensor v = null;
+        for (VoltageSensor s : hw.voltageSensor) {
+            v = s;
+            break;
+        }
+        battery = v;
+
+        fl = motor(hw, LR1Names.FL, DcMotorSimple.Direction.REVERSE, DcMotor.ZeroPowerBehavior.BRAKE);
+        bl = motor(hw, LR1Names.BL, DcMotorSimple.Direction.REVERSE, DcMotor.ZeroPowerBehavior.BRAKE);
+        fr = motor(hw, LR1Names.FR, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.BRAKE);
+        br = motor(hw, LR1Names.BR, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.BRAKE);
+        turret = motor(hw, LR1Names.TURRET, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.BRAKE);
+        shooter = motor(hw, LR1Names.SHOOTER, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.FLOAT);
+        indexer = motor(hw, LR1Names.INDEXER, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.BRAKE);
+        rollers = motor(hw, LR1Names.ROLLERS, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.FLOAT);
+
+        CRServo k = hw.tryGet(CRServo.class, LR1Names.KICKER);
+        if (k == null && hw.tryGet(Servo.class, LR1Names.KICKER) != null) {
+            warnings.add("kicker is configured as a Servo: change it to 'Continuous Rotation Servo'");
+        }
+        kicker = note(LR1Names.KICKER, k);
+        if (kicker instanceof CRServoImplEx) {
+            ((CRServoImplEx) kicker).setPwmRange(new PwmControl.PwmRange(LR1Names.GOBILDA_PWM_MIN_US, LR1Names.GOBILDA_PWM_MAX_US));
+        }
+        scoop = positionServo(hw, LR1Names.SCOOP);
+        blocker = positionServo(hw, LR1Names.BLOCKER);
+        pinpoint = note(LR1Names.PINPOINT, hw.tryGet(GoBildaPinpointDriver.class, LR1Names.PINPOINT));
+        if (hubs.isEmpty()) {
+            warnings.add("no REV hub found");
+        }
+    }
+
+    private <T> T note(String name, T device) {
+        (device == null ? missing : found).add(name);
+        return device;
+    }
+
+    private DcMotorEx motor(HardwareMap hw, String name, DcMotorSimple.Direction dir, DcMotor.ZeroPowerBehavior zpb) {
+        DcMotorEx m = note(name, hw.tryGet(DcMotorEx.class, name));
+        if (m != null) {
+            m.setDirection(dir);
+            m.setZeroPowerBehavior(zpb);
+            m.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+            m.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+            m.setPower(0);
+        }
+        return m;
+    }
+
+    private Servo positionServo(HardwareMap hw, String name) {
+        Servo s = note(name, hw.tryGet(Servo.class, name));
+        if (s instanceof ServoImplEx) {
+            ((ServoImplEx) s).setPwmRange(new PwmControl.PwmRange(LR1Names.GOBILDA_PWM_MIN_US, LR1Names.GOBILDA_PWM_MAX_US));
+        }
+        return s;
+    }
+
+    /** once per loop: fresh encoder data for every motor (one bulk command per hub) */
+    public void refresh() {
+        for (LynxModule hub : hubs) {
+            hub.clearBulkCache();
+        }
+    }
+
+    public boolean has(Object device) {
+        return device != null;
+    }
+
+    public double volts() {
+        return battery == null ? Double.NaN : battery.getVoltage();
+    }
+
+    public static double amps(DcMotorEx m) {
+        return m == null ? Double.NaN : m.getCurrent(CurrentUnit.AMPS);
+    }
+
+    public static void power(DcMotorEx m, double p) {
+        if (m != null) {
+            m.setPower(Range.clip(p, -1, 1));
+        }
+    }
+
+    /** the turret NEVER gets more than |0.35| (SOFTWARE_PLAN v12.1) */
+    public void setTurretPower(double p) {
+        power(turret, Range.clip(p, -LR1Names.TURRET_POWER_CAP, LR1Names.TURRET_POWER_CAP));
+    }
+
+    /** per-servo PWM off (v10.1): never getController().pwmDisable() - that switches off every servo of the hub */
+    public static void pwm(Object servo, boolean on) {
+        if (servo instanceof ServoImplEx) {
+            if (on) {
+                ((ServoImplEx) servo).setPwmEnable();
+            } else {
+                ((ServoImplEx) servo).setPwmDisable();
+            }
+        } else if (servo instanceof CRServoImplEx) {
+            if (on) {
+                ((CRServoImplEx) servo).setPwmEnable();
+            } else {
+                ((CRServoImplEx) servo).setPwmDisable();
+            }
+        }
+    }
+
+    public static String pwmState(Object servo) {
+        if (servo instanceof ServoImplEx) {
+            return ((ServoImplEx) servo).isPwmEnabled() ? "PWM on" : "PWM OFF";
+        }
+        if (servo instanceof CRServoImplEx) {
+            return ((CRServoImplEx) servo).isPwmEnabled() ? "PWM on" : "PWM OFF";
+        }
+        return servo == null ? "missing" : "?";
+    }
+
+    /** where the configuration put a device, e.g. "Expansion Hub 2 port 2" - shown next to the planned port */
+    public static String where(HardwareDevice d) {
+        if (d == null) {
+            return "MISSING";
+        }
+        try {
+            return d.getConnectionInfo();
+        } catch (RuntimeException e) {
+            return "?";
+        }
+    }
+
+    public DcMotorEx motorByName(String name) {
+        switch (name) {
+            case LR1Names.FL: return fl;
+            case LR1Names.BL: return bl;
+            case LR1Names.FR: return fr;
+            case LR1Names.BR: return br;
+            case LR1Names.TURRET: return turret;
+            case LR1Names.SHOOTER: return shooter;
+            case LR1Names.INDEXER: return indexer;
+            case LR1Names.ROLLERS: return rollers;
+            default: return null;
+        }
+    }
+
+    public void stopAll() {
+        for (DcMotorEx m : new DcMotorEx[]{fl, bl, fr, br, turret, shooter, indexer, rollers}) {
+            power(m, 0);
+        }
+        if (kicker != null) {
+            kicker.setPower(0);
+        }
+    }
+
+    public String missingText() {
+        return missing.isEmpty() ? "none" : String.join(", ", missing);
+    }
+}
