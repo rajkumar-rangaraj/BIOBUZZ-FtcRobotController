@@ -14,7 +14,8 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  *       kicking; none -> kicker stop, RETRACT again, retry once; still none -> FAULT_CLOSING ("BLOCKER?"). A normal
  *       shot dip is NOT "not ready": the kicker only pauses when the flywheel is out of tolerance for more than
  *       0.25 s, counted from the later of the readiness loss and the last dip + 0.20 s (dip recovery). No dip for
- *       1.0 s after the last one (count wrong, stack empty) ends the volley;</li>
+ *       1.0 s after the last one (count wrong, stack empty) ends the volley. The turret AIM is a separate input with NO
+ *       grace: aim lost = kicker and indexer stop in the same loop (FEEDING pauses, the blocker stays RETRACTED);</li>
  *   <li>CLOSING / FAULT_CLOSING: kicker and indexer stopped FIRST; wait until both are still for 0.30 s and no dip
  *       for 0.30 s, then BLOCK (-> BLOCKED / FAULT).</li>
  * </ol>
@@ -67,6 +68,16 @@ public class BlockerSequence {
      */
     public void update(double t, boolean shooterReady, boolean dip, boolean backOffDone, boolean kickerStill,
                        boolean indexerStill, int ballsLeft) {
+        update(t, shooterReady, true, dip, backOffDone, kickerStill, indexerStill, ballsLeft);
+    }
+
+    /**
+     * @param aimOk  the turret points at the target (AimGate). Separate from shooterReady on purpose: losing the aim
+     *               stops the kicker / indexer feed in the SAME loop (no grace); only the flywheel speed gets the
+     *               dip-recovery grace. Kicking starts only with both.
+     */
+    public void update(double t, boolean shooterReady, boolean aimOk, boolean dip, boolean backOffDone,
+                       boolean kickerStill, boolean indexerStill, int ballsLeft) {
         if (!kickerStill || !indexerStill) {
             lastMoveT = t;
         }
@@ -100,7 +111,7 @@ public class BlockerSequence {
             case RETRACTING:
                 if (cancelRequested) {
                     enter(State.CLOSING, t);
-                } else if (shooterReady && t - retractT >= dwellS) {
+                } else if (shooterReady && aimOk && t - retractT >= dwellS) {
                     kickT = t;
                     notReadySince = Double.NaN;
                     enter(State.FEEDING, t);
@@ -126,7 +137,9 @@ public class BlockerSequence {
                 } else if (firstDipSeen && t - Math.max(lastDipT, kickT) >= noDipCloseS) {
                     enter(State.CLOSING, t);                // no ball for 1 s: the count is wrong / empty
                 } else {
-                    feedOk = feedAllowed(t, shooterReady);
+                    // evaluate the speed grace every loop (its timer must run even while the aim is lost)
+                    boolean speedOk = feedAllowed(t, shooterReady);
+                    feedOk = speedOk && aimOk;
                 }
                 break;
             case CLOSING:

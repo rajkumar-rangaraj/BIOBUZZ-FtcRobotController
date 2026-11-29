@@ -4,6 +4,7 @@ import static com.pedropathing.api.Paths.line;
 
 import com.pedropathing.follower.Follower;
 import com.pedropathing.paths.Path;
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
@@ -34,8 +35,9 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
  * INIT: turn the turret by hand onto the alignment mark and press X (zero). Without the zero the turret does not move.
  * Shooting interlocks ({@link ShootInterlock}): blocker, kicker, indexer, shooter and turret configured, turret zeroed,
  * no turret / shooter / indexer fault - else AUTO skips straight to PARK and shows why. Feeding also waits for the
- * turret aim (AimGate: within 2 deg for 0.2 s). Pedro untuned: shooting only while the pose is still within 2 in of the
- * known start pose. A fault during the volley stops
+ * turret aim (AimGate: within 2 deg for 0.2 s; aim loss stops the feed at once, no grace). Shooting also needs a
+ * healthy localization: follower started, Pinpoint READY, finite pose, and while Pedro is untuned the pose within 2 in
+ * of the known start pose. A fault during the volley stops
  * the feed, closes the blocker once everything is still and parks. Turret current is read every loop (harness limit),
  * indexer current while it is commanded (MotorGuard stall power 0.15 for the 0.19 / 0.20 operating powers).
  */
@@ -118,7 +120,10 @@ public abstract class LR1AutoBase extends LinearOpMode {
             telemetry.addLine("Place: CELL-wall start, facing the audience (BIOBUZZ placeholder pose)");
             telemetry.addData("Turret", turret.zeroed() ? "zeroed on the mark" : "turn it onto the mark, press X");
             String why = interlock();
-            telemetry.addData("Shooting", why == null ? "OK (interlocks pass)" : why);
+            if (why == null && follower == null) {
+                why = "NO SHOOTING: no localization (Pedro follower did not start)";
+            }
+            telemetry.addData("Shooting", why == null ? "OK (interlocks pass; pose checked at start)" : why);
             if (pedroProblem != null) {
                 telemetry.addLine("!! " + pedroProblem);
             }
@@ -151,13 +156,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
             double dist = Math.hypot(aim.x - here.x, aim.y - here.y);
             double turretTarget = TurretMath.aimDeg(here.x, here.y, Math.toRadians(here.headingDeg), aim.x, aim.y);
             String why = interlock();
-            if (why == null && !drive) {
-                // untuned Pedro: the robot must still be on the known start pose (shot table + aim assume it)
-                double moved = Math.hypot(here.x - start.x, here.y - start.y);
-                if (moved > START_POSE_TOL_IN) {
-                    why = String.format("NO SHOOTING: Pedro not tuned and the robot is %.1f in from the start pose "
-                            + "(pushed?) - aim / distance unknown", moved);
-                }
+            if (why == null) {
+                why = localization(drive, here, start);
             }
             // compare with the WANTED direction, not the legalised one: a CELL inside the 10 deg dead zone is never aimed
             double turretDeg = turret.deg();
@@ -242,6 +242,20 @@ public abstract class LR1AutoBase extends LinearOpMode {
         }
     }
 
+    /** null = pose usable for aim + distance (follower, Pinpoint READY, finite pose, still on the start if not driving) */
+    private String localization(boolean drive, AutoField.Pose here, AutoField.Pose start) {
+        boolean poseFinite = false;
+        if (follower != null) {
+            com.pedropathing.math.Pose p = follower.pose();
+            poseFinite = p != null && Double.isFinite(p.x()) && Double.isFinite(p.y()) && Double.isFinite(p.heading());
+        }
+        boolean pinpointReady = hw.pinpoint != null
+                && hw.pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY;
+        // here() falls back to the start pose without a follower: the follower check above catches that case
+        return ShootInterlock.localizationReason(follower != null, pinpointReady, poseFinite, drive,
+                Math.hypot(here.x - start.x, here.y - start.y), START_POSE_TOL_IN);
+    }
+
     /** null = may shoot; else why not (devices, turret zero, latched faults) */
     private String interlock() {
         return ShootInterlock.reason(hw.blocker != null, hw.kicker != null, indexer.present(), shooter.present(),
@@ -264,8 +278,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
         boolean backOffDone = !Double.isNaN(backOffStart) && !Double.isNaN(idxTicks)
                 && backOffStart - idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS;
         boolean indexerStill = !indexer.present() || Math.abs(indexer.vel()) < 20;
-        // feed only with the flywheel ready AND the turret aimed (both get the BlockerSequence not-ready grace)
-        blocker.update(t, shooter.ready() && aimed, dip, backOffDone, !blocker.kicker(), indexerStill, ballsLeft);
+        // flywheel readiness (with the dip grace) and the turret aim (no grace) are separate inputs
+        blocker.update(t, shooter.ready(), aimed, dip, backOffDone, !blocker.kicker(), indexerStill, ballsLeft);
 
         if (hw.kicker != null) {
             hw.kicker.setPower(blocker.kicker() ? LR1Config.KICKER_FEED_POWER : 0);

@@ -238,6 +238,8 @@ public class BlockerSequenceTest {
         static final double TARGET = 2600, DIP = 0.066, FALL_S = 0.04, RECOVER_S = 0.20;
         final BlockerSequence b = new BlockerSequence();
         final ReadyGate gate = new ReadyGate();
+        final AimGate aim = new AimGate();
+        double turretDeg = 180.0;
         double t = 0, kickRun = 0, lastRpm = TARGET, sag = 0, firstPauseT = Double.NaN;
         double[] contactAtKickRun = {0.15, 0.40, 0.65, 0.90};
         final double[] contactT = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
@@ -279,7 +281,8 @@ public class BlockerSequenceTest {
                     balls--;
                 }
                 boolean wasKicking = b.kicker();
-                b.update(t, gate.update(t, rpm, TARGET), dip, true, !b.kicker(), true, balls);
+                boolean aimed = aim.update(t, turretDeg, 180.0);
+                b.update(t, gate.update(t, rpm, TARGET), aimed, dip, true, !b.kicker(), true, balls);
                 if (wasKicking && !b.kicker() && b.state() == State.FEEDING) {
                     kickerPausesInVolley++;
                     if (Double.isNaN(firstPauseT)) {
@@ -289,6 +292,29 @@ public class BlockerSequenceTest {
                 t += 0.01;
             }
         }
+    }
+
+    /** RPM dip: grace keeps kicking; aim loss in the middle of that dip: the feed stops in the very same loop */
+    @Test
+    public void aimLossStopsTheFeedAtOnceWhileTheRpmDipKeepsItsGrace() {
+        FlywheelSim s = new FlywheelSim();
+        s.run(0.5);
+        s.b.request();
+        while (s.contacts < 1 && s.t < 3) {
+            s.run(s.t + 0.01);
+        }
+        s.run(s.t + 0.05);                              // inside the first dip: flywheel NOT ready
+        assertFalse(s.gate.update(s.t, s.rpm(), FlywheelSim.TARGET));
+        assertTrue("rpm dip alone: grace, still kicking", s.b.kicker());
+        s.turretDeg = 175.0;                            // turret knocked 5 deg off
+        s.run(s.t + 0.01);                              // ONE loop
+        assertFalse("aim lost: kicker stops at once", s.b.kicker());
+        assertEquals(IndexerCmd.HOLD, s.b.indexer());
+        assertEquals(State.FEEDING, s.b.state());
+        assertTrue("blocker stays RETRACTED while paused", s.b.retract());
+        s.turretDeg = 180.0;
+        s.run(s.t + 0.25);                              // aim back (0.2 s hold) and flywheel recovered
+        assertTrue(s.b.kicker());
     }
 
     @Test
