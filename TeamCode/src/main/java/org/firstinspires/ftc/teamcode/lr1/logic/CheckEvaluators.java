@@ -202,6 +202,42 @@ public final class CheckEvaluators {
         return CheckResult.pass("%.0f mm %s, %.0f mm sideways, %.1f deg", along, dir, across, dh);
     }
 
+    /**
+     * Position servo (goBILDA 25-2: no position feedback). PASS = PWM on and the hub took every commanded position;
+     * the person running the test still has to SEE it move (the detail says so).
+     *
+     * @param pwmOn     the servo port's PWM is enabled
+     * @param commanded positions sent, in order
+     * @param reported  Servo.getPosition() read back after each command (NaN = never set)
+     */
+    public static CheckResult servoPositions(boolean pwmOn, double[] commanded, double[] reported) {
+        if (!pwmOn) {
+            return CheckResult.fail("PWM is OFF on this port: the servo is limp");
+        }
+        if (commanded.length == 0 || reported.length != commanded.length) {
+            return CheckResult.skip("not run");
+        }
+        for (int i = 0; i < commanded.length; i++) {
+            if (Double.isNaN(reported[i]) || Math.abs(reported[i] - commanded[i]) > 0.01) {
+                return CheckResult.fail("position %.3f commanded, hub reports %.3f: wrong device type in the config?",
+                        commanded[i], reported[i]);
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (double c : commanded) {
+            sb.append(sb.length() == 0 ? "" : " -> ").append(String.format(java.util.Locale.US, "%.2f", c));
+        }
+        return CheckResult.pass("%s sent; no feedback - WATCH that it moved and stopped at both ends", sb);
+    }
+
+    /** a device with no sensor (kicker CR servo): it can only be commanded; a person must confirm it moved */
+    public static CheckResult commandedOnly(boolean pwmOn, String watch) {
+        if (!pwmOn) {
+            return CheckResult.fail("PWM is OFF on this port");
+        }
+        return CheckResult.warn("no sensor: %s", watch);
+    }
+
     /** camera: streaming within the time and a usable frame rate */
     public static CheckResult camera(boolean streaming, double fps) {
         if (!streaming) {

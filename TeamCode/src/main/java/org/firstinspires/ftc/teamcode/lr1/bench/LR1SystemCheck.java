@@ -66,7 +66,7 @@ public class LR1SystemCheck extends LR1BenchBase {
                 idx = (idx + (up ? items.size() - 1 : 1)) % items.size();
                 encVerdict = "";
                 wasRunning = false;
-                Servo s = positionServo(items.get(idx));
+                Servo s = hw.servoByName(items.get(idx));
                 servoPos = s != null && !Double.isNaN(s.getPosition()) ? s.getPosition() : 0.5;
             }
             String name = items.get(idx);
@@ -104,7 +104,7 @@ public class LR1SystemCheck extends LR1BenchBase {
             } else if (name.equals(LR1Config.KICKER) && hw.kicker != null) {
                 hw.kicker.setPower(plus ? 0.5 : minus ? -0.5 : 0);
             } else {
-                Servo s = positionServo(name);
+                Servo s = hw.servoByName(name);
                 if (s != null) {
                     boolean move = plus || minus;
                     if (plus) {
@@ -129,7 +129,7 @@ public class LR1SystemCheck extends LR1BenchBase {
                 }
             }
 
-            HardwareDevice dev = device(name);
+            HardwareDevice dev = hw.deviceByName(name);
             if (gamepad1.yWasPressed() && dev != null) {
                 verdict.put(name, "OK");
                 log.row(clock.seconds(), name, LR1Config.plannedPort(name), LR1Hardware.where(dev), "OK", encVerdict);
@@ -155,9 +155,9 @@ public class LR1SystemCheck extends LR1BenchBase {
                     telemetry.addLine(encVerdict);
                 } else if (name.equals(LR1Config.KICKER) && hw.kicker != null) {
                     telemetry.addData("Kicker", "power %.2f  %s", hw.kicker.getPower(), LR1Hardware.pwmState(hw.kicker));
-                } else if (positionServo(name) != null) {
+                } else if (hw.servoByName(name) != null) {
                     telemetry.addData("Servo", "position %.3f (= %.0f deg of 300)  %s", servoPos,
-                            servoPos * LR1Config.SERVO_RANGE_DEG, LR1Hardware.pwmState(positionServo(name)));
+                            servoPos * LR1Config.SERVO_RANGE_DEG, LR1Hardware.pwmState(hw.servoByName(name)));
                 } else if (name.equals(LR1Config.PINPOINT) && hw.pinpoint != null) {
                     telemetry.addData("Pinpoint", "%s", hw.pinpoint.getDeviceStatus());
                     telemetry.addData("Pods raw", "X %d  Y %d (push fwd: X up, push left: Y up)", hw.pinpoint.getEncoderX(),
@@ -182,27 +182,9 @@ public class LR1SystemCheck extends LR1BenchBase {
         }
         hw.stopAll();
         for (Map.Entry<String, String> e : verdict.entrySet()) {
-            log.row(clock.seconds(), e.getKey(), LR1Config.plannedPort(e.getKey()), LR1Hardware.where(device(e.getKey())),
+            log.row(clock.seconds(), e.getKey(), LR1Config.plannedPort(e.getKey()), LR1Hardware.where(hw.deviceByName(e.getKey())),
                     "FINAL " + e.getValue(), "");
         }
         log.close();
-    }
-
-    private Servo positionServo(String name) {
-        return name.equals(LR1Config.SCOOP) ? hw.scoop : name.equals(LR1Config.BLOCKER) ? hw.blocker : null;
-    }
-
-    private HardwareDevice device(String name) {
-        DcMotorEx m = hw.motorByName(name);
-        if (m != null) {
-            return m;
-        }
-        switch (name) {
-            case LR1Config.KICKER: return hw.kicker;
-            case LR1Config.SCOOP: return hw.scoop;
-            case LR1Config.BLOCKER: return hw.blocker;
-            case LR1Config.PINPOINT: return hw.pinpoint;
-            default: return null;
-        }
     }
 }

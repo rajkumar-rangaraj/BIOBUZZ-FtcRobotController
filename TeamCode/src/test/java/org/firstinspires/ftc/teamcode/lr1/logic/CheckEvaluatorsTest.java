@@ -151,4 +151,16 @@ public class CheckEvaluatorsTest {
         assertEquals(360.0, Math.toDegrees(u.total()), 1e-6);
         assertEquals(Math.PI - 0.1, PoseMath.wrapPi(-Math.PI - 0.1), 1e-9);
     }
+
+    @Test
+    public void servoPositions() {
+        double[] cmd = {0.30, 0.75, 0.30};
+        assertEquals(Verdict.PASS, CheckEvaluators.servoPositions(true, cmd, new double[]{0.30, 0.75, 0.30}).verdict);
+        assertEquals(Verdict.FAIL, CheckEvaluators.servoPositions(false, cmd, cmd).verdict);
+        assertEquals(Verdict.FAIL, CheckEvaluators.servoPositions(true, cmd, new double[]{0.30, Double.NaN, 0.30}).verdict);
+        assertEquals(Verdict.FAIL, CheckEvaluators.servoPositions(true, cmd, new double[]{0.30, 0.50, 0.30}).verdict);
+        assertEquals(Verdict.SKIP, CheckEvaluators.servoPositions(true, cmd, new double[]{0.30}).verdict);
+        assertEquals(Verdict.WARN, CheckEvaluators.commandedOnly(true, "watch it").verdict);
+        assertEquals(Verdict.FAIL, CheckEvaluators.commandedOnly(false, "watch it").verdict);
+    }
 }
