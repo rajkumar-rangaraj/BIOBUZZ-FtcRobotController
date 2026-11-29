@@ -38,6 +38,40 @@ public class ShooterGuardTest {
         assertFalse(g.faulted());
     }
 
+    /** abs(measured) used to accept a flywheel spinning the wrong way at full speed */
+    @Test
+    public void reversedFlywheelFaults() {
+        ShooterGuard g = new ShooterGuard();
+        double t = 0;
+        while (t < 2 && !g.faulted()) {
+            g.update(t, 1.0, -2600, 2600);
+            t += 0.02;
+        }
+        assertTrue(g.faulted());
+        assertTrue(g.reason().contains("BACKWARDS"));
+    }
+
+    @Test
+    public void sustainedHighCurrentFaultsButTheSpinUpSurgeDoesNot() {
+        ShooterGuard g = new ShooterGuard();
+        for (double t = 0; t < 1.4; t += 0.02) {
+            g.update(t, 1.0, 2000 * t, 2600, 9.0);          // stall-like current right after the start: allowed
+        }
+        assertFalse(g.faulted());
+        for (double t = 1.4; t < 3.0; t += 0.02) {
+            g.update(t, 0.6, 2600, 2600, 3.0);
+        }
+        assertFalse(g.faulted());
+        double t = 3.0;
+        while (t < 6 && !g.faulted()) {
+            g.update(t, 0.9, 2500, 2600, t % 0.1 < 0.02 ? 8.5 : Double.NaN);   // read every 5th loop
+            t += 0.02;
+        }
+        assertTrue(g.faulted());
+        assertTrue(g.reason().startsWith("SHOOTER CURRENT"));
+        assertTrue(t < 4.2);
+    }
+
     @Test
     public void lowPowerOrOffIsNotAFault() {
         ShooterGuard g = new ShooterGuard();

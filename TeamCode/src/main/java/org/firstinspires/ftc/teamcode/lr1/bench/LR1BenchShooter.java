@@ -29,6 +29,7 @@ import org.firstinspires.ftc.teamcode.lr1.logic.TunableParams;
  */
 @TeleOp(name = "LR1 S-cal Shooter Speed + Scatter", group = "LR1 Bench")
 public class LR1BenchShooter extends LR1BenchBase {
+    private static final double CLOSE_STILL_S = 0.30;
 
     private static double rpmToTps(double rpm) {
         return rpm * LR1Config.TICKS_6000 / 60.0;
@@ -72,7 +73,8 @@ public class LR1BenchShooter extends LR1BenchBase {
                 "Y on/off  X preset  RB feed  B off  BACK reset   EYE PROTECTION, guards on,",
                 "nobody in front of the hood exit. Clamp the board to the table.");
 
-        boolean on = false, feeding = false, hubMode = false, readyOnce = false;
+        boolean on = false, feeding = false, hubMode = false, readyOnce = false, closePending = false;
+        double lastFeedT = -10;
         double onAt = 0, onSince = 0, spinUpS = Double.NaN, retractAt = -10, volts = hw.volts(), lastT = 0;
         String offReason = "";
         int loopN = 0, preset = 2, hubVersion = -1;
@@ -102,15 +104,18 @@ public class LR1BenchShooter extends LR1BenchBase {
                 fc.reset();
                 ready.reset();
                 if (hw.blocker != null) {
-                    hw.blocker.setPosition(on ? LR1Config.BLOCKER_RETRACT_POS : LR1Config.BLOCKER_BLOCK_POS);
+                    if (on) {
+                        hw.blocker.setPosition(LR1Config.BLOCKER_RETRACT_POS);
+                        closePending = false;
+                    } else {
+                        closePending = true;            // BLOCK only once the kicker is still (below)
+                    }
                     retractAt = t;
                 }
             }
             if (gamepad1.bWasPressed()) {
                 on = false;
-                if (hw.blocker != null) {
-                    hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
-                }
+                closePending = hw.blocker != null;
             }
             if (gamepad1.xWasPressed()) {
                 preset = (preset + 1) % LR1Config.SHOOTER_RPM_PRESETS.length;
@@ -144,10 +149,8 @@ public class LR1BenchShooter extends LR1BenchBase {
                 offReason = guard.reason() + " (Y = on again)";
             }
             if (autoOff) {
-                on = false;
-                if (hw.blocker != null) {
-                    hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
-                }
+                on = false;                             // the kicker stops this loop (feeding needs on)
+                closePending = hw.blocker != null;
             }
             double target = on ? rpmToTps(wantRpm) : 0;
             boolean wantHub = !p.on("swCtl");
@@ -186,6 +189,9 @@ public class LR1BenchShooter extends LR1BenchBase {
             if (hw.kicker != null) {
                 hw.kicker.setPower(feeding ? p.get("kickPower") : 0);
             }
+            if (feeding) {
+                lastFeedT = t;
+            }
 
             ShotAnalyzer.Shot s = an.update(t, ticks, vel, target);
             if (s != null) {
@@ -195,6 +201,11 @@ public class LR1BenchShooter extends LR1BenchBase {
             }
             log.row(t, tpsToRpm(target), tpsToRpm(vel), ticks, power, volts, isReady ? 1 : 0, feeding ? 1 : 0,
                     an.inShot() ? 1 : 0, hubMode ? "hub" : "sw");
+            // close like BlockerSequence CLOSING: kicker stopped first, BLOCK after 0.30 s still and no shot running
+            if (closePending && !feeding && t - lastFeedT >= CLOSE_STILL_S && !an.inShot()) {
+                hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
+                closePending = false;
+            }
 
             if (screenDue()) {
                 telemetry.addData("Flywheel", "%s  %.0f / %.0f RPM  %s  %s", on ? "ON" : "off", tpsToRpm(vel),

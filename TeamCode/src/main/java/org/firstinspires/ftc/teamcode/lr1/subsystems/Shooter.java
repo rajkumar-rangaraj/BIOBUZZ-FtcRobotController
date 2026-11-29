@@ -12,14 +12,16 @@ import org.firstinspires.ftc.teamcode.lr1.logic.ShooterGuard;
  * Flywheel: software velocity control ({@link FlywheelController}, battery compensated) and the SOFTWARE_PLAN
  * readiness rule (1.5 % for 60 ms). Belt 1:1, so motor RPM = flywheel RPM. Call {@link #update} every loop.
  * Protected: the target is capped at LR1Config.SHOOTER_MAX_RPM, and {@link ShooterGuard} stops the motor (latched)
- * when it gets power > 0.5 for 0.5 s but turns < 10 % of the target.
+ * when it gets power > 0.5 for 0.5 s but turns < 10 % of the target (or backwards), or draws > 8 A for 1 s (current
+ * read every 5th loop).
  */
 public class Shooter {
     private final DcMotorEx motor;
     public final FlywheelController controller = new FlywheelController();
     private final ReadyGate gate = new ReadyGate();
     private final ShooterGuard guard = new ShooterGuard();
-    private double targetRpm = 0, lastT = Double.NaN;
+    private double targetRpm = 0, lastT = Double.NaN, lastAmps = Double.NaN;
+    private long updates = 0;
     private boolean ready = false;
 
     public Shooter(DcMotorEx motor) {
@@ -70,7 +72,9 @@ public class Shooter {
         lastT = t;
         double vel = motor.getVelocity();
         double p = controller.update(dt, rpmToTicks(targetRpm), vel, volts);
-        p = guard.update(t, p, ticksToRpm(vel), targetRpm);
+        // current costs one hub command: every 5th loop is enough for a 1 s rule
+        lastAmps = updates++ % 5 == 0 && targetRpm > 0 ? LR1Hardware.amps(motor) : Double.NaN;
+        p = guard.update(t, p, ticksToRpm(vel), targetRpm, lastAmps);
         LR1Hardware.power(motor, p);
         ready = !guard.faulted() && gate.update(t, ticksToRpm(vel), targetRpm);
         return p;
