@@ -48,8 +48,19 @@ public final class AutoFlow {
         return Step.LOCALIZATION_FAULT;
     }
 
-    /** the drivetrain may follow a path only while parking, with tuned Pedro and a healthy localization */
-    public static boolean mayDrive(Step step, boolean pedroTuned) {
-        return pedroTuned && step == Step.PARK;
+    /**
+     * The drivetrain may follow a path only while parking, with tuned Pedro AND a localization that is healthy in THIS
+     * loop (not just "not latched yet": during the debounce the robot holds still).
+     */
+    public static boolean mayDrive(Step step, boolean pedroTuned, boolean healthyNow) {
+        return pedroTuned && healthyNow && step == Step.PARK;
+    }
+
+    /**
+     * true = localization is unhealthy this loop but not (yet) latched: stay in the current step, no step change,
+     * no feeding, no driving - wait for recovery or for the latch to move to LOCALIZATION_FAULT.
+     */
+    public static boolean waitForLocalization(String healthNow, String latched) {
+        return healthNow != null && latched == null;
     }
 }

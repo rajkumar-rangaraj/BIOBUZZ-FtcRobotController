@@ -117,6 +117,8 @@ zone around forward is never "aimed"); losing the aim stops kicker + indexer in 
 gets the dip grace). Shooting needs a healthy localization: Pedro follower started, Pinpoint READY, finite pose. This is
 checked every loop in every step: a loss for 0.1 s latches LOCALIZATION_FAULT - the follower is stopped, the drive
 motors get 0, the feed stops and the blocker closes on stillness; AUTO does NOT park (or drive at all) after that.
+During the 0.1 s debounce the robot already holds still in its current step (no step change, no feed, no path start;
+a park path in progress is cancelled and restarted from the real pose once healthy).
 While Pedro is not tuned (`FORESIGHT_TUNED = false`) AUTO never drives: it
 shoots only from the known start pose (pose within 2 in of it - placed exactly there) if the interlocks pass -
 acceptable for testing only - then "parks" in place once the blocker is closed.

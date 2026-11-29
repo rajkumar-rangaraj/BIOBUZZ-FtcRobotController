@@ -146,6 +146,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
         double stepT = 0, volts = hw.volts();
         int loop = 0;
         String noShoot = "";
+        boolean pathActive = false, pathDone = false;
+        double pathT = 0;
         while (opModeIsActive()) {
             hw.refresh();
             double t = clock.seconds();
@@ -156,7 +158,9 @@ public abstract class LR1AutoBase extends LinearOpMode {
                 follower.update();
             }
             // localization health every loop, whatever the step: a latched loss stops all driving at once
-            String locFault = locWatch.update(t, localizationHealth());
+            String health = localizationHealth();
+            boolean healthyNow = health == null;
+            String locFault = locWatch.update(t, health);
             AutoFlow.Step before = step;
             step = AutoFlow.onLocalization(step, locFault);
             if (step == AutoFlow.Step.LOCALIZATION_FAULT && before != AutoFlow.Step.LOCALIZATION_FAULT) {
@@ -164,16 +168,28 @@ public abstract class LR1AutoBase extends LinearOpMode {
                 stopDriving();
                 blocker.cancel();
             }
+            // unhealthy but not latched yet (debounce): hold still in the current step - no step change, no feed,
+            // no driving; a path in progress is cancelled and restarted from the real pose once healthy again
+            boolean locWait = AutoFlow.waitForLocalization(health, locFault);
+            if (locWait) {
+                stopDriving();
+                pathActive = false;
+            }
             AutoField.Pose here = here(start);
             double dist = Math.hypot(aim.x - here.x, aim.y - here.y);
             double turretTarget = TurretMath.aimDeg(here.x, here.y, Math.toRadians(here.headingDeg), aim.x, aim.y);
             String why = interlock();
-            if (why == null) {
-                why = localization(drive, here, start);
+            if (why == null && healthyNow) {
+                why = localization(drive, here, start);   // health is fine here: only the start-pose rule can say no
             }
             // compare with the WANTED direction, not the legalised one: a CELL inside the 10 deg dead zone is never aimed
             double turretDeg = turret.deg();
-            boolean aimed = aimGate.update(t, turretDeg, turretDeg + TurretMath.wrap180(turretTarget - turretDeg));
+            boolean aimed = false;
+            if (locWait) {
+                aimGate.reset();                           // the pose (and so the aim) is unknown this loop
+            } else {
+                aimed = aimGate.update(t, turretDeg, turretDeg + TurretMath.wrap180(turretTarget - turretDeg));
+            }
 
             switch (step) {
                 case SPIN_UP:
@@ -181,9 +197,10 @@ public abstract class LR1AutoBase extends LinearOpMode {
                         noShoot = why;                     // never shoot without the interlocks: go park
                         step = AutoFlow.Step.PARK;
                         stepT = t;
-                        if (AutoFlow.mayDrive(step, drive)) {
-                            follower.follow(path(follower.pose(), pedro(park)));
-                        }
+                        break;
+                    }
+                    if (locWait) {
+                        turret.drive(t, 0, true);          // wait in place for recovery or the latch
                         break;
                     }
                     shooter.setTargetRpm(table.rpmAt(dist));
@@ -195,28 +212,39 @@ public abstract class LR1AutoBase extends LinearOpMode {
                     }
                     break;
                 case SHOOT:
-                    turret.seek(t, turretTarget, TURRET_KP, true);
+                    if (locWait) {
+                        turret.drive(t, 0, true);
+                    } else {
+                        turret.seek(t, turretTarget, TURRET_KP, true);
+                    }
                     if (why != null) {
                         noShoot = why;
                         blocker.cancel();                  // feed stops at once, the blocker closes when still
                     }
-                    shoot(t, PRELOADS - blocker.shots(), aimed);
+                    shoot(t, PRELOADS - blocker.shots(), aimed);   // aimed = false while waiting: feed paused
                     if (why != null || blocker.shots() >= PRELOADS || t - stepT > SHOOT_MAX_S
                             || blocker.state() == BlockerSequence.State.FAULT_CLOSING
                             || blocker.state() == BlockerSequence.State.FAULT) {
                         blocker.cancel();
                         step = AutoFlow.Step.PARK;
                         stepT = t;
-                        if (AutoFlow.mayDrive(step, drive)) {
-                            follower.follow(path(follower.pose(), pedro(park)));
-                        }
                     }
                     break;
                 case PARK:
                     turret.seek(t, TurretMath.MARK_DEG, TURRET_KP, true);
                     shoot(t, 0, false);                            // finishes CLOSING -> BLOCKED
                     shooter.setTargetRpm(0);
-                    boolean parked = !AutoFlow.mayDrive(step, drive) || (t - stepT > 0.3 && !follower.isBusy());
+                    // the path starts (or restarts) only in a loop where the localization is healthy right now
+                    if (!pathDone && !pathActive && AutoFlow.mayDrive(step, drive, healthyNow)) {
+                        follower.follow(path(follower.pose(), pedro(park)));
+                        pathActive = true;
+                        pathT = t;
+                    }
+                    if (pathActive && t - pathT > 0.3 && !follower.isBusy()) {
+                        pathActive = false;
+                        pathDone = true;
+                    }
+                    boolean parked = !drive || pathDone;
                     if (parked && blocker.closed()) {
                         step = AutoFlow.Step.DONE;
                     }

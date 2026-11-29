@@ -24,11 +24,27 @@ public class AutoFlowTest {
                 }
             }
             assertEquals("from " + s, Step.LOCALIZATION_FAULT, step);
-            assertFalse("from " + s, AutoFlow.mayDrive(step, true));
+            assertFalse("from " + s, AutoFlow.mayDrive(step, true, true));
         }
-        assertTrue(AutoFlow.mayDrive(Step.PARK, true));
-        assertFalse(AutoFlow.mayDrive(Step.PARK, false));
-        assertFalse(AutoFlow.mayDrive(Step.SHOOT, true));
+        assertTrue(AutoFlow.mayDrive(Step.PARK, true, true));
+        assertFalse(AutoFlow.mayDrive(Step.PARK, false, true));
+        assertFalse(AutoFlow.mayDrive(Step.SHOOT, true, true));
+    }
+
+    /** first unhealthy loop: nothing latched yet, but the robot must neither change step nor start / keep driving */
+    @Test
+    public void firstUnhealthyLoopHoldsStillWithoutLatching() {
+        AutoFlow.LocalizationWatch w = new AutoFlow.LocalizationWatch();
+        String health = "NO SHOOTING: Pinpoint missing or not READY - pose unknown";
+        for (Step s : new Step[]{Step.SPIN_UP, Step.SHOOT, Step.PARK}) {
+            String latched = w.update(0.0, health);
+            assertNull(latched);
+            assertEquals(s, AutoFlow.onLocalization(s, latched));                  // no fault yet ...
+            assertTrue(AutoFlow.waitForLocalization(health, latched));             // ... but wait in place
+            assertFalse(AutoFlow.mayDrive(Step.PARK, true, health == null));      // no follow(), drive 0
+        }
+        assertFalse(AutoFlow.waitForLocalization(null, null));                    // healthy: carry on
+        assertFalse(AutoFlow.waitForLocalization(health, health));                // latched: the fault handles it
     }
 
     @Test
