@@ -40,6 +40,20 @@ public final class ShootInterlock {
         return null;
     }
 
+    /** follower started, Pinpoint READY, finite pose: null = healthy (checked every AUTO loop, see AutoFlow) */
+    public static String localizationHealth(boolean followerPresent, boolean pinpointReady, boolean poseFinite) {
+        if (!followerPresent) {
+            return "NO SHOOTING: no localization (Pedro follower did not start)";
+        }
+        if (!pinpointReady) {
+            return "NO SHOOTING: Pinpoint missing or not READY - pose unknown";
+        }
+        if (!poseFinite) {
+            return "NO SHOOTING: pose is not a number (localizer fault)";
+        }
+        return null;
+    }
+
     /**
      * Localization health for AUTO shooting (aim and shot distance come from the pose).
      *
@@ -53,14 +67,9 @@ public final class ShootInterlock {
      */
     public static String localizationReason(boolean followerPresent, boolean pinpointReady, boolean poseFinite,
                                             boolean driving, double movedFromStartIn, double startTolIn) {
-        if (!followerPresent) {
-            return "NO SHOOTING: no localization (Pedro follower did not start)";
-        }
-        if (!pinpointReady) {
-            return "NO SHOOTING: Pinpoint missing or not READY - pose unknown";
-        }
-        if (!poseFinite) {
-            return "NO SHOOTING: pose is not a number (localizer fault)";
+        String health = localizationHealth(followerPresent, pinpointReady, poseFinite);
+        if (health != null) {
+            return health;
         }
         if (!driving && !(movedFromStartIn <= startTolIn)) {
             return String.format(java.util.Locale.US, "NO SHOOTING: Pedro not tuned and the robot is %.1f in from the "

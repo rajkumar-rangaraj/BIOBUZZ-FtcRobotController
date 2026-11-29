@@ -13,6 +13,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.logic.AimGate;
+import org.firstinspires.ftc.teamcode.lr1.logic.AutoFlow;
 import org.firstinspires.ftc.teamcode.lr1.logic.BlockerSequence;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShootInterlock;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShotTable;
@@ -37,7 +38,9 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
  * no turret / shooter / indexer fault - else AUTO skips straight to PARK and shows why. Feeding also waits for the
  * turret aim (AimGate: within 2 deg for 0.2 s; aim loss stops the feed at once, no grace). Shooting also needs a
  * healthy localization: follower started, Pinpoint READY, finite pose, and while Pedro is untuned the pose within 2 in
- * of the known start pose. A fault during the volley stops
+ * of the known start pose. Localization health (follower, Pinpoint READY, finite pose) is checked EVERY loop in every
+ * step ({@link AutoFlow}): a loss for 0.1 s latches LOCALIZATION_FAULT - follower stopped, drive motors 0, feed off,
+ * blocker closed on stillness, no parking. A fault during the volley stops
  * the feed, closes the blocker once everything is still and parks. Turret current is read every loop (harness limit),
  * indexer current while it is commanded (MotorGuard stall power 0.15 for the 0.19 / 0.20 operating powers).
  */
@@ -54,7 +57,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
 
     protected abstract AutoField.Alliance alliance();
 
-    private enum Step { SPIN_UP, SHOOT, PARK, DONE }
+    private final AutoFlow.LocalizationWatch locWatch = new AutoFlow.LocalizationWatch();
 
     private LR1Hardware hw;
     private Follower follower;
@@ -139,7 +142,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
         if (follower != null) {
             follower.setPose(pedro(start));
         }
-        Step step = Step.SPIN_UP;
+        AutoFlow.Step step = AutoFlow.Step.SPIN_UP;
         double stepT = 0, volts = hw.volts();
         int loop = 0;
         String noShoot = "";
@@ -149,8 +152,17 @@ public abstract class LR1AutoBase extends LinearOpMode {
             if (loop++ % 10 == 0) {
                 volts = hw.volts();                        // one hub command: not every loop
             }
-            if (follower != null) {
+            if (follower != null && step != AutoFlow.Step.LOCALIZATION_FAULT) {
                 follower.update();
+            }
+            // localization health every loop, whatever the step: a latched loss stops all driving at once
+            String locFault = locWatch.update(t, localizationHealth());
+            AutoFlow.Step before = step;
+            step = AutoFlow.onLocalization(step, locFault);
+            if (step == AutoFlow.Step.LOCALIZATION_FAULT && before != AutoFlow.Step.LOCALIZATION_FAULT) {
+                noShoot = "LOCALIZATION LOST: " + locFault + " - stopped, not parking";
+                stopDriving();
+                blocker.cancel();
             }
             AutoField.Pose here = here(start);
             double dist = Math.hypot(aim.x - here.x, aim.y - here.y);
@@ -167,9 +179,9 @@ public abstract class LR1AutoBase extends LinearOpMode {
                 case SPIN_UP:
                     if (why != null) {
                         noShoot = why;                     // never shoot without the interlocks: go park
-                        step = Step.PARK;
+                        step = AutoFlow.Step.PARK;
                         stepT = t;
-                        if (drive) {
+                        if (AutoFlow.mayDrive(step, drive)) {
                             follower.follow(path(follower.pose(), pedro(park)));
                         }
                         break;
@@ -178,7 +190,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
                     turret.seek(t, turretTarget, TURRET_KP, true);
                     if (shooter.ready() || t - stepT > SPIN_UP_MAX_S) {
                         blocker.request();
-                        step = Step.SHOOT;
+                        step = AutoFlow.Step.SHOOT;
                         stepT = t;
                     }
                     break;
@@ -193,9 +205,9 @@ public abstract class LR1AutoBase extends LinearOpMode {
                             || blocker.state() == BlockerSequence.State.FAULT_CLOSING
                             || blocker.state() == BlockerSequence.State.FAULT) {
                         blocker.cancel();
-                        step = Step.PARK;
+                        step = AutoFlow.Step.PARK;
                         stepT = t;
-                        if (drive) {
+                        if (AutoFlow.mayDrive(step, drive)) {
                             follower.follow(path(follower.pose(), pedro(park)));
                         }
                     }
@@ -204,10 +216,18 @@ public abstract class LR1AutoBase extends LinearOpMode {
                     turret.seek(t, TurretMath.MARK_DEG, TURRET_KP, true);
                     shoot(t, 0, false);                            // finishes CLOSING -> BLOCKED
                     shooter.setTargetRpm(0);
-                    boolean parked = !drive || (t - stepT > 0.3 && !follower.isBusy());
+                    boolean parked = !AutoFlow.mayDrive(step, drive) || (t - stepT > 0.3 && !follower.isBusy());
                     if (parked && blocker.closed()) {
-                        step = Step.DONE;
+                        step = AutoFlow.Step.DONE;
                     }
+                    break;
+                case LOCALIZATION_FAULT:
+                    // no driving, no shooting: drive motors 0 every loop, feed off, blocker closes on stillness
+                    stopDriving();
+                    turret.stop();
+                    shooter.setTargetRpm(0);
+                    blocker.cancel();
+                    shoot(t, 0, false);
                     break;
                 default:
                     turret.stop();
@@ -221,7 +241,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
                     }
                     break;
             }
-            if (step != Step.DONE) {
+            if (step != AutoFlow.Step.DONE) {
                 shooter.update(t, volts);
             }
             log.row(t, step.toString(), here.x, here.y, here.headingDeg, turret.deg(), shooter.rpm(),
@@ -240,6 +260,30 @@ public abstract class LR1AutoBase extends LinearOpMode {
             telemetry.addData("Indexer", "%s  %.2f A", indexer.guard.state(), indexer.lastAmps());
             telemetry.update();
         }
+    }
+
+    /** follower cancelled and every drive motor at 0 (also called every loop while in LOCALIZATION_FAULT) */
+    private void stopDriving() {
+        if (follower != null) {
+            follower.stop();
+            follower.drivetrain.stop();
+        }
+        for (com.qualcomm.robotcore.hardware.DcMotorEx m : new com.qualcomm.robotcore.hardware.DcMotorEx[]{
+                hw.fl, hw.bl, hw.fr, hw.br}) {
+            LR1Hardware.power(m, 0);
+        }
+    }
+
+    /** follower started, Pinpoint READY, finite pose - checked every loop in every step (AutoFlow) */
+    private String localizationHealth() {
+        boolean poseFinite = false;
+        if (follower != null) {
+            com.pedropathing.math.Pose p = follower.pose();
+            poseFinite = p != null && Double.isFinite(p.x()) && Double.isFinite(p.y()) && Double.isFinite(p.heading());
+        }
+        boolean pinpointReady = hw.pinpoint != null
+                && hw.pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY;
+        return ShootInterlock.localizationHealth(follower != null, pinpointReady, poseFinite);
     }
 
     /** null = pose usable for aim + distance (follower, Pinpoint READY, finite pose, still on the start if not driving) */

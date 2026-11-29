@@ -114,8 +114,10 @@ keeps the blocker RETRACTED until kicker and indexer are still for 0.30 s, then 
 read every loop (harness limit in the slow zone), indexer current while it is commanded, battery every 10 loops.
 Feeding also waits for the turret aim (within 2 deg of the WANTED direction for 0.2 s; a CELL inside the 10 deg dead
 zone around forward is never "aimed"); losing the aim stops kicker + indexer in the same loop (only the flywheel speed
-gets the dip grace). Shooting needs a healthy localization: Pedro follower started, Pinpoint READY, finite pose -
-otherwise AUTO parks without shooting. While Pedro is not tuned (`FORESIGHT_TUNED = false`) AUTO never drives: it
+gets the dip grace). Shooting needs a healthy localization: Pedro follower started, Pinpoint READY, finite pose. This is
+checked every loop in every step: a loss for 0.1 s latches LOCALIZATION_FAULT - the follower is stopped, the drive
+motors get 0, the feed stops and the blocker closes on stillness; AUTO does NOT park (or drive at all) after that.
+While Pedro is not tuned (`FORESIGHT_TUNED = false`) AUTO never drives: it
 shoots only from the known start pose (pose within 2 in of it - placed exactly there) if the interlocks pass -
 acceptable for testing only - then "parks" in place once the blocker is closed.
 
