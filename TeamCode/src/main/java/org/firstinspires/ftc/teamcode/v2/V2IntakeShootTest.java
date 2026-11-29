@@ -101,8 +101,9 @@ public class V2IntakeShootTest extends LinearOpMode {
         final String[] WHICH = {"BOTH", "ONLY launcher", "ONLY launcher2"};
         double stallSince = -1, fightSince = -1;
         int stallTrips = 0, fightFixes = 0;
-        double gearRatioSeen = 0;
-        String gearFaster = "";
+        double gearRatioSeen = 0, emptySince = -1, lastSpeedDrop = -10;
+        String gearFaster = "", emptyNote = "";
+        boolean overSpeedSeen = false;
         double jamSince = -1, unjamUntil = -1;
         int unjams = 0;
         boolean ready = false, inDip = false;
@@ -147,7 +148,10 @@ public class V2IntakeShootTest extends LinearOpMode {
                 flyOn = false;
                 flyTarget = 0;
             }
-            if (lf && !pL) setSpeed = Math.max(SPEED_MIN, setSpeed - SPEED_STEP);
+            if (lf && !pL) {
+                setSpeed = Math.max(SPEED_MIN, setSpeed - SPEED_STEP);
+                lastSpeedDrop = now;                       // the disc coasts down to the new speed: no over-speed check
+            }
             if (rt && !pR) setSpeed = Math.min(SPEED_MAX, setSpeed + SPEED_STEP);
             boolean idle = !flyOn && flyTarget == 0;
             if (idle) {
@@ -178,11 +182,30 @@ public class V2IntakeShootTest extends LinearOpMode {
             // stall guard, per motor: high current while THAT motor's shaft hardly turns for 0.4 s = cut the flywheel
             boolean stall1 = which != 2 && c1 > 3.5 && Math.abs(w1) < 400;
             boolean stall2 = which != 1 && c2 > 3.5 && Math.abs(w2) < 400;
+            // a motor port with nothing plugged in: no current and no encoder ticks while the other one turns the disc.
+            // Harmless; switch to the motor that is there and say so.
+            boolean empty1 = fly1 == null || (c1 < 0.15 && Math.abs(w1) < 20);
+            boolean empty2 = fly2 == null || (c2 < 0.15 && Math.abs(w2) < 20);
+            if (which == 0 && flyTarget > 300 && (empty1 ^ empty2) && Math.max(Math.abs(w1), Math.abs(w2)) > 200) {
+                if (emptySince < 0) emptySince = now;
+                if (now - emptySince > 0.3) {
+                    which = empty2 ? 1 : 2;
+                    emptyNote = (empty2 ? "launcher2" : "launcher") + " not connected: running "
+                            + WHICH[which] + " (BACK to change when stopped)";
+                    emptySince = -1;
+                }
+            } else {
+                emptySince = -1;
+            }
+            // over-speed: a driven motor whose encoder is unplugged reads 0 and goes to full power; the disc then runs
+            // far above the set speed on the other encoder
+            boolean overSpeed = now - lastSpeedDrop > 4 && Math.max(Math.abs(w1), Math.abs(w2)) > 1.25 * setSpeed + 100;
             // gear check: both are 1:1 motors on one belt, so their encoders must read the same speed. A steady ratio of
             // ~13.7 or ~19.2 means one motor has a 435 / 312 rpm gearbox and the two fight through the belt.
             double r12 = Math.abs(w2) > 1 ? Math.abs(w1) / Math.abs(w2) : 99;
-            boolean gearMismatch = which == 0 && Math.max(Math.abs(w1), Math.abs(w2)) > 300 && (r12 < 0.7 || r12 > 1.4);
-            if (flyTarget > 300 && (stall1 || stall2 || gearMismatch)) {
+            boolean gearMismatch = which == 0 && Math.min(Math.abs(w1), Math.abs(w2)) > 60
+                    && Math.max(Math.abs(w1), Math.abs(w2)) > 300 && (r12 < 0.7 || r12 > 1.4);
+            if (flyTarget > 300 && (stall1 || stall2 || gearMismatch || overSpeed)) {
                 if (stallSince < 0) stallSince = now;
                 if (now - stallSince > 0.4) {
                     flyOn = false;
@@ -194,7 +217,9 @@ public class V2IntakeShootTest extends LinearOpMode {
                         gearRatioSeen = r12 >= 1 ? r12 : 1 / r12;
                         gearFaster = r12 >= 1 ? "launcher" : "launcher2";
                     }
-                    RobotLog.ii("V2FLY", "cut-off stall1=%b stall2=%b gear=%b ratio=%.2f", stall1, stall2, gearMismatch, r12);
+                    if (overSpeed) overSpeedSeen = true;
+                    RobotLog.ii("V2FLY", "cut-off stall1=%b stall2=%b gear=%b over=%b ratio=%.2f", stall1, stall2,
+                            gearMismatch, overSpeed, r12);
                     stallSince = -1;
                 }
             } else {
@@ -285,6 +310,10 @@ public class V2IntakeShootTest extends LinearOpMode {
             telemetry.addData("Current A", "launcher %.1f   launcher2 %.1f", c1, c2);
             if (stallTrips > 0) {
                 telemetry.addLine("!! STALL CUT-OFF tripped " + stallTrips + "x: the flywheel was stopped to protect the motors");
+            }
+            if (!emptyNote.isEmpty()) telemetry.addLine("NOTE: " + emptyNote);
+            if (overSpeedSeen) {
+                telemetry.addLine("!! OVER-SPEED cut-off: a flywheel motor's encoder cable is probably unplugged");
             }
             if (gearRatioSeen > 0) {
                 telemetry.addLine(String.format(Locale.US, "!! GEARBOX MISMATCH: %s's encoder turns %.1fx faster than the other."
