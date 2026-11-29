@@ -15,6 +15,7 @@ import com.qualcomm.robotcore.hardware.ServoImplEx;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.Range;
 
+import org.firstinspires.ftc.robotcore.external.hardware.camera.WebcamName;
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
@@ -35,6 +36,7 @@ public class LR1Hardware {
     public final CRServo kicker;
     public final Servo scoop, blocker;
     public final GoBildaPinpointDriver pinpoint;
+    public final WebcamName webcam;
     public final VoltageSensor battery;
     public final List<LynxModule> hubs;
     public final List<String> found = new ArrayList<>();
@@ -75,13 +77,26 @@ public class LR1Hardware {
         pinpoint = note(LR1Config.PINPOINT, hw.tryGet(GoBildaPinpointDriver.class, LR1Config.PINPOINT));
         if (pinpoint != null) {
             // SOFTWARE_PLAN "Pinpoint (v13)": 4-bar pods, X pod 30 mm LEFT of the centre, Y pod 174 mm BEHIND it
-            pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
-            pinpoint.setOffsets(30.0, -174.0, DistanceUnit.MM);
+            configurePinpoint(pinpoint);
         }
+        webcam = note(LR1Config.WEBCAM, hw.tryGet(WebcamName.class, LR1Config.WEBCAM));
         if (hubs.isEmpty()) {
             warnings.add("no REV hub found");
         }
     }
+
+    /**
+     * Pod type, offsets and directions (same numbers as lr1.pedro.LR1PedroConstants.localizerConfig). TODO(hardware):
+     * the directions are a guess until LR1PinpointTest shows push forward = X up and push LEFT = Y up.
+     */
+    public static void configurePinpoint(GoBildaPinpointDriver p) {
+        p.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
+        p.setOffsets(LR1Config.PINPOINT_X_POD_OFFSET_MM, LR1Config.PINPOINT_Y_POD_OFFSET_MM, DistanceUnit.MM);
+        p.setEncoderDirections(PINPOINT_X_DIR, PINPOINT_Y_DIR);
+    }
+
+    public static final GoBildaPinpointDriver.EncoderDirection PINPOINT_X_DIR = GoBildaPinpointDriver.EncoderDirection.FORWARD;
+    public static final GoBildaPinpointDriver.EncoderDirection PINPOINT_Y_DIR = GoBildaPinpointDriver.EncoderDirection.FORWARD;
 
     private <T> T note(String name, T device) {
         (device == null ? missing : found).add(name);
@@ -187,6 +202,29 @@ public class LR1Hardware {
             case LR1Config.SHOOTER: return shooter;
             case LR1Config.INDEXER: return indexer;
             case LR1Config.ROLLERS: return rollers;
+            default: return null;
+        }
+    }
+
+    public Servo servoByName(String name) {
+        switch (name) {
+            case LR1Config.SCOOP: return scoop;
+            case LR1Config.BLOCKER: return blocker;
+            default: return null;
+        }
+    }
+
+    public HardwareDevice deviceByName(String name) {
+        DcMotorEx m = motorByName(name);
+        if (m != null) {
+            return m;
+        }
+        switch (name) {
+            case LR1Config.KICKER: return kicker;
+            case LR1Config.SCOOP: return scoop;
+            case LR1Config.BLOCKER: return blocker;
+            case LR1Config.PINPOINT: return pinpoint;
+            case LR1Config.WEBCAM: return webcam;
             default: return null;
         }
     }

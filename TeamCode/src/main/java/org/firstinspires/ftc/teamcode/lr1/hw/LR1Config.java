@@ -27,8 +27,28 @@ public final class LR1Config {
     // ---- I2C ----
     public static final String PINPOINT = "pinpoint"; // CH I2C 0, goBILDA Pinpoint
 
+    // ---- USB ----
+    public static final String WEBCAM = "Webcam 1";   // C270 on the turret, Control Hub USB 2.0 port (team convention)
+
+    // ---- hubs (default names the Driver Station gives them; RS485 address 2 for the Expansion Hub) ----
+    public static final String CONTROL_HUB = "Control Hub";
+    public static final String EXPANSION_HUB = "Expansion Hub 2";
+    public static final int HUB_COUNT = 2;
+
     public static final String[] MOTORS = {FL, BL, TURRET, SHOOTER, FR, BR, INDEXER, ROLLERS};
     public static final String[] SERVOS = {KICKER, SCOOP, BLOCKER};
+    public static final String[] DRIVE = {FL, FR, BL, BR};
+
+    /** device type to pick in the Driver Station "Configure Robot" screen */
+    public static String configType(String name) {
+        switch (name) {
+            case KICKER: return "Continuous Rotation Servo";
+            case SCOOP: case BLOCKER: return "Servo";
+            case PINPOINT: return "goBILDA Pinpoint Odometry Computer";
+            case WEBCAM: return "Webcam";
+            default: return "goBILDA 5202/3/4 series motor";
+        }
+    }
 
     /** planned port per name, shown by the system check: "CH m0" = Control Hub motor 0, "EH s0" = Expansion Hub servo 0 */
     public static String plannedPort(String name) {
@@ -45,6 +65,7 @@ public final class LR1Config {
             case SCOOP: return "CH s2";
             case BLOCKER: return "EH s0";
             case PINPOINT: return "CH I2C 0";
+            case WEBCAM: return "CH USB 2.0";
             default: return "?";
         }
     }
@@ -77,6 +98,41 @@ public final class LR1Config {
         }
     }
 
+    /** goBILDA 5203 no-load output speed (RPM at 12 V) */
+    public static double freeRpm(String name) {
+        switch (name) {
+            case SHOOTER: return 6000;
+            case INDEXER: case ROLLERS: return 1150;
+            default: return 435;
+        }
+    }
+
+    /** no-load encoder speed at power 1.0 and 12 V (ticks/s): all three gearboxes give ~2800 t/s */
+    public static double freeTicksPerS(String name) {
+        return ticksPerRev(name) * freeRpm(name) / 60.0;
+    }
+
+    // ---- component-test limits (LR1ComponentTest / LR1AutoCheck): power-limited, timed, current cut-off ----
+    public static final double TEST_DRIVE_POWER = 0.30;      // wheels in the air (robot on blocks)
+    public static final double TEST_INDEXER_POWER = 0.30;
+    public static final double TEST_ROLLERS_POWER = 0.40;    // = LOADING power
+    public static final double TEST_RUN_S = 1.2;             // per direction
+    public static final double TEST_SPIN_UP_S = 0.4;         // ignored for the speed check
+    /** free-running speed must reach this fraction of power x free speed (belts / gears / friction take the rest) */
+    public static final double TEST_MIN_SPEED_FRAC = 0.50;
+    /** free-running current above this (A) = something binds: FAIL (and MotorProtection cuts at TEST_CUTOFF_A) */
+    public static double testMaxAmps(String name) {
+        switch (name) {
+            case SHOOTER: return 3.0;
+            case TURRET: return TURRET_LIMIT_AMPS;
+            case INDEXER: case ROLLERS: return 2.5;
+            default: return 2.0;
+        }
+    }
+    public static final double TEST_CUTOFF_A = 4.0;          // SOFTWARE_PLAN motor protection cutoff
+    public static final double BATTERY_OK_V = 12.5;
+    public static final double BATTERY_MIN_V = 12.0;
+
     // ---- indexer drive (v12.1): motor 16T -> 24T HTD to shaft 1; GT2 30T (shafts 1, 3, Gecko 32) / 40T (shafts 0, 2, 4) ----
     public static final double INDEX_MOTOR_TO_SHAFT1 = 16.0 / 24.0;   // 1150 -> 767 RPM
     public static final double INDEX_SHAFT1_TO_SHAFT0 = 30.0 / 40.0;  // 767 -> 575 RPM
@@ -84,6 +140,29 @@ public final class LR1Config {
 
     // ---- turret (v12.1 / v13): never above this ----
     public static final double TURRET_POWER_CAP = 0.35;
+    /** goBILDA gear-driven turret kit 64T -> 176T = 2.75:1 on a 435 RPM motor: 384.5 x 2.75 / 360 = 2.937 ticks/deg */
+    public static final double TURRET_RATIO = 176.0 / 64.0;
+    public static final double TURRET_TICKS_PER_DEG = TICKS_435 * TURRET_RATIO / 360.0;
+    /** v13 soft limits (0 = shooter forward, 180 = straight back); nothing mechanical stops the turret */
+    public static final double TURRET_MIN_DEG = 10.0;
+    public static final double TURRET_MAX_DEG = 350.0;
+    /** the alignment mark (ring gear line meets housing line) = turret straight back; INIT zeroes the encoder there */
+    public static final double TURRET_MARK_DEG = 180.0;
+    public static final double TURRET_SLOW_ZONE_DEG = 25.0;
+    public static final double TURRET_SLOW_POWER = 0.15;
+    public static final double TURRET_SPEED_CAP_DEG_S = 300.0;
+    public static final double TURRET_SLOW_SPEED_DEG_S = 90.0;
+    public static final double TURRET_LIMIT_AMPS = 2.0;       // in the slow zone, for TURRET_LIMIT_AMPS_S -> stop
+    public static final double TURRET_LIMIT_AMPS_S = 0.1;
+    public static final double TURRET_ENC_FAULT_POWER = 0.15; // power above this for 0.1 s and < 2 ticks -> stop
+    public static final double TURRET_ENC_FAULT_S = 0.1;
+    public static final int TURRET_ENC_FAULT_TICKS = 2;
+    /** turret LOAD RANGE: the indexer may move a ball into the turret only between these angles */
+    public static final double TURRET_LOAD_MIN_DEG = 90.0;
+    public static final double TURRET_LOAD_MAX_DEG = 270.0;
+    /** component test: low-power swing either side of the mark */
+    public static final double TEST_TURRET_POWER = 0.15;
+    public static final double TEST_TURRET_SWING_DEG = 30.0;
 
     // ---- servo PWM range for goBILDA 2000-series servos: 500 .. 2500 us = the full 300 deg in position mode ----
     public static final double GOBILDA_PWM_MIN_US = 500;
@@ -99,6 +178,42 @@ public final class LR1Config {
 
     // ---- shooter (sim/shot_dynamics, SHOT_SIM.md) ----
     public static final double[] SHOOTER_RPM_PRESETS = {2442, 2600, 2700, 2838, 3000, 3200, 3400};
+    /**
+     * Shot table (out/sim/shot_dynamics.json "rpm_set", straight-on): distance to the CELL (in) -> flywheel RPM.
+     * TUNE with TEST_PLAN S0 / S2 on the real robot; ShotTable interpolates and clamps at the ends.
+     */
+    public static final double[] SHOT_DIST_IN = {42, 48, 54, 60, 66};
+    public static final double[] SHOT_RPM = {2686, 2601, 2594, 2612, 2658};
+    /** readiness: within 1.5 % of the target for 60 ms (SOFTWARE_PLAN shooterReady) */
+    public static final double SHOOTER_READY_TOL = 0.015;
+    public static final double SHOOTER_READY_HOLD_S = 0.06;
+    /** a ball leaving = flywheel speed dip of more than 3 % while the kicker runs (count OUT) */
+    public static final double SHOOTER_DIP_FRAC = 0.03;
+    public static final double TEST_SHOOTER_RPM = 2600;
+    public static final double TEST_SHOOTER_READY_S = 4.0;    // spin-up 2.26 s to 3000 RPM in the model
+
+    // ---- kicker (25-4 continuous at 5 V, ~180 RPM free) ----
+    public static final double KICKER_FEED_POWER = 1.0;
+    public static final double TEST_KICKER_POWER = 0.5;
+
+    // ---- scoop (25-2 position mode; DEPLOYED = lug on the deploy-stop screw, STOWED = DEPLOYED + 170 deg of scoop
+    //      = 204 deg of servo the opposite way). START values: set both on the robot with the servo tester. TUNE ----
+    public static final double SCOOP_STOW_POS = 0.85;
+    public static final double SCOOP_DEPLOY_POS = 0.17;       // 0.85 - 204/300
+    public static final double SCOOP_MOVE_S = 0.57;
+
+    // ---- indexer back-off before RETRACT (blocker sequence step 1): -3 mm of ball travel ~ 40 ticks ----
+    public static final int INDEXER_BACKOFF_TICKS = 40;
+    public static final double INDEXER_BACKOFF_POWER = 0.2;
+
+    // ---- Pinpoint (SOFTWARE_PLAN "Pinpoint (v13)" + REVIEWS v13) ----
+    /** goBILDA convention: X offset = how far LEFT of the tracking centre the X (forward) pod is (left = +) */
+    public static final double PINPOINT_X_POD_OFFSET_MM = 30.0;
+    /** goBILDA convention: Y offset = how far FORWARD of the tracking centre the Y (strafe) pod is (forward = +) */
+    public static final double PINPOINT_Y_POD_OFFSET_MM = -174.0;
+
+    // ---- robot ----
+    public static final double ROBOT_MASS_KG = 15.3;          // CAD v13 estimate; weigh it (TEST_PLAN M1)
 
     /** CSV logs go to /sdcard/FIRST/lr1 (adb pull /sdcard/FIRST/lr1) */
     public static final String LOG_DIR = "lr1";

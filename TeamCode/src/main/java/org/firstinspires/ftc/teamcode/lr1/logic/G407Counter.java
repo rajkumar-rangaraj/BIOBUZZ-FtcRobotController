@@ -1,0 +1,203 @@
+package org.firstinspires.ftc.teamcode.lr1.logic;
+
+/**
+ * G407 sensorless ball count (SOFTWARE_PLAN "G407 v11" + the v12.1 mitigations). Events come from the motors:
+ * count IN = indexer current step ({@link CurrentStepDetector}), grip = roller current step, count OUT = flywheel dip,
+ * pack check = stall position of the stack. This class keeps {@code held} (0..4, never more) and decides the rollers:
+ * <ul>
+ *   <li>held 0-1 BURST: rollers SWEEP (0.8); held 2-3 SINGLE: rollers LOAD (0.4); held 4 FULL: rollers -1.0 at once
+ *       for 0.5 s, then stop (the braked shaft-0 nip holds ball 5 out);</li>
+ *   <li>held + grips in the last 0.3 s >= 4: rollers -1.0 at once (0.3 s);</li>
+ *   <li>after EVERY count edge: reverse pulse -0.4 for 0.25 s (pushes a 2nd ball out of R1's grip);</li>
+ *   <li>grip with no count edge for 0.6 s: rollers -1.0 (0.3 s) and ask for a pack check;</li>
+ *   <li>pack reading 5: eject (rollers -1.0, indexer -0.3 for 0.3 s); a pack reading != the edge count = disagree
+ *       (rumble); while picking held = the LARGER of the two;</li>
+ *   <li>rollers IN only while held < 4 AND the last pack reading agrees.</li>
+ * </ul>
+ * Pure Java (unit tested).
+ */
+public class G407Counter {
+    public enum Mode { BURST, SINGLE, FULL }
+
+    public static final int MAX_HELD = 4;
+    public double sweepPower = 0.8, loadPower = 0.4;
+    public double pulsePower = -0.4, pulseS = 0.25;
+    public double rejectPower = -1.0, rejectS = 0.3, fullReverseS = 0.5;
+    public double gripWindowS = 0.3, gripNoEdgeS = 0.6;
+    public double ejectIndexerPower = -0.3, ejectS = 0.3;
+
+    private int held = 0;
+    private int edges = 0, shots = 0;
+    private double reverseUntil = -1, reversePower = 0;
+    private double ejectUntil = -1;
+    private final double[] grips = new double[8];
+    private int gripN = 0;
+    private double lastGripT = Double.NaN, lastEdgeT = -1e9;
+    private boolean packAgrees = true, packCheckWanted = false, fullEvent = false, disagreeEvent = false;
+
+    public int held() {
+        return held;
+    }
+
+    public Mode mode() {
+        return held >= MAX_HELD ? Mode.FULL : held >= 2 ? Mode.SINGLE : Mode.BURST;
+    }
+
+    /** a count edge (ball entering the shaft-0 nip) */
+    public void onCountEdge(double t) {
+        edges++;
+        lastEdgeT = t;
+        lastGripT = Double.NaN;
+        int before = held;
+        held = Math.min(MAX_HELD, held + 1);
+        packCheckWanted = true;
+        if (held >= MAX_HELD && before < MAX_HELD) {
+            reverse(t, rejectPower, fullReverseS);
+            fullEvent = true;
+        } else {
+            reverse(t, pulsePower, pulseS);
+        }
+    }
+
+    /** a grip (roller current step); {@code balls} = 2 for the bigger "two side by side" step */
+    public void onGrip(double t, int balls) {
+        for (int i = 0; i < Math.max(1, balls); i++) {
+            grips[gripN % grips.length] = t;
+            gripN++;
+        }
+        lastGripT = t;
+        packCheckWanted = true;
+        if (held + gripsSince(t - gripWindowS) >= MAX_HELD) {
+            reverse(t, rejectPower, rejectS);
+        }
+    }
+
+    /** the stack's stall position says {@code n} balls are touching (n may be 5 = a ball pressed into the nip) */
+    public void onPackReading(double t, int n) {
+        packCheckWanted = false;
+        if (n > MAX_HELD) {
+            ejectUntil = t + ejectS;
+            reverse(t, rejectPower, ejectS);
+            packAgrees = false;
+            disagreeEvent = true;
+            held = MAX_HELD;
+            return;
+        }
+        packAgrees = n == held;
+        if (!packAgrees) {
+            disagreeEvent = true;
+        }
+        int before = held;
+        held = Math.max(held, Math.max(0, n));
+        if (held >= MAX_HELD && before < MAX_HELD) {
+            reverse(t, rejectPower, fullReverseS);
+            fullEvent = true;
+        }
+        if (held == n) {
+            packAgrees = true;
+        }
+    }
+
+    /** a flywheel dip while the kicker runs = one ball out */
+    public void onShot() {
+        shots++;
+        held = Math.max(0, held - 1);
+        packAgrees = true;
+    }
+
+    /** driver button "held = N" */
+    public void setHeld(int n) {
+        held = Math.max(0, Math.min(MAX_HELD, n));
+        packAgrees = true;
+    }
+
+    /**
+     * @param t           time (s)
+     * @param wantIntake  driver / AUTO wants to pick up
+     * @return roller power (+ = ball IN)
+     */
+    public double rollerPower(double t, boolean wantIntake) {
+        if (!Double.isNaN(lastGripT) && t - lastGripT >= gripNoEdgeS && lastGripT > lastEdgeT) {
+            lastGripT = Double.NaN;
+            packCheckWanted = true;
+            reverse(t, rejectPower, rejectS);
+        }
+        if (t < reverseUntil) {
+            return reversePower;
+        }
+        if (!wantIntake || held >= MAX_HELD || !packAgrees) {
+            return 0;
+        }
+        return mode() == Mode.BURST ? sweepPower : loadPower;
+    }
+
+    /** NaN = the counter does not override the indexer; else the eject power */
+    public double indexerOverride(double t) {
+        return t < ejectUntil ? ejectIndexerPower : Double.NaN;
+    }
+
+    private int gripsSince(double since) {
+        int n = 0;
+        for (int i = 0; i < Math.min(gripN, grips.length); i++) {
+            if (grips[i] >= since) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private void reverse(double t, double power, double seconds) {
+        if (t < reverseUntil) {                             // already reversing: the stronger and the longer win
+            reversePower = Math.min(reversePower, power);
+            reverseUntil = Math.max(reverseUntil, t + seconds);
+        } else {
+            reversePower = power;
+            reverseUntil = t + seconds;
+        }
+    }
+
+    public boolean packAgrees() {
+        return packAgrees;
+    }
+
+    public boolean packCheckWanted() {
+        return packCheckWanted;
+    }
+
+    /** true once when held reached 4 (rumble) */
+    public boolean takeFullEvent() {
+        boolean e = fullEvent;
+        fullEvent = false;
+        return e;
+    }
+
+    /** true once when the pack reading and the edge count disagreed (rumble) */
+    public boolean takeDisagreeEvent() {
+        boolean e = disagreeEvent;
+        disagreeEvent = false;
+        return e;
+    }
+
+    public int edges() {
+        return edges;
+    }
+
+    public int shots() {
+        return shots;
+    }
+
+    public void reset(int startHeld) {
+        held = Math.max(0, Math.min(MAX_HELD, startHeld));
+        edges = 0;
+        shots = 0;
+        reverseUntil = -1;
+        ejectUntil = -1;
+        gripN = 0;
+        lastGripT = Double.NaN;
+        lastEdgeT = -1e9;
+        packAgrees = true;
+        packCheckWanted = false;
+        fullEvent = false;
+        disagreeEvent = false;
+    }
+}
