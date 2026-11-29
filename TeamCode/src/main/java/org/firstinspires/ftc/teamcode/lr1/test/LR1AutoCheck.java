@@ -11,9 +11,10 @@ import java.util.List;
 /*
  * LR1 automatic self-check: runs every component check once, in a row (README_LR1.md "LR1 Auto Check").
  * Before it starts it asks: robot on blocks? (else the drive checks are skipped), turret on its alignment mark?
- * (else the turret is skipped), scoop allowed? (LB + RB + A). Unplugged devices are skipped (SKIP).
- * B aborts the running check. At the end: PASS / WARN / FAIL / SKIP table on the screen and in
- * /sdcard/FIRST/lr1/autocheck_*.csv.
+ * (else the turret is skipped). Right before the scoop it asks for the LB + RB + A chord, which must stay held for the
+ * whole swing (release = scoop stops, PWM off). Unplugged devices are skipped (SKIP).
+ * B aborts the running check (motors 0, kicker 0, blocker BLOCK, scoop PWM off). At the end: PASS / WARN / FAIL / SKIP
+ * table on the screen and in /sdcard/FIRST/lr1/autocheck_*.csv.
  */
 @TeleOp(name = "LR1 Auto Check", group = "LR1 Test")
 public class LR1AutoCheck extends LR1CheckBase {
@@ -38,7 +39,6 @@ public class LR1AutoCheck extends LR1CheckBase {
                 turret.zeroOnMark();
             }
         }
-        boolean scoopOk = hw.scoop != null && scoopChord();
 
         for (int i = 0; i < list.size() && opModeIsActive(); i++) {
             ComponentCheck c = list.get(i);
@@ -49,8 +49,8 @@ public class LR1AutoCheck extends LR1CheckBase {
             if (why == null && c.needs() == ComponentCheck.Needs.TURRET_ZERO && !turret.zeroed()) {
                 why = "turret not zeroed on the mark";
             }
-            if (why == null && c.needs() == ComponentCheck.Needs.CHORD && !scoopOk) {
-                why = "scoop not confirmed (LB + RB + A)";
+            if (why == null && c.needs() == ComponentCheck.Needs.CHORD && !waitForChord(c.title)) {
+                why = c.title + " not confirmed (LB + RB + A)";
             }
             if (why != null) {
                 c.setResult(CheckResult.skip("%s", why));
@@ -78,9 +78,11 @@ public class LR1AutoCheck extends LR1CheckBase {
 
     private void run(ComponentCheck c, List<ComponentCheck> list, int index) {
         gamepad1.bWasPressed();
+        c.setChordHeld(chordHeld());
         c.start(clock.seconds());
         while (opModeIsActive()) {
             hw.refresh();
+            c.setChordHeld(chordHeld());
             if (gamepad1.bWasPressed()) {
                 c.stop();
                 hw.stopAll();
@@ -104,19 +106,21 @@ public class LR1AutoCheck extends LR1CheckBase {
         }
     }
 
-    /** the scoop swings 170 deg: it only runs with the LB + RB + A chord */
-    private boolean scoopChord() {
-        gamepad1.aWasPressed();
+    /**
+     * Asked right before the swing (not once at the start): waits until LB + RB + A are all held -> true (the check then
+     * needs them held for the whole swing); B -> false (skip).
+     */
+    private boolean waitForChord(String what) {
         gamepad1.bWasPressed();
         while (opModeIsActive()) {
             if (gamepad1.bWasPressed()) {
                 return false;
             }
-            if (gamepad1.aWasPressed() && chordHeld()) {
+            if (chordHeld()) {
                 return true;
             }
-            telemetry.addLine("Test the SCOOP too? It swings 170 deg - hands clear.");
-            telemetry.addLine("YES = HOLD LB + RB and press A      NO = B");
+            telemetry.addLine("Next: " + what + " - it swings 170 deg. Hands clear.");
+            telemetry.addLine("RUN = HOLD LB + RB + A (keep holding until it is done)      SKIP = B");
             telemetry.update();
             sleep(20);
         }

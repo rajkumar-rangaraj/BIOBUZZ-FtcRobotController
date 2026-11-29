@@ -13,9 +13,10 @@ import java.util.List;
  *
  *   D-pad UP / DOWN   select a component (only while nothing runs)
  *   A                 run the selected check (power-limited, timed, MotorProtection current cut-off)
- *   B                 stop at once (anything running, every motor)
+ *   B                 stop at once: the running check's motors 0, kicker 0, blocker to BLOCK, scoop PWM OFF (limp
+ *                     where it is - it does not return), then every motor 0
  *   X                 turret: ZERO here - turn the turret by hand onto the alignment mark first (= 180 deg)
- *   LB + RB + A       scoop only: the confirmation chord (the scoop swings 170 deg - hands clear)
+ *   LB + RB + A       scoop only: the confirmation chord, HELD for the whole swing (release = scoop stops, PWM off)
  *   Y / RB            servos and kicker have no sensor: after a run, Y = I saw it move right (PASS),
  *                     RB = it did not (FAIL)
  * Drive checks ask once "robot on blocks?". Every result also goes to /sdcard/FIRST/lr1/componenttest_*.csv.
@@ -41,6 +42,7 @@ public class LR1ComponentTest extends LR1CheckBase {
             double t = clock.seconds();
             ComponentCheck c = list.get(sel);
             if (running != null) {
+                running.setChordHeld(chordHeld());
                 if (gamepad1.bWasPressed()) {
                     running.stop();
                     hw.stopAll();
@@ -96,10 +98,12 @@ public class LR1ComponentTest extends LR1CheckBase {
                     } else if (c.needs() == ComponentCheck.Needs.TURRET_ZERO && !turret.zeroed()) {
                         msg = "Turn the turret by hand onto the alignment mark, then press X to zero it";
                     } else if (c.needs() == ComponentCheck.Needs.CHORD && !chordHeld()) {
-                        msg = "Scoop: hands clear, then HOLD LB + RB and press A";
+                        msg = "Scoop: hands clear, then HOLD LB + RB and press A - keep all three held during the swing";
                     } else {
-                        msg = "";
+                        msg = c.needs() == ComponentCheck.Needs.CHORD
+                                ? "Scoop swinging: KEEP HOLDING LB + RB + A (release = stop)" : "";
                         running = c;
+                        c.setChordHeld(chordHeld());
                         c.start(t);
                     }
                 }

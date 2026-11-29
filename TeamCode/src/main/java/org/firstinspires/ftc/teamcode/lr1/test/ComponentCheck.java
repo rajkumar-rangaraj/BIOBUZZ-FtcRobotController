@@ -25,6 +25,8 @@ public abstract class ComponentCheck {
     protected CheckResult result;
     protected String status = "";
     protected double t0;
+    /** the OpMode sets this every loop: LB + RB + A held right now (checks with {@link Needs#CHORD} need it held) */
+    protected boolean chordHeld = false;
 
     protected ComponentCheck(LR1Hardware hw, String title, String... configNames) {
         this.hw = hw;
@@ -47,6 +49,10 @@ public abstract class ComponentCheck {
         return Needs.NOTHING;
     }
 
+    public void setChordHeld(boolean held) {
+        chordHeld = held;
+    }
+
     /** true = no sensor can judge it: a person must confirm what it did (LR1ComponentTest Y / RB, LR1AutoCheck A / B) */
     public boolean needsConfirm() {
         return false;
@@ -61,7 +67,7 @@ public abstract class ComponentCheck {
     /** @return true when finished ({@link #result} set) */
     public abstract boolean update(double t);
 
-    /** power off everything this check drives */
+    /** power off everything this check drives (B, abort, end): motors 0, blocker to BLOCK, scoop PWM off */
     public abstract void stop();
 
     /** live values for the screen (called ~10 x per second, may read currents) */

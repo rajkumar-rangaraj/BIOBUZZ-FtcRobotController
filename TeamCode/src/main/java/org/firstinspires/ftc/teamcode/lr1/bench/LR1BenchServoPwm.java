@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.lr1.bench;
 
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.Servo;
 
 import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
@@ -15,6 +16,8 @@ import java.util.List;
  * Kicker runs slowly, scoop and blocker hold; then each servo in turn is switched off and back on. The software
  * reads isPwmEnabled() of all three; you confirm with your hands what really happened.
  * Bench: put at least 2 of kicker / scoop / blocker on the SAME hub (e.g. CH s0, s2, s4) - that is the hard case.
+ * The scoop only takes part with the LB + RB + A chord, asked again before every scoop move (start, re-enable); at the
+ * end its PWM is switched OFF.
  */
 @TeleOp(name = "LR1 Servo PWM-off Test (per servo)", group = "LR1 Bench")
 public class LR1BenchServoPwm extends LR1BenchBase {
@@ -22,6 +25,8 @@ public class LR1BenchServoPwm extends LR1BenchBase {
     private final List<String> results = new ArrayList<>();
     private int failures = 0;
     private CsvLog log;
+    /** hw.scoop only after the LB + RB + A chord: the scoop swings to 0.5 (mid) - hands clear */
+    private Servo scoop;
 
     @Override
     protected void runBench() {
@@ -33,7 +38,8 @@ public class LR1BenchServoPwm extends LR1BenchBase {
                 "Kicker turns slowly; scoop + blocker hold. Keep fingers away from gears.",
                 "Configured servos: kicker " + (hw.kicker != null) + ", scoop " + (hw.scoop != null)
                         + ", blocker " + (hw.blocker != null));
-        int present = (hw.kicker != null ? 1 : 0) + (hw.scoop != null ? 1 : 0) + (hw.blocker != null ? 1 : 0);
+        scoop = hw.scoop != null && scoopChord() ? hw.scoop : null;
+        int present = (hw.kicker != null ? 1 : 0) + (scoop != null ? 1 : 0) + (hw.blocker != null ? 1 : 0);
         if (present < 2) {
             while (opModeIsActive()) {
                 telemetry.addLine("Need at least 2 of kicker / scoop / blocker configured.");
@@ -49,8 +55,8 @@ public class LR1BenchServoPwm extends LR1BenchBase {
         if (hw.blocker != null) {
             offTest("blocker", hw.blocker);
         }
-        if (hw.scoop != null) {
-            offTest("scoop", hw.scoop);
+        if (scoop != null) {
+            offTest("scoop", scoop);
         }
         if (hw.kicker != null) {
             LR1Hardware.pwm(hw.kicker, false);
@@ -62,9 +68,7 @@ public class LR1BenchServoPwm extends LR1BenchBase {
             hw.kicker.setPower(0.3);
         }
         hw.stopAll();
-        if (hw.blocker != null) {
-            hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
-        }
+        LR1Hardware.pwm(scoop, false);                     // the scoop must not keep pushing after the test
         log.row(clock.seconds(), "SUMMARY", failures == 0 ? "ALL PASS" : failures + " FAIL");
         log.close();
         while (opModeIsActive()) {
@@ -78,14 +82,18 @@ public class LR1BenchServoPwm extends LR1BenchBase {
     }
 
     private void allOn() {
+        if (scoop != null && !scoopChord()) {
+            LR1Hardware.pwm(scoop, false);                 // declined: leave the scoop out (limp) from here on
+            scoop = null;
+        }
         LR1Hardware.pwm(hw.kicker, true);
-        LR1Hardware.pwm(hw.scoop, true);
+        LR1Hardware.pwm(scoop, true);
         LR1Hardware.pwm(hw.blocker, true);
         if (hw.kicker != null) {
             hw.kicker.setPower(0.3);
         }
-        if (hw.scoop != null) {
-            hw.scoop.setPosition(0.5);
+        if (scoop != null) {
+            scoop.setPosition(0.5);
         }
         if (hw.blocker != null) {
             hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
@@ -93,17 +101,37 @@ public class LR1BenchServoPwm extends LR1BenchBase {
         sleep(800);
     }
 
+    /** waits for LB + RB + A held (true) or B (false) - asked right before every scoop move */
+    private boolean scoopChord() {
+        gamepad1.bWasPressed();
+        while (opModeIsActive()) {
+            if (gamepad1.bWasPressed()) {
+                return false;
+            }
+            if (gamepad1.left_bumper && gamepad1.right_bumper && gamepad1.a) {
+                return true;
+            }
+            telemetry.addLine("The SCOOP moves to 0.5 (mid swing) now - hands clear.");
+            telemetry.addLine("GO = HOLD LB + RB + A      leave the scoop out = B");
+            telemetry.update();
+            sleep(20);
+        }
+        return false;
+    }
+
     private void offTest(String name, Object servo) {
         LR1Hardware.pwm(servo, false);
         sleep(300);
         checkStates(name);
         String others = (hw.kicker != null && !name.equals("kicker") ? "kicker STILL turning, " : "")
-                + (hw.scoop != null && !name.equals("scoop") ? "scoop STILL stiff, " : "")
+                + (scoop != null && !name.equals("scoop") ? "scoop STILL stiff, " : "")
                 + (hw.blocker != null && !name.equals("blocker") ? "blocker STILL stiff" : "");
         record(ask(name.toUpperCase() + " PWM OFF: " + name + " is LIMP (turns by hand)?", "AND " + others + "?"),
                 name + " off alone, others unaffected", name + " PWM off: wrong servo went limp (or none)");
-        LR1Hardware.pwm(servo, true);
-        allOn();
+        if (servo != scoop) {
+            LR1Hardware.pwm(servo, true);
+        }
+        allOn();                                           // the scoop comes back on only with the chord
         record(ask(name + " PWM back ON: " + name + " stiff again at its position?"), name + " re-enabled",
                 name + " did not come back after setPwmEnable()");
     }
@@ -112,7 +140,7 @@ public class LR1BenchServoPwm extends LR1BenchBase {
     private void checkStates(String offName) {
         boolean ok = true;
         StringBuilder sb = new StringBuilder();
-        Object[] servos = {hw.kicker, hw.scoop, hw.blocker};
+        Object[] servos = {hw.kicker, scoop, hw.blocker};
         String[] names = {LR1Config.KICKER, LR1Config.SCOOP, LR1Config.BLOCKER};
         for (int i = 0; i < 3; i++) {
             if (servos[i] == null) {

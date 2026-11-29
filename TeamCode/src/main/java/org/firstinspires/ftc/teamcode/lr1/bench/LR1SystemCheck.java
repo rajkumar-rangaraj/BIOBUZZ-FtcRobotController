@@ -27,6 +27,7 @@ import java.util.Map;
  *   A (hold)          motor +power / kicker +power / servo position UP (slowly)
  *   B (hold)          motor -power / kicker -power / servo position DOWN
  *   X                 servo to 0.5 (centre); turret: ZERO on the alignment mark   BACK  encoder zero (not the turret)
+ *   scoop             moves only with LB + RB held as well (LB + RB + A / B / X)
  *   Y                 mark this device OK          RB    mark it WRONG (name / port / direction / encoder sign)
  * The encoder sign is judged automatically while A is held: + power must give + counts.
  * Turret: only through the Turret subsystem (guard on, power <= 0.15): zeroed = soft limits 10..350 deg; not zeroed =
@@ -114,7 +115,9 @@ public class LR1SystemCheck extends LR1BenchBase {
                 hw.kicker.setPower(plus ? 0.5 : minus ? -0.5 : 0);
             } else {
                 Servo s = hw.servoByName(name);
-                if (s != null) {
+                // the scoop swings 170 deg: it only moves while LB + RB are held too (LB + RB + A / B / X)
+                boolean allowed = !name.equals(LR1Config.SCOOP) || (gamepad1.left_bumper && gamepad1.right_bumper);
+                if (s != null && allowed) {
                     boolean move = plus || minus;
                     if (plus) {
                         servoPos = Range.clip(servoPos + 0.002, 0, 1);
@@ -144,7 +147,7 @@ public class LR1SystemCheck extends LR1BenchBase {
                 log.row(clock.seconds(), name, LR1Config.plannedPort(name), LR1Hardware.where(dev), "OK", encVerdict);
                 gamepad1.rumble(150);
             }
-            if (gamepad1.rightBumperWasPressed() && dev != null) {
+            if (gamepad1.rightBumperWasPressed() && !gamepad1.left_bumper && dev != null) {
                 verdict.put(name, "WRONG");
                 log.row(clock.seconds(), name, LR1Config.plannedPort(name), LR1Hardware.where(dev), "WRONG", encVerdict);
                 gamepad1.rumble(600);

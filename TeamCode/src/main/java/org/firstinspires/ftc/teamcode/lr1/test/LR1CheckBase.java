@@ -61,7 +61,8 @@ public abstract class LR1CheckBase extends LR1BenchBase {
                 pass, warn, fail, skip, open, hw.volts()));
     }
 
+    /** the scoop chord: LB + RB + A all held right now (checked before AND during the scoop swing) */
     protected boolean chordHeld() {
-        return gamepad1.left_bumper && gamepad1.right_bumper;
+        return gamepad1.left_bumper && gamepad1.right_bumper && gamepad1.a;
     }
 }
