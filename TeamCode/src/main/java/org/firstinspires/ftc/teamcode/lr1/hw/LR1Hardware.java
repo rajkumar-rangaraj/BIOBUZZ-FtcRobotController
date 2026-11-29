@@ -103,6 +103,11 @@ public class LR1Hardware {
         return device;
     }
 
+    /**
+     * Every motor's encoder is reset here, at every INIT - the TURRET too. The turret angle therefore never survives
+     * from one OpMode to the next (AUTO -> TeleOp included): every OpMode that moves the turret needs it turned back
+     * onto the alignment mark and zeroed (X) in INIT, and refuses to move it until then.
+     */
     private DcMotorEx motor(HardwareMap hw, String name, DcMotorSimple.Direction dir, DcMotor.ZeroPowerBehavior zpb) {
         DcMotorEx m = note(name, hw.tryGet(DcMotorEx.class, name));
         if (m != null) {
@@ -148,10 +153,7 @@ public class LR1Hardware {
         }
     }
 
-    /** the turret NEVER gets more than |0.35| (SOFTWARE_PLAN v12.1) */
-    public void setTurretPower(double p) {
-        power(turret, Range.clip(p, -LR1Config.TURRET_POWER_CAP, LR1Config.TURRET_POWER_CAP));
-    }
+    /** the turret has no raw power path: every turret power goes through lr1.subsystems.Turret (limits + guard) */
 
     /** per-servo PWM off (v10.1): never getController().pwmDisable() - that switches off every servo of the hub */
     public static void pwm(Object servo, boolean on) {
@@ -229,12 +231,20 @@ public class LR1Hardware {
         }
     }
 
+    /**
+     * Safe stop (end of every OpMode, B, faults): feed first (kicker, indexer), then every motor, then the blocker to
+     * BLOCK - the pin never moves while the kicker or indexer is still commanded to push a ball.
+     */
     public void stopAll() {
-        for (DcMotorEx m : new DcMotorEx[]{fl, bl, fr, br, turret, shooter, indexer, rollers}) {
-            power(m, 0);
-        }
         if (kicker != null) {
             kicker.setPower(0);
+        }
+        power(indexer, 0);
+        for (DcMotorEx m : new DcMotorEx[]{fl, bl, fr, br, turret, shooter, rollers}) {
+            power(m, 0);
+        }
+        if (blocker != null) {
+            blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
     }
 

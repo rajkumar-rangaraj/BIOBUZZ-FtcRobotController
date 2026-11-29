@@ -230,6 +230,11 @@ public final class LR1Config {
     // ---- indexer back-off before RETRACT (blocker sequence step 1): -3 mm of ball travel ~ 40 ticks ----
     public static final int INDEXER_BACKOFF_TICKS = 40;
     public static final double INDEXER_BACKOFF_POWER = 0.2;
+    /**
+     * MotorGuard stall rule for the indexer in matches: SOFTWARE_PLAN's 0.30 is above the LOAD (0.19) and back-off
+     * (0.20) powers, so the stall stop would never fire there; 0.15 watches every power the indexer really uses.
+     */
+    public static final double INDEXER_STALL_POWER = 0.15;
 
     // ---- Pinpoint (SOFTWARE_PLAN "Pinpoint (v13)" + REVIEWS v13) ----
     /** goBILDA convention: X offset = how far LEFT of the tracking centre the X (forward) pod is (left = +) */

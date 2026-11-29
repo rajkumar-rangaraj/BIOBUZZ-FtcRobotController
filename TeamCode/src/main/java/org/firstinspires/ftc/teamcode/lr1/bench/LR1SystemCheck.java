@@ -11,6 +11,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -25,9 +26,11 @@ import java.util.Map;
  *   D-pad UP / DOWN   previous / next device
  *   A (hold)          motor +power / kicker +power / servo position UP (slowly)
  *   B (hold)          motor -power / kicker -power / servo position DOWN
- *   X                 servo to 0.5 (centre)        BACK  encoder zero
+ *   X                 servo to 0.5 (centre); turret: ZERO on the alignment mark   BACK  encoder zero (not the turret)
  *   Y                 mark this device OK          RB    mark it WRONG (name / port / direction / encoder sign)
  * The encoder sign is judged automatically while A is held: + power must give + counts.
+ * Turret: only through the Turret subsystem (guard on, power <= 0.15): zeroed = soft limits 10..350 deg; not zeroed =
+ * at most +-45 deg of encoder travel from where it was at INIT (start it near the rear mark).
  */
 @TeleOp(name = "LR1 System Check (wiring)", group = "LR1 Bench")
 public class LR1SystemCheck extends LR1BenchBase {
@@ -37,6 +40,7 @@ public class LR1SystemCheck extends LR1BenchBase {
     @Override
     public void runOpMode() {
         setUp("LR1 System Check");
+        Turret turret = new Turret(hw.turret);
         List<String> items = new ArrayList<>();
         for (String m : LR1Config.MOTORS) {
             items.add(m);
@@ -74,14 +78,19 @@ public class LR1SystemCheck extends LR1BenchBase {
             boolean plus = gamepad1.a, minus = gamepad1.b;
 
             if (m != null) {
-                if (gamepad1.backWasPressed()) {
+                boolean isTurret = name.equals(LR1Config.TURRET);
+                if (gamepad1.backWasPressed() && !isTurret) {
                     m.setMode(com.qualcomm.robotcore.hardware.DcMotor.RunMode.STOP_AND_RESET_ENCODER);
                     m.setMode(com.qualcomm.robotcore.hardware.DcMotor.RunMode.RUN_WITHOUT_ENCODER);
                 }
-                double pw = name.equals(LR1Config.TURRET) ? 0.15 : name.equals(LR1Config.SHOOTER) ? 0.3 : 0.25;
+                double pw = isTurret ? Turret.UNZEROED_POWER : name.equals(LR1Config.SHOOTER) ? 0.3 : 0.25;
                 double cmd = plus ? pw : minus ? -pw : 0;
-                if (name.equals(LR1Config.TURRET)) {
-                    hw.setTurretPower(cmd);
+                if (isTurret) {
+                    if (gamepad1.xWasPressed()) {
+                        turret.zeroOnMark();
+                        gamepad1.rumble(200);
+                    }
+                    turret.driveBench(clock.seconds(), cmd);
                 } else {
                     m.setPower(cmd);
                 }
@@ -152,6 +161,14 @@ public class LR1SystemCheck extends LR1BenchBase {
                     telemetry.addData("Encoder", "%d ticks  %.0f t/s  (%.1f rev)", m.getCurrentPosition(), m.getVelocity(),
                             m.getCurrentPosition() / LR1Config.ticksPerRev(name));
                     telemetry.addData("Current", "%.2f A", LR1Hardware.amps(m));
+                    if (name.equals(LR1Config.TURRET)) {
+                        telemetry.addLine(turret.zeroed()
+                                ? String.format("Turret zeroed: %.1f deg, soft limits 10..350, power <= %.2f",
+                                turret.deg(), Turret.UNZEROED_POWER)
+                                : String.format("NOT zeroed: %.1f deg from INIT, window +-%.0f deg - start it near the "
+                                + "rear mark (X = zero on the mark)", turret.degFromInit(), Turret.UNZEROED_RANGE_DEG));
+                        telemetry.addData("Turret guard", turret.guard().reason());
+                    }
                     telemetry.addLine(encVerdict);
                 } else if (name.equals(LR1Config.KICKER) && hw.kicker != null) {
                     telemetry.addData("Kicker", "power %.2f  %s", hw.kicker.getPower(), LR1Hardware.pwmState(hw.kicker));

@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.lr1.subsystems;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretGuard;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
@@ -13,13 +14,19 @@ import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
  * turret turned there by hand, = 180 deg = straight back).
  */
 public class Turret {
+    /** bench / wiring check with the turret NOT zeroed: this much encoder travel either way from the INIT position */
+    public static final double UNZEROED_RANGE_DEG = 45.0;
+    public static final double UNZEROED_POWER = 0.15;
+
     private final DcMotorEx motor;
     private final TurretGuard guard = new TurretGuard();
+    private final double initTicks;
     private boolean zeroed = false;
     private double lastPower = 0, lastAmps = Double.NaN;
 
     public Turret(DcMotorEx motor) {
         this.motor = motor;
+        this.initTicks = motor == null ? 0 : motor.getCurrentPosition();
     }
 
     public boolean present() {
@@ -86,6 +93,40 @@ public class Turret {
             return drive(t, 0, readAmps);
         }
         return drive(t, TurretMath.seekPower(deg(), targetDeg, kPPerDeg), readAmps);
+    }
+
+    /** encoder travel since this object was made (deg) - the bench window when not zeroed */
+    public double degFromInit() {
+        return motor == null ? Double.NaN : (motor.getCurrentPosition() - initTicks) / TurretMath.TICKS_PER_DEG;
+    }
+
+    /**
+     * Wiring / bench check (LR1 System Check): |power| <= 0.15 and the guard always on (encoder watchdog, current).
+     * Zeroed: the normal soft limits ({@link #drive}). NOT zeroed: never more than +-45 deg of encoder travel from
+     * where the turret was at INIT - the window is relative, so the turret must start roughly at the rear (the
+     * operator is told so on the screen); +-45 deg from the mark stays far inside the 10 .. 350 deg soft limits.
+     */
+    public double driveBench(double t, double wanted) {
+        if (motor == null) {
+            return 0;
+        }
+        double p = Math.max(-UNZEROED_POWER, Math.min(UNZEROED_POWER, wanted));
+        if (zeroed) {
+            return drive(t, p, true);
+        }
+        double rel = degFromInit();
+        if ((rel >= UNZEROED_RANGE_DEG && p > 0) || (rel <= -UNZEROED_RANGE_DEG && p < 0)) {
+            p = 0;
+        }
+        lastAmps = LR1Hardware.amps(motor);
+        // the guard sees the window as if it were the middle of the range: only the encoder / current rules apply
+        p = guard.update(t, p, motor.getCurrentPosition(), Double.NaN, TurretMath.MARK_DEG + rel);
+        if (!Double.isNaN(lastAmps) && lastAmps > LR1Config.TURRET_LIMIT_AMPS) {
+            p = 0;
+        }
+        LR1Hardware.power(motor, p);
+        lastPower = p;
+        return p;
     }
 
     public void stop() {

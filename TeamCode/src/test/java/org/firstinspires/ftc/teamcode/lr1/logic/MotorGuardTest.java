@@ -2,9 +2,27 @@ package org.firstinspires.ftc.teamcode.lr1.logic;
 
 import static org.junit.Assert.assertEquals;
 
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+
 import org.junit.Test;
 
 public class MotorGuardTest {
+    /** with SOFTWARE_PLAN's default 0.30 the stall rule never saw the indexer's 0.19 / 0.20 operating powers */
+    @Test
+    public void indexerStallRuleWatchesTheOperatingPowers() {
+        for (double p : new double[]{LR1Config.INDEX_LOAD_POWER,
+                -LR1Config.INDEXER_BACKOFF_POWER}) {
+            MotorGuard g = new MotorGuard();
+            g.stallPower = LR1Config.INDEXER_STALL_POWER;
+            double t = 0;
+            while (t < 1 && g.state() != MotorGuard.State.OFF_RETRY) {
+                g.update(t, p, Double.NaN, 0);
+                t += 0.02;
+            }
+            assertEquals("power " + p, MotorGuard.State.OFF_RETRY, g.state());
+        }
+    }
+
     @Test
     public void tapersAboveThreeAndAHalfAmps() {
         MotorGuard g = new MotorGuard();
