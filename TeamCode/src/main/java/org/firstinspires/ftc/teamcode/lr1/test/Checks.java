@@ -51,7 +51,8 @@ public final class Checks {
                 .stopAt(LR1Config.BLOCKER_BLOCK_POS));
         list.add(new ServoCheck(hw, "Scoop", LR1Config.SCOOP, LR1Config.SCOOP_MOVE_S + 0.3, true,
                 LR1Config.SCOOP_STOW_POS, LR1Config.SCOOP_DEPLOY_POS, LR1Config.SCOOP_STOW_POS)
-                .pwmOffAt(LR1Config.SCOOP_DEPLOY_POS, LR1Config.SCOOP_MOVE_S));
+                .pwmOffAt(LR1Config.SCOOP_DEPLOY_POS, LR1Config.SCOOP_MOVE_S)
+                .holdAtEnd(LR1Config.SCOOP_STOW_POS));
         list.add(new PinpointCheck(hw));
         list.add(new CameraCheck(hw));
         return list;
@@ -519,17 +520,18 @@ public final class Checks {
     // ------------------------------------------------------------------------------------------------------------
     /**
      * position servo: steps through positions, dwell each; the hub must report them; a person watches.
-     * stopPos = where stop() parks it (blocker: BLOCK); NaN = stop() switches the servo's PWM OFF (scoop: it must not
-     * keep pushing / keep moving after B). pwmOffPos: after the move to that position has settled (settleS), PWM OFF
-     * so the servo does not stall against the deploy-stop screw. A CHORD check aborts the moment the chord is released.
+     * stopAt = where stop() always parks it (blocker: BLOCK). holdAtEnd = after a COMPLETE run it keeps holding there
+     * (scoop: STOW, so it does not drop); an abort (B, chord released, exception) switches the PWM OFF. pwmOffPos:
+     * after the move to that position has settled (settleS), PWM OFF so the servo does not stall against the
+     * deploy-stop screw. A CHORD check aborts the moment the chord is released.
      */
     public static class ServoCheck extends ComponentCheck {
         private final String name;
         private final double dwellS;
         private final boolean chord;
         private final double[] positions;
-        private double stopPos = Double.NaN, pwmOffPos = Double.NaN, settleS = 0;
-        private boolean restingOff;
+        private double stopPos = Double.NaN, holdPos = Double.NaN, pwmOffPos = Double.NaN, settleS = 0;
+        private boolean restingOff, completed;
         private double[] reported;
         private int idx;
         private double stepT;
@@ -545,6 +547,15 @@ public final class Checks {
         /** stop() commands this position instead of switching the PWM off */
         public ServoCheck stopAt(double pos) {
             stopPos = pos;
+            return this;
+        }
+
+        /**
+         * after a COMPLETE run stop() keeps holding this position (scoop: STOW, it must not drop); after an abort
+         * (B, chord released, exception) the PWM goes OFF instead
+         */
+        public ServoCheck holdAtEnd(double pos) {
+            holdPos = pos;
             return this;
         }
 
@@ -572,13 +583,13 @@ public final class Checks {
             idx = 0;
             stepT = t;
             restingOff = false;
+            completed = false;
             Servo s = hw.servoByName(name);
             if (chord && !chordHeld) {
                 result = CheckResult.skip("chord LB + RB + A not held");
                 return;
             }
-            LR1Hardware.pwm(s, true);
-            s.setPosition(positions[0]);
+            hw.servoTo(s, positions[0]);
         }
 
         @Override
@@ -596,7 +607,7 @@ public final class Checks {
             status = fmt("position %d/%d: %.2f%s", idx + 1, positions.length, positions[idx],
                     chord ? "  - keep holding LB + RB + A" : "");
             if (!Double.isNaN(pwmOffPos) && positions[idx] == pwmOffPos && t - stepT >= settleS && !restingOff) {
-                LR1Hardware.pwm(s, false);
+                hw.servoOff(s);
                 restingOff = true;
             }
             if (t - stepT >= dwellS) {
@@ -605,12 +616,12 @@ public final class Checks {
                 if (idx >= positions.length) {
                     boolean on = !(s instanceof ServoImplEx) || ((ServoImplEx) s).isPwmEnabled();
                     result = CheckEvaluators.servoPositions(on, positions, reported);
+                    completed = true;
                     status = "done";
                     return true;
                 }
-                LR1Hardware.pwm(s, true);
                 restingOff = false;
-                s.setPosition(positions[idx]);
+                hw.servoTo(s, positions[idx]);
                 stepT = t;
             }
             return false;
@@ -622,10 +633,14 @@ public final class Checks {
             if (s == null) {
                 return;
             }
-            if (Double.isNaN(stopPos)) {
-                LR1Hardware.pwm(s, false);
+            if (!Double.isNaN(stopPos)) {
+                hw.servoTo(s, stopPos);
+            } else if (completed && positions[positions.length - 1] == holdPos) {
+                return;                                   // already holding there (scoop resting at STOW)
+            } else if (completed && !Double.isNaN(holdPos)) {
+                hw.servoTo(s, holdPos);
             } else {
-                s.setPosition(stopPos);
+                hw.servoOff(s);                           // abort mid-swing: limp, never keep driving
             }
         }
 

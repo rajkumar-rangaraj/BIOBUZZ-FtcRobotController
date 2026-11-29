@@ -233,7 +233,9 @@ public class LR1Hardware {
 
     /**
      * Safe stop (end of every OpMode, B, faults): feed first (kicker, indexer), then every motor, then the blocker to
-     * BLOCK - the pin never moves while the kicker or indexer is still commanded to push a ball.
+     * BLOCK - the pin never moves while the kicker or indexer is still commanded to push a ball. The scoop keeps its
+     * PWM only when it was commanded to STOW and has had time to get there (resting); anywhere else (mid-swing,
+     * deployed, unknown) its PWM goes OFF so it never keeps driving after a stop or a crash.
      */
     public void stopAll() {
         if (kicker != null) {
@@ -246,6 +248,39 @@ public class LR1Hardware {
         if (blocker != null) {
             blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
+        if (scoop != null && !scoopRestingAtStow()) {
+            servoOff(scoop);
+        }
+    }
+
+    private double scoopCmdPos = Double.NaN;
+    private long scoopCmdNs = 0;
+
+    /** PWM on + position; use this (not setPosition) for the scoop so stopAll knows where it is going */
+    public void servoTo(Servo s, double pos) {
+        if (s == null) {
+            return;
+        }
+        pwm(s, true);
+        s.setPosition(pos);
+        if (s == scoop) {
+            scoopCmdPos = pos;
+            scoopCmdNs = System.nanoTime();
+        }
+    }
+
+    /** this servo's PWM off (limp) */
+    public void servoOff(Servo s) {
+        pwm(s, false);
+        if (s != null && s == scoop) {
+            scoopCmdPos = Double.NaN;
+        }
+    }
+
+    /** the scoop was last commanded to STOW at least SCOOP_MOVE_S ago (and its PWM is still on) */
+    public boolean scoopRestingAtStow() {
+        return scoopCmdPos == LR1Config.SCOOP_STOW_POS
+                && (System.nanoTime() - scoopCmdNs) / 1e9 >= LR1Config.SCOOP_MOVE_S;
     }
 
     public String missingText() {

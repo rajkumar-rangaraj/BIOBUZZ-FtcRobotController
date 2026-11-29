@@ -39,6 +39,11 @@ public final class CheckResult {
         return verdict == Verdict.FAIL;
     }
 
+    /** a check that ran to the end (PASS / WARN) and may be confirmed by a person; SKIP / aborted / FAIL may not */
+    public boolean confirmable() {
+        return verdict == Verdict.PASS || verdict == Verdict.WARN;
+    }
+
     /** the worse of two results (FAIL > WARN > SKIP > PASS); details of the same verdict are joined */
     public static CheckResult worst(CheckResult a, CheckResult b) {
         if (a == null) {

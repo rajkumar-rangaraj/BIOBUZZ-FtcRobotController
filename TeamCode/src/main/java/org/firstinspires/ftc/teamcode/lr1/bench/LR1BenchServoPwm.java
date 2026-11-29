@@ -83,22 +83,34 @@ public class LR1BenchServoPwm extends LR1BenchBase {
 
     private void allOn() {
         if (scoop != null && !scoopChord()) {
-            LR1Hardware.pwm(scoop, false);                 // declined: leave the scoop out (limp) from here on
+            hw.servoOff(scoop);                            // declined: leave the scoop out (limp) from here on
             scoop = null;
         }
         LR1Hardware.pwm(hw.kicker, true);
-        LR1Hardware.pwm(scoop, true);
         LR1Hardware.pwm(hw.blocker, true);
         if (hw.kicker != null) {
             hw.kicker.setPower(0.3);
         }
-        if (scoop != null) {
-            scoop.setPosition(0.5);
-        }
+        hw.servoTo(scoop, 0.5);
         if (hw.blocker != null) {
             hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
-        sleep(800);
+        // the chord must stay held for the whole scoop move: let go = scoop PWM off, scoop left out
+        long end = System.nanoTime() + 800_000_000L;
+        while (opModeIsActive() && System.nanoTime() < end) {
+            if (scoop != null && !chord()) {
+                hw.servoOff(scoop);
+                scoop = null;
+                results.add("NOTE scoop left out: chord released during its move");
+            }
+            telemetry.addLine(scoop != null ? "Scoop moving: KEEP HOLDING LB + RB + A" : "Servos moving...");
+            telemetry.update();
+            sleep(20);
+        }
+    }
+
+    private boolean chord() {
+        return gamepad1.left_bumper && gamepad1.right_bumper && gamepad1.a;
     }
 
     /** waits for LB + RB + A held (true) or B (false) - asked right before every scoop move */

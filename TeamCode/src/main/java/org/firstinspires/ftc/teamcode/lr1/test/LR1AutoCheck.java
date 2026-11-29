@@ -56,7 +56,7 @@ public class LR1AutoCheck extends LR1CheckBase {
                 c.setResult(CheckResult.skip("%s", why));
             } else {
                 run(c, list, i);
-                if (c.needsConfirm() && c.result() != null && !c.result().failed() && opModeIsActive()) {
+                if (c.needsConfirm() && c.result() != null && c.result().confirmable() && opModeIsActive()) {
                     String detail = c.result().detail;
                     c.setResult(ask("Did the " + c.title + " move correctly?", detail)
                             ? CheckResult.pass("seen moving right (%s)", detail)

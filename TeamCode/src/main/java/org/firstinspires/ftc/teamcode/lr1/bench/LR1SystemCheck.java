@@ -130,7 +130,7 @@ public class LR1SystemCheck extends LR1BenchBase {
                         move = true;
                     }
                     if (move) {
-                        s.setPosition(servoPos);
+                        hw.servoTo(s, servoPos);
                     }
                 }
             }

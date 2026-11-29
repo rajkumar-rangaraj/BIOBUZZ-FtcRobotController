@@ -52,7 +52,7 @@ public class LR1ComponentTest extends LR1CheckBase {
                 } else if (running.update(t)) {
                     running.stop();
                     logResult(log, running);
-                    msg = running.needsConfirm() && !running.result().failed()
+                    msg = running.needsConfirm() && running.result().confirmable()
                             ? "Did it move right? Y = yes (PASS), RB = no (FAIL)" : "";
                     running = null;
                 }
@@ -74,7 +74,7 @@ public class LR1ComponentTest extends LR1CheckBase {
                     msg = "Turret zeroed: now = 180 deg (alignment mark)";
                     gamepad1.rumble(200);
                 }
-                if (c.needsConfirm() && c.result() != null && !c.result().failed()) {
+                if (c.needsConfirm() && c.result() != null && c.result().confirmable()) {
                     if (gamepad1.yWasPressed()) {
                         c.setResult(CheckResult.pass("seen moving right (%s)", c.result().detail));
                         logResult(log, c);
