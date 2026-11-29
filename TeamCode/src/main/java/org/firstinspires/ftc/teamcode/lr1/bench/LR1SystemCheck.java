@@ -30,8 +30,9 @@ import java.util.Map;
  *   scoop             moves only with LB + RB held as well (LB + RB + A / B / X)
  *   Y                 mark this device OK          RB    mark it WRONG (name / port / direction / encoder sign)
  * The encoder sign is judged automatically while A is held: + power must give + counts.
- * Turret: only through the Turret subsystem (guard on, power <= 0.15): zeroed = soft limits 10..350 deg; not zeroed =
- * at most +-45 deg of encoder travel from where it was at INIT (start it near the rear mark).
+ * Turret: only through the Turret subsystem (guard on, power <= 0.15): zeroed (X on the mark) = soft limits 10..350
+ * deg. Not zeroed it does NOT move - except on the bench / with the harness free, holding LB + RB with A / B: then at
+ * most +-20 deg of encoder travel from where it was at INIT.
  */
 @TeleOp(name = "LR1 System Check (wiring)", group = "LR1 Bench")
 public class LR1SystemCheck extends LR1BenchBase {
@@ -91,16 +92,22 @@ public class LR1SystemCheck extends LR1BenchBase {
                         turret.zeroOnMark();
                         gamepad1.rumble(200);
                     }
+                    // assembled robot: zero first. Unzeroed only with the explicit bench chord LB + RB held (+-20 deg)
+                    boolean benchChord = gamepad1.left_bumper && gamepad1.right_bumper;
+                    if (!turret.zeroed() && !benchChord) {
+                        cmd = 0;
+                    }
                     turret.driveBench(clock.seconds(), cmd);
                 } else {
                     m.setPower(cmd);
                 }
+                boolean running = cmd != 0;
                 int pos = m.getCurrentPosition();
-                if ((plus || minus) && !wasRunning) {
+                if (running && !wasRunning) {
                     startTicks = pos;
                     runTimer.reset();
                 }
-                if ((plus || minus) && runTimer.seconds() > 0.4) {
+                if (running && runTimer.seconds() > 0.4) {
                     int d = pos - startTicks;
                     if (Math.abs(d) < 10) {
                         encVerdict = "NO COUNTS: encoder cable in the wrong port / unplugged?";
@@ -110,7 +117,7 @@ public class LR1SystemCheck extends LR1BenchBase {
                         encVerdict = "encoder sign REVERSED vs power (" + d + "): motor leads or direction?";
                     }
                 }
-                wasRunning = plus || minus;
+                wasRunning = running;
             } else if (name.equals(LR1Config.KICKER) && hw.kicker != null) {
                 hw.kicker.setPower(plus ? 0.5 : minus ? -0.5 : 0);
             } else {
@@ -168,8 +175,9 @@ public class LR1SystemCheck extends LR1BenchBase {
                         telemetry.addLine(turret.zeroed()
                                 ? String.format("Turret zeroed: %.1f deg, soft limits 10..350, power <= %.2f",
                                 turret.deg(), Turret.UNZEROED_POWER)
-                                : String.format("NOT zeroed: %.1f deg from INIT, window +-%.0f deg - start it near the "
-                                + "rear mark (X = zero on the mark)", turret.degFromInit(), Turret.UNZEROED_RANGE_DEG));
+                                : String.format("NOT zeroed: turn it onto the mark + X. Bench / harness-free only: "
+                                + "HOLD LB + RB with A / B (+-%.0f deg from INIT, now %.1f)", Turret.UNZEROED_RANGE_DEG,
+                                turret.degFromInit()));
                         telemetry.addData("Turret guard", turret.guard().reason());
                     }
                     telemetry.addLine(encVerdict);

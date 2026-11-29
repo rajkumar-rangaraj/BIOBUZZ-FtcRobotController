@@ -14,8 +14,12 @@ import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
  * turret turned there by hand, = 180 deg = straight back).
  */
 public class Turret {
-    /** bench / wiring check with the turret NOT zeroed: this much encoder travel either way from the INIT position */
-    public static final double UNZEROED_RANGE_DEG = 45.0;
+    /**
+     * bench / wiring check with the turret NOT zeroed (only with the explicit LB + RB "turret-free" chord): this much
+     * encoder travel either way from the INIT position. Small, because the INIT position is unknown on an assembled
+     * robot and nothing mechanical stops the turret.
+     */
+    public static final double UNZEROED_RANGE_DEG = 20.0;
     public static final double UNZEROED_POWER = 0.15;
 
     private final DcMotorEx motor;
@@ -102,9 +106,9 @@ public class Turret {
 
     /**
      * Wiring / bench check (LR1 System Check): |power| <= 0.15 and the guard always on (encoder watchdog, current).
-     * Zeroed: the normal soft limits ({@link #drive}). NOT zeroed: never more than +-45 deg of encoder travel from
-     * where the turret was at INIT - the window is relative, so the turret must start roughly at the rear (the
-     * operator is told so on the screen); +-45 deg from the mark stays far inside the 10 .. 350 deg soft limits.
+     * Zeroed: the normal soft limits ({@link #drive}). NOT zeroed: never more than +-20 deg of encoder travel from
+     * where the turret was at INIT, and the caller must only allow it with an explicit operator chord (bench / turret
+     * free of the harness) - the window is relative, so it can still cross a soft limit if the turret starts near one.
      */
     public double driveBench(double t, double wanted) {
         if (motor == null) {

@@ -11,6 +11,7 @@ import org.firstinspires.ftc.teamcode.auto.AutoField;
 import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+import org.firstinspires.ftc.teamcode.lr1.logic.AimGate;
 import org.firstinspires.ftc.teamcode.lr1.logic.BlockerSequence;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShootInterlock;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShotTable;
@@ -32,7 +33,9 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
  * </ul>
  * INIT: turn the turret by hand onto the alignment mark and press X (zero). Without the zero the turret does not move.
  * Shooting interlocks ({@link ShootInterlock}): blocker, kicker, indexer, shooter and turret configured, turret zeroed,
- * no turret / shooter / indexer fault - else AUTO skips straight to PARK and shows why. A fault during the volley stops
+ * no turret / shooter / indexer fault - else AUTO skips straight to PARK and shows why. Feeding also waits for the
+ * turret aim (AimGate: within 2 deg for 0.2 s). Pedro untuned: shooting only while the pose is still within 2 in of the
+ * known start pose. A fault during the volley stops
  * the feed, closes the blocker once everything is still and parks. Turret current is read every loop (harness limit),
  * indexer current while it is commanded (MotorGuard stall power 0.15 for the 0.19 / 0.20 operating powers).
  */
@@ -42,6 +45,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
     public static final double SHOOT_MAX_S = 8.0;
     public static final double PARK_SPEED = 0.6;          // fraction of top speed
     public static final double TURRET_KP = 0.01;          // power per deg, TUNE
+    /** untuned Pedro: shooting only while the pose is within this of the known start pose */
+    public static final double START_POSE_TOL_IN = 2.0;
     /** TODO(hardware): the CELL opening in the field frame (RED); placeholder = the CELL wall in front of the start */
     public static final AutoField.Pose CELL_AIM = new AutoField.Pose(AutoField.CELL_X, -AutoField.WALL_IN, 0);
 
@@ -55,6 +60,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
     private Shooter shooter;
     private ProtectedMotor indexer;
     private final BlockerSequence blocker = new BlockerSequence();
+    private final AimGate aimGate = new AimGate();
     private final ShotTable table = ShotTable.lr1();
     private final ElapsedTime clock = new ElapsedTime();
     private double lastRpm = 0, backOffStart = Double.NaN;
@@ -145,6 +151,17 @@ public abstract class LR1AutoBase extends LinearOpMode {
             double dist = Math.hypot(aim.x - here.x, aim.y - here.y);
             double turretTarget = TurretMath.aimDeg(here.x, here.y, Math.toRadians(here.headingDeg), aim.x, aim.y);
             String why = interlock();
+            if (why == null && !drive) {
+                // untuned Pedro: the robot must still be on the known start pose (shot table + aim assume it)
+                double moved = Math.hypot(here.x - start.x, here.y - start.y);
+                if (moved > START_POSE_TOL_IN) {
+                    why = String.format("NO SHOOTING: Pedro not tuned and the robot is %.1f in from the start pose "
+                            + "(pushed?) - aim / distance unknown", moved);
+                }
+            }
+            // compare with the WANTED direction, not the legalised one: a CELL inside the 10 deg dead zone is never aimed
+            double turretDeg = turret.deg();
+            boolean aimed = aimGate.update(t, turretDeg, turretDeg + TurretMath.wrap180(turretTarget - turretDeg));
 
             switch (step) {
                 case SPIN_UP:
@@ -171,7 +188,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
                         noShoot = why;
                         blocker.cancel();                  // feed stops at once, the blocker closes when still
                     }
-                    shoot(t, PRELOADS - blocker.shots());
+                    shoot(t, PRELOADS - blocker.shots(), aimed);
                     if (why != null || blocker.shots() >= PRELOADS || t - stepT > SHOOT_MAX_S
                             || blocker.state() == BlockerSequence.State.FAULT_CLOSING
                             || blocker.state() == BlockerSequence.State.FAULT) {
@@ -185,7 +202,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
                     break;
                 case PARK:
                     turret.seek(t, TurretMath.MARK_DEG, TURRET_KP, true);
-                    shoot(t, 0);                                   // finishes CLOSING -> BLOCKED
+                    shoot(t, 0, false);                            // finishes CLOSING -> BLOCKED
                     shooter.setTargetRpm(0);
                     boolean parked = !drive || (t - stepT > 0.3 && !follower.isBusy());
                     if (parked && blocker.closed()) {
@@ -219,6 +236,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
             telemetry.addData("Turret", "%.1f deg -> %.1f  %s", turret.deg(), TurretMath.legalTarget(turretTarget),
                     turret.guard().reason());
             telemetry.addData("Blocker", "%s  shots %d  %s", blocker.state(), blocker.shots(), blocker.fault());
+            telemetry.addData("Aimed", aimed);
             telemetry.addData("Indexer", "%s  %.2f A", indexer.guard.state(), indexer.lastAmps());
             telemetry.update();
         }
@@ -236,7 +254,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
      * One loop of the blocker sequence. Outputs in the safe order: kicker and indexer first, the blocker servo last
      * (it never closes while a feed output is still commanded).
      */
-    private void shoot(double t, int ballsLeft) {
+    private void shoot(double t, int ballsLeft, boolean aimed) {
         double rpm = shooter.rpm();
         double dipLevel = shooter.targetRpm() * (1 - LR1Config.SHOOTER_DIP_FRAC);
         boolean dip = blocker.kicker() && rpm < dipLevel && lastRpm >= dipLevel;
@@ -246,7 +264,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
         boolean backOffDone = !Double.isNaN(backOffStart) && !Double.isNaN(idxTicks)
                 && backOffStart - idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS;
         boolean indexerStill = !indexer.present() || Math.abs(indexer.vel()) < 20;
-        blocker.update(t, shooter.ready(), dip, backOffDone, !blocker.kicker(), indexerStill, ballsLeft);
+        // feed only with the flywheel ready AND the turret aimed (both get the BlockerSequence not-ready grace)
+        blocker.update(t, shooter.ready() && aimed, dip, backOffDone, !blocker.kicker(), indexerStill, ballsLeft);
 
         if (hw.kicker != null) {
             hw.kicker.setPower(blocker.kicker() ? LR1Config.KICKER_FEED_POWER : 0);
