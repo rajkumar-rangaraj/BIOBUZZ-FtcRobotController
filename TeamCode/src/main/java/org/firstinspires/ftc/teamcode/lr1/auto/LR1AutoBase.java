@@ -12,6 +12,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.logic.BlockerSequence;
+import org.firstinspires.ftc.teamcode.lr1.logic.ShootInterlock;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShotTable;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
 import org.firstinspires.ftc.teamcode.lr1.pedro.LR1PedroConstants;
@@ -30,6 +31,10 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
  *   <li>TODO Plan A (GARDEN, partner preloads, FLOWER, 2 TIPs) from SOFTWARE_PLAN "AUTO".</li>
  * </ul>
  * INIT: turn the turret by hand onto the alignment mark and press X (zero). Without the zero the turret does not move.
+ * Shooting interlocks ({@link ShootInterlock}): blocker, kicker, indexer, shooter and turret configured, turret zeroed,
+ * no turret / shooter / indexer fault - else AUTO skips straight to PARK and shows why. A fault during the volley stops
+ * the feed, closes the blocker once everything is still and parks. Turret current is read every loop (harness limit),
+ * indexer current while it is commanded (MotorGuard stall power 0.15 for the 0.19 / 0.20 operating powers).
  */
 public abstract class LR1AutoBase extends LinearOpMode {
     public static final int PRELOADS = 4;                 // SOFTWARE_PLAN AUTO: "fire 4 preloads"
@@ -53,13 +58,31 @@ public abstract class LR1AutoBase extends LinearOpMode {
     private final ShotTable table = ShotTable.lr1();
     private final ElapsedTime clock = new ElapsedTime();
     private double lastRpm = 0, backOffStart = Double.NaN;
+    private CsvLog log;
 
     @Override
     public void runOpMode() {
         hw = new LR1Hardware(hardwareMap);
+        try {
+            runAuto();
+        } finally {
+            // feed first, then motors, then the blocker to BLOCK - also on an exception
+            hw.stopAll();
+            if (follower != null) {
+                follower.stop();
+                follower.drivetrain.stop();
+            }
+            if (log != null) {
+                log.close();
+            }
+        }
+    }
+
+    private void runAuto() {
         turret = new Turret(hw.turret);
         shooter = new Shooter(hw.shooter);
         indexer = new ProtectedMotor(LR1Config.INDEXER, hw.indexer);
+        indexer.guard.stallPower = LR1Config.INDEXER_STALL_POWER;
         String pedroProblem = null;
         try {
             follower = LR1PedroConstants.createFollower(hardwareMap);
@@ -67,7 +90,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
             pedroProblem = "Pedro could not start: " + e.getMessage();
         }
         if (pedroProblem == null && !LR1PedroConstants.FORESIGHT_TUNED) {
-            pedroProblem = "Pedro NOT TUNED (LR1PedroConstants.FORESIGHT_TUNED): AUTO shoots but does not drive";
+            pedroProblem = "Pedro NOT TUNED (LR1PedroConstants.FORESIGHT_TUNED): AUTO does not drive; it shoots from "
+                    + "the start pose only if the interlocks pass";
         }
         AutoField.Pose start = AutoField.START_CELL_WALL.forAlliance(alliance());
         AutoField.Pose park = AutoField.slot(AutoField.Slot.A).forAlliance(alliance());
@@ -75,8 +99,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
         if (hw.blocker != null) {
             hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
-        CsvLog log = new CsvLog("auto", "t", "step", "x", "y", "headingDeg", "turretDeg", "rpm", "targetRpm", "blocker",
-                "shots");
+        log = new CsvLog("auto", "t", "step", "x", "y", "headingDeg", "turretDeg", "rpm", "targetRpm", "blocker",
+                "shots", "turretAmps", "indexerAmps", "noShootReason");
 
         while (opModeInInit()) {
             hw.refresh();
@@ -87,6 +111,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
             telemetry.addLine("LR1 AUTO " + alliance() + " (SKELETON - see TODOs)");
             telemetry.addLine("Place: CELL-wall start, facing the audience (BIOBUZZ placeholder pose)");
             telemetry.addData("Turret", turret.zeroed() ? "zeroed on the mark" : "turn it onto the mark, press X");
+            String why = interlock();
+            telemetry.addData("Shooting", why == null ? "OK (interlocks pass)" : why);
             if (pedroProblem != null) {
                 telemetry.addLine("!! " + pedroProblem);
             }
@@ -103,21 +129,36 @@ public abstract class LR1AutoBase extends LinearOpMode {
             follower.setPose(pedro(start));
         }
         Step step = Step.SPIN_UP;
-        double stepT = 0;
+        double stepT = 0, volts = hw.volts();
+        int loop = 0;
+        String noShoot = "";
         while (opModeIsActive()) {
             hw.refresh();
             double t = clock.seconds();
+            if (loop++ % 10 == 0) {
+                volts = hw.volts();                        // one hub command: not every loop
+            }
             if (follower != null) {
                 follower.update();
             }
             AutoField.Pose here = here(start);
             double dist = Math.hypot(aim.x - here.x, aim.y - here.y);
             double turretTarget = TurretMath.aimDeg(here.x, here.y, Math.toRadians(here.headingDeg), aim.x, aim.y);
+            String why = interlock();
 
             switch (step) {
                 case SPIN_UP:
+                    if (why != null) {
+                        noShoot = why;                     // never shoot without the interlocks: go park
+                        step = Step.PARK;
+                        stepT = t;
+                        if (drive) {
+                            follower.follow(path(follower.pose(), pedro(park)));
+                        }
+                        break;
+                    }
                     shooter.setTargetRpm(table.rpmAt(dist));
-                    turret.seek(t, turretTarget, TURRET_KP, false);
+                    turret.seek(t, turretTarget, TURRET_KP, true);
                     if (shooter.ready() || t - stepT > SPIN_UP_MAX_S) {
                         blocker.request();
                         step = Step.SHOOT;
@@ -125,9 +166,14 @@ public abstract class LR1AutoBase extends LinearOpMode {
                     }
                     break;
                 case SHOOT:
-                    turret.seek(t, turretTarget, TURRET_KP, false);
+                    turret.seek(t, turretTarget, TURRET_KP, true);
+                    if (why != null) {
+                        noShoot = why;
+                        blocker.cancel();                  // feed stops at once, the blocker closes when still
+                    }
                     shoot(t, PRELOADS - blocker.shots());
-                    if (blocker.shots() >= PRELOADS || t - stepT > SHOOT_MAX_S
+                    if (why != null || blocker.shots() >= PRELOADS || t - stepT > SHOOT_MAX_S
+                            || blocker.state() == BlockerSequence.State.FAULT_CLOSING
                             || blocker.state() == BlockerSequence.State.FAULT) {
                         blocker.cancel();
                         step = Step.PARK;
@@ -138,56 +184,70 @@ public abstract class LR1AutoBase extends LinearOpMode {
                     }
                     break;
                 case PARK:
-                    turret.seek(t, TurretMath.MARK_DEG, TURRET_KP, false);
+                    turret.seek(t, TurretMath.MARK_DEG, TURRET_KP, true);
                     shoot(t, 0);                                   // finishes CLOSING -> BLOCKED
                     shooter.setTargetRpm(0);
-                    if (!drive || (t - stepT > 0.3 && !follower.isBusy())) {
+                    boolean parked = !drive || (t - stepT > 0.3 && !follower.isBusy());
+                    if (parked && blocker.closed()) {
                         step = Step.DONE;
                     }
                     break;
                 default:
                     turret.stop();
                     shooter.stop();
+                    if (hw.kicker != null) {
+                        hw.kicker.setPower(0);
+                    }
                     indexer.stop();
+                    if (hw.blocker != null) {
+                        hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
+                    }
                     break;
             }
             if (step != Step.DONE) {
-                shooter.update(t, hw.volts());
+                shooter.update(t, volts);
             }
             log.row(t, step.toString(), here.x, here.y, here.headingDeg, turret.deg(), shooter.rpm(),
-                    shooter.targetRpm(), blocker.state().toString(), blocker.shots());
+                    shooter.targetRpm(), blocker.state().toString(), blocker.shots(), turret.lastAmps(),
+                    indexer.lastAmps(), noShoot);
             telemetry.addData("Step", step);
+            if (!noShoot.isEmpty()) {
+                telemetry.addLine("!! " + noShoot);
+            }
             telemetry.addData("Pose", "%.1f, %.1f in  %.0f deg", here.x, here.y, here.headingDeg);
             telemetry.addData("Shooter", "%.0f / %.0f RPM  ready %s", shooter.rpm(), shooter.targetRpm(), shooter.ready());
             telemetry.addData("Turret", "%.1f deg -> %.1f  %s", turret.deg(), TurretMath.legalTarget(turretTarget),
                     turret.guard().reason());
             telemetry.addData("Blocker", "%s  shots %d  %s", blocker.state(), blocker.shots(), blocker.fault());
+            telemetry.addData("Indexer", "%s  %.2f A", indexer.guard.state(), indexer.lastAmps());
             telemetry.update();
         }
-        hw.stopAll();
-        if (follower != null) {
-            follower.stop();
-            follower.drivetrain.stop();
-        }
-        log.close();
     }
 
-    /** one loop of the blocker sequence: servo, kicker and indexer outputs */
+    /** null = may shoot; else why not (devices, turret zero, latched faults) */
+    private String interlock() {
+        return ShootInterlock.reason(hw.blocker != null, hw.kicker != null, indexer.present(), shooter.present(),
+                turret.present(), turret.zeroed(), turret.guard().faulted() ? turret.guard().reason() : null,
+                shooter.faulted() ? shooter.faultReason() : null,
+                indexer.jammed() ? "INDEXER JAM: " + indexer.guard.lastReason() : null);
+    }
+
+    /**
+     * One loop of the blocker sequence. Outputs in the safe order: kicker and indexer first, the blocker servo last
+     * (it never closes while a feed output is still commanded).
+     */
     private void shoot(double t, int ballsLeft) {
         double rpm = shooter.rpm();
         double dipLevel = shooter.targetRpm() * (1 - LR1Config.SHOOTER_DIP_FRAC);
         boolean dip = blocker.kicker() && rpm < dipLevel && lastRpm >= dipLevel;
         lastRpm = rpm;
-        double idxTicks = indexer.present() ? indexer.ticks() : 0;
-        boolean backOffDone = !Double.isNaN(backOffStart)
-                && Math.abs(idxTicks - backOffStart) >= LR1Config.INDEXER_BACKOFF_TICKS;
+        double idxTicks = indexer.present() ? indexer.ticks() : Double.NaN;
+        // signed: the back-off turns the indexer the NEGATIVE way; a missing indexer never "backs off"
+        boolean backOffDone = !Double.isNaN(backOffStart) && !Double.isNaN(idxTicks)
+                && backOffStart - idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS;
         boolean indexerStill = !indexer.present() || Math.abs(indexer.vel()) < 20;
-        blocker.update(t, shooter.ready(), dip, backOffDone || !indexer.present(), !blocker.kicker(), indexerStill,
-                ballsLeft);
+        blocker.update(t, shooter.ready(), dip, backOffDone, !blocker.kicker(), indexerStill, ballsLeft);
 
-        if (hw.blocker != null) {
-            hw.blocker.setPosition(blocker.retract() ? LR1Config.BLOCKER_RETRACT_POS : LR1Config.BLOCKER_BLOCK_POS);
-        }
         if (hw.kicker != null) {
             hw.kicker.setPower(blocker.kicker() ? LR1Config.KICKER_FEED_POWER : 0);
         }
@@ -196,17 +256,21 @@ public abstract class LR1AutoBase extends LinearOpMode {
                 if (Double.isNaN(backOffStart)) {
                     backOffStart = idxTicks;
                 }
-                indexer.set(t, -LR1Config.INDEXER_BACKOFF_POWER, false);
+                indexer.set(t, -LR1Config.INDEXER_BACKOFF_POWER, true);
                 break;
             case FEED:
                 backOffStart = Double.NaN;
                 // the indexer may push a ball into the turret only inside the LOAD RANGE
-                indexer.set(t, TurretMath.inLoadRange(turret.deg()) ? LR1Config.INDEX_LOAD_POWER : 0, false);
+                double p = TurretMath.inLoadRange(turret.deg()) ? LR1Config.INDEX_LOAD_POWER : 0;
+                indexer.set(t, p, p != 0);
                 break;
             default:
                 backOffStart = Double.NaN;
                 indexer.set(t, 0, false);
                 break;
+        }
+        if (hw.blocker != null) {
+            hw.blocker.setPosition(blocker.retract() ? LR1Config.BLOCKER_RETRACT_POS : LR1Config.BLOCKER_BLOCK_POS);
         }
     }
 

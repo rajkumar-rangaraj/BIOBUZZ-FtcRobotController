@@ -24,7 +24,7 @@ public class LR1BenchServoPwm extends LR1BenchBase {
     private CsvLog log;
 
     @Override
-    public void runOpMode() {
+    protected void runBench() {
         if (!setUp("LR1 Servo PWM test")) {
             return;
         }

@@ -20,6 +20,24 @@ public abstract class LR1BenchBase extends LinearOpMode {
     private long loops = 0;
     private double rateT0 = 0, loopHz = 0;
 
+    /**
+     * Every LR1 bench / test OpMode ends through here: on a normal stop, an early return and an exception alike the
+     * feed stops first and the blocker goes to BLOCK ({@link LR1Hardware#stopAll()}).
+     */
+    @Override
+    public final void runOpMode() {
+        try {
+            runBench();
+        } finally {
+            if (hw != null) {
+                hw.stopAll();
+            }
+        }
+    }
+
+    /** the OpMode body (instead of runOpMode) */
+    protected abstract void runBench();
+
     /** builds the hardware; if a REQUIRED device name is missing, shows how to fix it and returns false */
     protected boolean setUp(String title, String... required) {
         hw = new LR1Hardware(hardwareMap);

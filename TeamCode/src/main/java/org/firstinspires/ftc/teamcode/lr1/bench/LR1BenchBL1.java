@@ -25,7 +25,7 @@ import java.util.Locale;
 public class LR1BenchBL1 extends LR1BenchBase {
 
     @Override
-    public void runOpMode() {
+    protected void runBench() {
         if (!setUp("LR1 BL1 Blocker cycles", LR1Config.BLOCKER)) {
             return;
         }

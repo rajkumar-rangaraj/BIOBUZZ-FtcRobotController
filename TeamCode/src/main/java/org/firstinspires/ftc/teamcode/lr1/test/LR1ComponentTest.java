@@ -24,7 +24,7 @@ import java.util.List;
 public class LR1ComponentTest extends LR1CheckBase {
 
     @Override
-    public void runOpMode() {
+    protected void runBench() {
         setUp("LR1 Component Test");
         Turret turret = new Turret(hw.turret);
         List<ComponentCheck> list = Checks.all(hw, turret);

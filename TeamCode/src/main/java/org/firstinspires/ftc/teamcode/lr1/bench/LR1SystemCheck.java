@@ -38,7 +38,7 @@ public class LR1SystemCheck extends LR1BenchBase {
     private final Map<String, String> verdict = new LinkedHashMap<>();
 
     @Override
-    public void runOpMode() {
+    protected void runBench() {
         setUp("LR1 System Check");
         Turret turret = new Turret(hw.turret);
         List<String> items = new ArrayList<>();

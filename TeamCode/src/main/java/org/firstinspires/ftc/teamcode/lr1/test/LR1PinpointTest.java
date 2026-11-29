@@ -34,7 +34,7 @@ import java.util.Map;
 public class LR1PinpointTest extends LR1CheckBase {
 
     @Override
-    public void runOpMode() {
+    protected void runBench() {
         if (!setUp("LR1 Pinpoint Test", LR1Config.PINPOINT)) {
             return;
         }

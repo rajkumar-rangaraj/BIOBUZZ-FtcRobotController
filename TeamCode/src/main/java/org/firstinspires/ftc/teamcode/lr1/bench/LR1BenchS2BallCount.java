@@ -31,7 +31,7 @@ import org.firstinspires.ftc.teamcode.lr1.logic.TunableParams;
 public class LR1BenchS2BallCount extends LR1BenchBase {
 
     @Override
-    public void runOpMode() {
+    protected void runBench() {
         if (!setUp("LR1 S2 Ball Count", LR1Config.INDEXER)) {
             return;
         }

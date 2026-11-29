@@ -19,7 +19,7 @@ import java.util.List;
 public class LR1AutoCheck extends LR1CheckBase {
 
     @Override
-    public void runOpMode() {
+    protected void runBench() {
         setUp("LR1 Auto Check");
         Turret turret = new Turret(hw.turret);
         List<ComponentCheck> list = Checks.all(hw, turret);

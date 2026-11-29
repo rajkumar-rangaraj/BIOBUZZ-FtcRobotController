@@ -39,7 +39,7 @@ public class LR1BenchShooter extends LR1BenchBase {
     }
 
     @Override
-    public void runOpMode() {
+    protected void runBench() {
         if (!setUp("LR1 S-cal Shooter", LR1Config.SHOOTER)) {
             return;
         }

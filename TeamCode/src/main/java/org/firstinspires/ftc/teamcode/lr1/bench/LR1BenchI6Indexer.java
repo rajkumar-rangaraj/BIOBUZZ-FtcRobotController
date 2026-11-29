@@ -26,7 +26,7 @@ public class LR1BenchI6Indexer extends LR1BenchBase {
     private enum Mode { IDLE, RUN_IN, BALLS }
 
     @Override
-    public void runOpMode() {
+    protected void runBench() {
         if (!setUp("LR1 I6 Indexer", LR1Config.INDEXER)) {
             return;
         }

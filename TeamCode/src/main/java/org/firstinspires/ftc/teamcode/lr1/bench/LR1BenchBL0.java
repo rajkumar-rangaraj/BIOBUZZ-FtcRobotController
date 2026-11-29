@@ -27,7 +27,7 @@ public class LR1BenchBL0 extends LR1BenchBase {
     private static final double[] ANGLES = {15, 60, 90, 150};
 
     @Override
-    public void runOpMode() {
+    protected void runBench() {
         if (!setUp("LR1 BL0 Back-drive", LR1Config.BLOCKER)) {
             return;
         }
