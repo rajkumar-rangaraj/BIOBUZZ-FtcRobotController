@@ -13,9 +13,10 @@ import com.qualcomm.robotcore.util.ElapsedTime;
  *
  * Controls (gamepad 1):
  *   A        flywheel ON (ramps up to the set power)        B  flywheel OFF (coasts)
- *   BACK     (flywheel off) which flywheel motor runs: BOTH / ONLY launcher / ONLY launcher2. Run each ALONE first:
- *            the wheel must turn the same (throwing) way for both; then use BOTH. Two motors pushing against each other
- *            stall and get hot (current > ~4 A each at low speed = fighting: stop at once).
+ *   BACK     (flywheel off) which flywheel motor runs: BOTH (default) / ONLY launcher / ONLY launcher2. Both motors get
+ *            the same power; launcher2 the opposite sign because it faces launcher (CAD). If one motor is dragged
+ *            against its own power (the two fight), the test stops the flywheel and flips launcher2 by itself.
+ *            Equal fight at ~0 speed: the stall cut-off (> 3.5 A, < 400 t/s for 0.4 s) stops it.
  *   D-pad L / R   flywheel power -/+ 0.05 (0.30..0.90)
  *   RB (hold)     intake IN (auto-unjams a side-by-side pair)  LB (hold)  intake OUT
  *   RT (hold)     queue toward the flywheel (power = trigger, up to full)
@@ -23,8 +24,8 @@ import com.qualcomm.robotcore.util.ElapsedTime;
  *   with the flywheel OFF only:
  *     X  flip the intake direction   Y  flip the queue direction
  *     D-pad UP  flip launcher2 against launcher   D-pad DOWN  flip both flywheel motors
- * The screen shows both flywheel speeds: they must have the SAME sign and about the same size. If launcher2 shows the
- * opposite sign, the motors fight each other: press B, then D-pad UP.
+ * The screen shows how the two motors share the current (both near 50% = both drive the disc). If the disc throws the
+ * wrong way, press B, then D-pad DOWN (flips both motors together).
  * Write down the final directions (shown on screen) for v2 Setup.
  */
 @TeleOp(name = "v2 Intake Queue Shoot Test", group = "v2")
@@ -63,10 +64,12 @@ public class V2IntakeShootTest extends LinearOpMode {
         boolean flyRev = false, fly2Flip = true, queueRev = false, intakeRev = false;   // launcher2 is mounted mirrored
         double setPower = 0.55, flyPower = 0;
         boolean flyOn = false;
-        int which = 1;                                   // 0 BOTH, 1 ONLY launcher, 2 ONLY launcher2 (start safe)
+        // CAD: the two flywheel motors face each other on one axis (x = -86 / +86), so launcher2 gets the same power with
+        // the opposite sign. Both drive the disc from the start; the fight check below catches a wrong guess.
+        int which = 0;                                   // 0 BOTH, 1 ONLY launcher, 2 ONLY launcher2
         boolean pBack = false;
-        double stallSince = -1;
-        int stallTrips = 0;
+        double stallSince = -1, fightSince = -1;
+        int stallTrips = 0, fightFixes = 0;
         double jamSince = -1, unjamUntil = -1;
         int unjams = 0;
         final String[] WHICH = {"BOTH", "ONLY launcher", "ONLY launcher2"};
@@ -128,9 +131,28 @@ public class V2IntakeShootTest extends LinearOpMode {
             } else {
                 stallSince = -1;
             }
+            // fight check: the motors are coupled through the disc, so both encoders always agree. A motor whose speed
+            // has the opposite sign to its own power is being dragged by the other one = wrong launcher2 direction.
+            // Stop, flip launcher2 and let the driver press A again.
+            boolean drag1 = fly1 != null && which != 2 && p1 * w1 < 0 && Math.abs(w1) > 60;
+            boolean drag2 = fly2 != null && which != 1 && p2 * w2 < 0 && Math.abs(w2) > 60;
+            if (which == 0 && flyPower > 0.15 && (drag1 || drag2)) {
+                if (fightSince < 0) fightSince = getRuntime();
+                if (getRuntime() - fightSince > 0.25) {
+                    flyOn = false;
+                    flyPower = 0;
+                    if (fly1 != null) fly1.setPower(0);
+                    if (fly2 != null) fly2.setPower(0);
+                    fly2Flip = !fly2Flip;
+                    fightFixes++;
+                    fightSince = -1;
+                }
+            } else {
+                fightSince = -1;
+            }
             if (flyPower > 0 || Math.max(c1, c2) > 0.3) {
-                com.qualcomm.robotcore.util.RobotLog.ii("V2FLY", "mode=%s power=%.2f p1=%.2f p2=%.2f v1=%.0f v2=%.0f a1=%.2f a2=%.2f trips=%d",
-                        WHICH[which], flyPower, which == 2 ? 0 : p1, which == 1 ? 0 : p2, w1, w2, c1, c2, stallTrips);
+                com.qualcomm.robotcore.util.RobotLog.ii("V2FLY", "mode=%s power=%.2f p1=%.2f p2=%.2f v1=%.0f v2=%.0f                 a1=%.2f a2=%.2f trips=%d fights=%d",
+                                        WHICH[which], flyPower, which == 2 ? 0 : p1, which == 1 ? 0 : p2, w1, w2, c1, c2, stallTrips, fightFixes);
             }
 
             double qp = 0;
@@ -171,8 +193,15 @@ public class V2IntakeShootTest extends LinearOpMode {
                 telemetry.addLine("!! HIGH CURRENT, LOW SPEED: motors fighting or the wheel is stuck - press B NOW");
             }
             telemetry.addData("Speed t/s", "launcher %.0f   launcher2 %.0f (as the disc: %.0f)", v1, v2, v2disc);
-            if (flyPower > 0.2 && Math.abs(v1) > 100 && Math.signum(v1) != Math.signum(v2disc)) {
-                telemetry.addLine("!! launcher2 FIGHTS launcher: press B, then D-pad UP");
+            if (fightFixes > 0) {
+                telemetry.addLine("!! The motors were fighting: launcher2 direction flipped " + fightFixes
+                        + "x automatically. Press A again.");
+            }
+            if (which == 0 && flyPower > 0.3 && a1 > 0.5 && a2 > 0.5) {
+                telemetry.addData("Sharing", "launcher %.0f%% / launcher2 %.0f%% of the current (both near 50%% = good)",
+                        100 * a1 / (a1 + a2), 100 * a2 / (a1 + a2));
+            } else if (which == 0 && flyPower > 0.3 && Math.max(a1, a2) > 0.8 && Math.min(a1, a2) < 0.2) {
+                telemetry.addLine("!! Only one motor draws current: check the other motor's power cable");
             }
             telemetry.addData("Queue", "power %.2f%s (RT forward, LT back)", qp, queueRev ? " [flipped]" : "");
             telemetry.addData("Intake", "power %.2f  %.1f A%s (RB in, LB out)  auto-unjams %d", ip, ia, intakeRev ? " [flipped]" : "", unjams);
