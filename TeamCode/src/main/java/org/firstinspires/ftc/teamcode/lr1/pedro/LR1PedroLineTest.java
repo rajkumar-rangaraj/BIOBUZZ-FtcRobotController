@@ -12,7 +12,8 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 /*
  * PEDRO_SETUP.md step 5: LR1 drives 48 in forward and back again and again (half of top speed), then holds.
  * Watch the end error on the screen: within ~1 in and ~2 deg after Foresight tuning. B = stop.
- * Needs 5 ft of clear floor in front of the robot.
+ * Needs 5 ft of clear floor in front of the robot. While LR1PedroConstants.FORESIGHT_TUNED is false it only drives
+ * after an explicit confirmation in INIT (hold LB + RB, press Y).
  */
 @TeleOp(name = "LR1 Pedro Line Test", group = "LR1 Pedro Tuning")
 public class LR1PedroLineTest extends LinearOpMode {
@@ -24,12 +25,36 @@ public class LR1PedroLineTest extends LinearOpMode {
         Follower follower = LR1PedroConstants.createFollower(hardwareMap);
         Pose start = Pose.zero();
         Pose end = new Pose(DISTANCE_IN, 0, 0);
-        telemetry.addLine("LR1 Pedro Line Test: 48 in forward / back, B = stop");
-        if (!LR1PedroConstants.FORESIGHT_TUNED) {
-            telemetry.addLine("! Foresight NOT tuned yet (START values): stand by with B");
+        boolean confirmed = LR1PedroConstants.FORESIGHT_TUNED;
+        while (opModeInInit()) {
+            if (!LR1PedroConstants.FORESIGHT_TUNED) {
+                if (gamepad1.left_bumper && gamepad1.right_bumper && gamepad1.yWasPressed()) {
+                    confirmed = true;
+                    gamepad1.rumble(300);
+                }
+                telemetry.addLine("LR1 Pedro Line Test: 48 in forward / back, B = stop");
+                telemetry.addLine("! Foresight NOT tuned yet (START values = BIOBUZZ numbers): the robot may overshoot");
+                telemetry.addLine(confirmed ? "CONFIRMED: it will drive on PLAY - stand by with B"
+                        : "To drive anyway: 5 ft clear, HOLD LB + RB and press Y. Otherwise it will NOT move.");
+            } else {
+                telemetry.addLine("LR1 Pedro Line Test: 48 in forward / back, B = stop");
+            }
+            telemetry.update();
+            sleep(20);
         }
-        telemetry.update();
-        waitForStart();
+        if (!confirmed) {
+            while (opModeIsActive()) {
+                telemetry.addLine("NOT DRIVING: Foresight not tuned and not confirmed (LB + RB + Y in INIT)");
+                telemetry.update();
+                sleep(100);
+            }
+            follower.stop();
+            follower.drivetrain.stop();
+            return;
+        }
+        if (!opModeIsActive()) {
+            return;
+        }
         follower.setPose(start);
         follower.update();
         boolean forward = true;

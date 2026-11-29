@@ -27,8 +27,9 @@ import java.util.Map;
  *
  * FORWARD: push the robot straight forward exactly 1000 mm (tape measure), X must go up 1000 +- 30 mm.
  * LEFT:    push it straight LEFT exactly 1000 mm, Y must go up 1000 +- 30 mm.
- * ROTATE:  turn it one full turn on the spot back onto the same tape line; heading 360 +- 3 deg, position
- *          drift < 50 mm (a large drift = pod offsets wrong).
+ * ROTATE:  turn it one full turn on the spot (about its centre, e.g. over a tape cross) back onto the same tape line;
+ *          heading 360 +- 3 deg, end drift < 50 mm AND never more than 75 mm away from the start DURING the turn
+ *          (wrong pod offsets move the reported centre round a circle that closes again at 360 deg).
  */
 @TeleOp(name = "LR1 Pinpoint Test", group = "LR1 Test")
 public class LR1PinpointTest extends LR1CheckBase {
@@ -39,14 +40,15 @@ public class LR1PinpointTest extends LR1CheckBase {
             return;
         }
         GoBildaPinpointDriver p = hw.pinpoint;
-        CsvLog log = new CsvLog("pinpointtest", "t", "check", "dxMm", "dyMm", "dHeadingDeg", "verdict", "detail");
+        CsvLog log = new CsvLog("pinpointtest", "t", "check", "dxMm", "dyMm", "dHeadingDeg", "maxDevMm", "verdict",
+                "detail");
         Map<Push, CheckResult> results = new EnumMap<>(Push.class);
         showIntro("LR1 PINPOINT TEST - pushes by hand, no motor moves",
                 "X = reset + IMU calibrate (robot still), D-pad L/R = check, A = start / finish");
 
         Push kind = Push.FORWARD;
         boolean measuring = false;
-        double x0 = 0, y0 = 0, h0 = 0;
+        double x0 = 0, y0 = 0, h0 = 0, maxDev = 0;
         PoseMath.Unwrapper turn = new PoseMath.Unwrapper();
         String msg = "";
         while (opModeIsActive()) {
@@ -54,6 +56,9 @@ public class LR1PinpointTest extends LR1CheckBase {
             double x = p.getPosX(DistanceUnit.MM), y = p.getPosY(DistanceUnit.MM);
             double h = p.getHeading(AngleUnit.RADIANS);
             turn.update(h);
+            if (measuring) {
+                maxDev = Math.max(maxDev, Math.hypot(x - x0, y - y0));
+            }
 
             if (gamepad1.xWasPressed() && !measuring) {
                 p.resetPosAndIMU();
@@ -77,6 +82,7 @@ public class LR1PinpointTest extends LR1CheckBase {
                     h0 = h;
                     turn.reset();
                     turn.update(h);
+                    maxDev = 0;
                     measuring = true;
                     msg = instruction(kind);
                 } else {
@@ -84,9 +90,9 @@ public class LR1PinpointTest extends LR1CheckBase {
                     double dh = Math.toDegrees(turn.total());
                     CheckResult r = p.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY
                             ? CheckResult.fail("Pinpoint status %s", p.getDeviceStatus())
-                            : CheckEvaluators.pinpointPush(kind, d[0], d[1], dh);
+                            : CheckEvaluators.pinpointPush(kind, d[0], d[1], dh, maxDev);
                     results.put(kind, r);
-                    log.row(clock.seconds(), kind.toString(), d[0], d[1], dh, r.verdict.toString(), r.detail);
+                    log.row(clock.seconds(), kind.toString(), d[0], d[1], dh, maxDev, r.verdict.toString(), r.detail);
                     measuring = false;
                     msg = kind + ": " + r;
                     gamepad1.rumble(r.passed() ? 150 : 700);
@@ -105,8 +111,8 @@ public class LR1PinpointTest extends LR1CheckBase {
                 telemetry.addLine("Check: " + kind + (measuring ? "   MEASURING (A = finish, B = cancel)" : "   (A = start)"));
                 if (measuring) {
                     double[] d = PoseMath.robotFrameDelta(x0, y0, h0, x, y);
-                    telemetry.addData("Since start", "fwd %.0f mm  left %.0f mm  turned %.1f deg", d[0], d[1],
-                            Math.toDegrees(turn.total()));
+                    telemetry.addData("Since start", "fwd %.0f mm  left %.0f mm  turned %.1f deg  max away %.0f mm",
+                            d[0], d[1], Math.toDegrees(turn.total()), maxDev);
                 }
                 if (!msg.isEmpty()) {
                     telemetry.addLine(">> " + msg);

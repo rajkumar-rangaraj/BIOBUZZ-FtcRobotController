@@ -116,6 +116,10 @@ public class CheckEvaluatorsTest {
         assertEquals(Verdict.PASS, CheckEvaluators.pinpointPush(Push.ROTATE, 10, -12, -359).verdict);   // CW is OK too
         assertTrue(CheckEvaluators.pinpointPush(Push.ROTATE, 80, 0, 360).detail.contains("OFFSETS"));
         assertEquals(Verdict.FAIL, CheckEvaluators.pinpointPush(Push.ROTATE, 0, 0, 340).verdict);
+        // wrong offsets: the centre runs around a circle and comes back - the end drift alone looks perfect
+        assertEquals(Verdict.FAIL, CheckEvaluators.pinpointPush(Push.ROTATE, 5, -5, 360, 240).verdict);
+        assertTrue(CheckEvaluators.pinpointPush(Push.ROTATE, 5, -5, 360, 240).detail.contains("DURING"));
+        assertEquals(Verdict.PASS, CheckEvaluators.pinpointPush(Push.ROTATE, 5, -5, 360, 40).verdict);
     }
 
     @Test

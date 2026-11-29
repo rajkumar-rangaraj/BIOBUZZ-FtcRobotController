@@ -184,12 +184,23 @@ public final class CheckEvaluators {
     public static final double PUSH_HEADING_TOL_DEG = 3.0;
     public static final double ROTATE_TOL_DEG = 3.0;
     public static final double ROTATE_DRIFT_TOL_MM = 50.0;
+    /**
+     * Largest distance from the start point DURING the 360 deg turn. Wrong pod offsets make the reported centre run
+     * around a circle and come back, so the end drift alone can hide them (they cancel over a full turn).
+     */
+    public static final double ROTATE_MAX_DEV_MM = 75.0;
+
+    /** {@link #pinpointPush(Push, double, double, double, double)} without the during-the-turn deviation */
+    public static CheckResult pinpointPush(Push kind, double dxMm, double dyMm, double dHeadingDeg) {
+        return pinpointPush(kind, dxMm, dyMm, dHeadingDeg, Double.NaN);
+    }
 
     /**
      * Guided Pinpoint check (LR1PinpointTest). Robot-frame change since the start: dx forward, dy left (mm);
-     * dHeading = unwrapped rotation (deg, CCW +).
+     * dHeading = unwrapped rotation (deg, CCW +); maxDevMm = largest position change from the start seen during the
+     * check (ROTATE; NaN = not tracked).
      */
-    public static CheckResult pinpointPush(Push kind, double dxMm, double dyMm, double dHeadingDeg) {
+    public static CheckResult pinpointPush(Push kind, double dxMm, double dyMm, double dHeadingDeg, double maxDevMm) {
         switch (kind) {
             case FORWARD:
                 return straightPush("X", "forward", dxMm, dyMm, dHeadingDeg);
@@ -206,7 +217,13 @@ public final class CheckEvaluators {
                     return CheckResult.fail("position moved %.0f mm during the spin: pod OFFSETS wrong "
                             + "(X pod +30 mm / Y pod -174 mm) or robot not turned about its centre", drift);
                 }
-                return CheckResult.pass("360 turn: %.1f deg, drift %.0f mm", dHeadingDeg, drift);
+                if (!Double.isNaN(maxDevMm) && maxDevMm > ROTATE_MAX_DEV_MM) {
+                    return CheckResult.fail("position wandered up to %.0f mm DURING the spin (end drift %.0f mm): pod "
+                            + "OFFSETS wrong (X pod +30 mm / Y pod -174 mm) or not turned about the centre",
+                            maxDevMm, drift);
+                }
+                return CheckResult.pass("360 turn: %.1f deg, drift %.0f mm%s", dHeadingDeg, drift,
+                        Double.isNaN(maxDevMm) ? "" : String.format(java.util.Locale.US, ", max %.0f mm during", maxDevMm));
         }
     }
 

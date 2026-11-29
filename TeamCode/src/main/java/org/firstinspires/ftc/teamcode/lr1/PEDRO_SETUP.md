@@ -26,8 +26,16 @@ Measure on the robot (CAD v13 values already in `LR1Config`):
 
 1. Run **LR1 Pinpoint Test** (group LR1 Test): push forward -> X must go **up**, push left -> Y must go **up**. If not,
    flip `PINPOINT_X_DIR` / `PINPOINT_Y_DIR` in `LR1Hardware` (Pedro reads the same constants). TUNE.
-2. Guided checks in the same OpMode: FORWARD 1 m, LEFT 1 m, ROTATE 360 must PASS. A large drift in ROTATE = offsets
-   wrong: re-measure them, or run **LR1 2 Pinpoint Tuner** (enter `pinpoint`, 4-bar pods) and paste its offsets.
+2. Guided checks in the same OpMode: FORWARD 1 m, LEFT 1 m, ROTATE 360 must PASS. ROTATE: turn the robot about its
+   centre (over a tape cross) back onto the tape line. It fails on an end drift > 50 mm **and** on the position
+   wandering more than 75 mm from the start **during** the turn: wrong offsets make the reported centre run round a
+   circle that closes again after exactly 360 deg, so the end drift alone can look perfect with wrong offsets. Watch
+   "max away" on the screen while you turn. A FAIL = offsets wrong: re-measure them, or run **LR1 2 Pinpoint Tuner**
+   (enter `pinpoint`, 4-bar pods) and copy its offsets.
+   **Units:** the tuner (and the old BIOBUZZ constants: `offsetUnits INCH`, -1.29 / -7.27) gives **inches**; LR1
+   keeps the offsets in **mm** (`LR1Config.PINPOINT_*_OFFSET_MM`, `offsetUnits = MM` in `LR1PedroConstants`).
+   Multiply inch values by 25.4 before pasting (e.g. -7.27 in = -184.7 mm) - never paste inch numbers into the
+   `_MM` fields, and do not change `offsetUnits` on its own (`LR1Hardware.configurePinpoint` also uses mm).
 3. **LR1 Pedro Localization Test** (group LR1 Pedro Tuning): drive 1 tile forward -> x +24 in, 1 tile left -> y +24 in,
    turn left -> heading up.
 
@@ -42,14 +50,15 @@ more than ~1 kg or the wheels / motors change.
 ## 4. Check - "LR1 4 Tests" and LR1 Pedro Line Test
 
 AutoTune Tests: localization, line, curve, hold. Then **LR1 Pedro Line Test**: 48 in forward / back; the end error
-should be < 1 in and < 2 deg. Only then run the LR1 AUTO.
+should be < 1 in and < 2 deg. While `FORESIGHT_TUNED = false` the Line Test does not move unless you confirm in INIT
+(hold LB + RB, press Y) - stand by with B. Only then run the LR1 AUTO (it never drives while `FORESIGHT_TUNED = false`).
 
 ## Where the values go
 
 | What | File / field |
 |---|---|
 | motor names / directions | `LR1PedroConstants.drivetrainConfig` + `LR1Hardware` |
-| pod offsets | `LR1Config.PINPOINT_X/Y_POD_OFFSET_MM` |
+| pod offsets | `LR1Config.PINPOINT_X/Y_POD_OFFSET_MM` (**mm** - convert tuner inches x 25.4) |
 | pod directions | `LR1Hardware.PINPOINT_X_DIR / _Y_DIR` |
 | everything from the Foresight Tuner | `LR1PedroConstants.foresightConfig`, then `FORESIGHT_TUNED = true` |
 | AUTO start / park poses, CELL aim point | `lr1/auto/LR1AutoBase` (TODO: BIOBUZZ placeholders) |
