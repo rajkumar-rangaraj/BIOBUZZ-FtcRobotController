@@ -1,0 +1,55 @@
+# LR1 Pedro Pathing set-up (students)
+
+LR1 uses **Pedro Pathing 3** - the same version as the BIOBUZZ robot (`TeamCode/build.gradle`:
+`com.pedropathing:revhub:3.0.2`, `com.pedropathing:tuning:1.0.3`, maven `https://repo.dairy.foundation/releases/`).
+All LR1 numbers live in `lr1/pedro/LR1PedroConstants.java`. Tuning is done with **AutoTune** in a browser:
+connect the laptop to the robot Wi-Fi, open **http://192.168.43.1:10158**, choose the procedures named **LR1 ...**.
+
+Before you start: battery >= 12.5 V, a clear area of at least 3 x 3 tiles, `LR1 Auto Check` all PASS for the drive and
+the Pinpoint.
+
+## 1. Motor directions - "LR1 1 Mecanum Tuner"
+
+Enter `fl`, `fr`, `bl`, `br`. Each wheel spins; say if it rolled the robot forward. Paste the generated directions into
+`drivetrainConfig` **and** into `LR1Hardware` (the component tests use the same directions). Check: `LR1 Component Test`
+-> "Drive all directions" PASS.
+
+## 2. Localization - Pinpoint
+
+Measure on the robot (CAD v13 values already in `LR1Config`):
+
+| Value | Meaning (goBILDA convention) | LR1 |
+|---|---|---|
+| `PINPOINT_X_POD_OFFSET_MM` | how far **left** of the tracking centre the X (forward-rolling) pod is; left = + | **+30 mm** |
+| `PINPOINT_Y_POD_OFFSET_MM` | how far **forward** of the tracking centre the Y (strafe) pod is; forward = + | **-174 mm** (behind) |
+| pod type | | `goBILDA_4_BAR_POD` |
+
+1. Run **LR1 Pinpoint Test** (group LR1 Test): push forward -> X must go **up**, push left -> Y must go **up**. If not,
+   flip `PINPOINT_X_DIR` / `PINPOINT_Y_DIR` in `LR1Hardware` (Pedro reads the same constants). TUNE.
+2. Guided checks in the same OpMode: FORWARD 1 m, LEFT 1 m, ROTATE 360 must PASS. A large drift in ROTATE = offsets
+   wrong: re-measure them, or run **LR1 2 Pinpoint Tuner** (enter `pinpoint`, 4-bar pods) and paste its offsets.
+3. **LR1 Pedro Localization Test** (group LR1 Pedro Tuning): drive 1 tile forward -> x +24 in, 1 tile left -> y +24 in,
+   turn left -> heading up.
+
+## 3. Velocities, braking, PIDFs - "LR1 3 Foresight Tuner"
+
+It drives the robot by itself (forward / strafe max velocity, natural deceleration, braking, heading and translational
+controllers). Paste the whole generated `foresightConfig` over the START values in `LR1PedroConstants` (they are the
+BIOBUZZ numbers, marked TUNE) and set `FORESIGHT_TUNED = true`. The robot mass (`ROBOT_MASS_KG`, 15.3 kg CAD estimate -
+weigh it) is not a Pedro 3 setting: Foresight measures the deceleration instead. Re-run step 3 if the mass changes by
+more than ~1 kg or the wheels / motors change.
+
+## 4. Check - "LR1 4 Tests" and LR1 Pedro Line Test
+
+AutoTune Tests: localization, line, curve, hold. Then **LR1 Pedro Line Test**: 48 in forward / back; the end error
+should be < 1 in and < 2 deg. Only then run the LR1 AUTO.
+
+## Where the values go
+
+| What | File / field |
+|---|---|
+| motor names / directions | `LR1PedroConstants.drivetrainConfig` + `LR1Hardware` |
+| pod offsets | `LR1Config.PINPOINT_X/Y_POD_OFFSET_MM` |
+| pod directions | `LR1Hardware.PINPOINT_X_DIR / _Y_DIR` |
+| everything from the Foresight Tuner | `LR1PedroConstants.foresightConfig`, then `FORESIGHT_TUNED = true` |
+| AUTO start / park poses, CELL aim point | `lr1/auto/LR1AutoBase` (TODO: BIOBUZZ placeholders) |
