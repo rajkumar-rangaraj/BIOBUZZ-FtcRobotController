@@ -8,11 +8,13 @@ package org.firstinspires.ftc.teamcode.lr1.logic;
  *   <li>held 0-1 BURST: rollers SWEEP (0.8); held 2-3 SINGLE: rollers LOAD (0.4); held 4 FULL: rollers -1.0 at once
  *       for 0.5 s, then stop (the braked shaft-0 nip holds ball 5 out);</li>
  *   <li>held + grips in the last 0.3 s >= 4: rollers -1.0 at once (0.3 s);</li>
- *   <li>after EVERY count edge: reverse pulse -0.4 for 0.25 s (pushes a 2nd ball out of R1's grip);</li>
+ *   <li>after EVERY count edge: reverse pulse -0.4 for 0.25 s (pushes a 2nd ball out of R1's grip); an edge while 4
+ *       are already held = a 5th ball: -1.0 reject;</li>
  *   <li>grip with no count edge for 0.6 s: rollers -1.0 (0.3 s) and ask for a pack check;</li>
  *   <li>pack reading 5: eject (rollers -1.0, indexer -0.3 for 0.3 s); a pack reading != the edge count = disagree
  *       (rumble); while picking held = the LARGER of the two;</li>
- *   <li>rollers IN only while held < 4 AND the last pack reading agrees.</li>
+ *   <li>rollers IN only while held < 4 AND the pack check of the LAST grip / count edge agrees (every new event makes
+ *       the old agreement stale until its own pack check).</li>
  * </ul>
  * Pure Java (unit tested).
  */
@@ -43,7 +45,7 @@ public class G407Counter {
         return held >= MAX_HELD ? Mode.FULL : held >= 2 ? Mode.SINGLE : Mode.BURST;
     }
 
-    /** a count edge (ball entering the shaft-0 nip) */
+    /** a count edge (ball entering the shaft-0 nip); no rollers IN again until a pack check agrees with it */
     public void onCountEdge(double t) {
         edges++;
         lastEdgeT = t;
@@ -51,7 +53,11 @@ public class G407Counter {
         int before = held;
         held = Math.min(MAX_HELD, held + 1);
         packCheckWanted = true;
-        if (held >= MAX_HELD && before < MAX_HELD) {
+        packAgrees = false;
+        if (before >= MAX_HELD) {
+            reverse(t, rejectPower, rejectS);              // an edge with 4 held = a 5th ball at the nip: reject
+            disagreeEvent = true;
+        } else if (held >= MAX_HELD) {
             reverse(t, rejectPower, fullReverseS);
             fullEvent = true;
         } else {
@@ -67,6 +73,7 @@ public class G407Counter {
         }
         lastGripT = t;
         packCheckWanted = true;
+        packAgrees = false;
         if (held + gripsSince(t - gripWindowS) >= MAX_HELD) {
             reverse(t, rejectPower, rejectS);
         }
@@ -98,11 +105,10 @@ public class G407Counter {
         }
     }
 
-    /** a flywheel dip while the kicker runs = one ball out */
+    /** a flywheel dip while the kicker runs = one ball out (does not prove the pack: a pending check stays pending) */
     public void onShot() {
         shots++;
         held = Math.max(0, held - 1);
-        packAgrees = true;
     }
 
     /** driver button "held = N" */

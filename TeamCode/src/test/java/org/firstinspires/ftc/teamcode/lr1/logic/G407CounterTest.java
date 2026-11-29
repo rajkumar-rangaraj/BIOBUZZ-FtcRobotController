@@ -18,11 +18,15 @@ public class G407CounterTest {
         c.onCountEdge(1.0);
         assertEquals(1, c.held());
         assertEquals(-0.4, c.rollerPower(1.1, true), E);              // reverse pulse after every edge
-        assertEquals(0.8, c.rollerPower(1.3, true), E);               // pulse over (0.25 s)
+        assertEquals(0.0, c.rollerPower(1.3, true), E);               // pulse over, but the edge is not checked yet
+        c.onPackReading(1.3, 1);
+        assertEquals(0.8, c.rollerPower(1.3, true), E);
         c.onCountEdge(2.0);
+        c.onPackReading(2.2, 2);
         assertEquals(G407Counter.Mode.SINGLE, c.mode());
         assertEquals(0.4, c.rollerPower(2.3, true), E);
         c.onCountEdge(3.0);
+        c.onPackReading(3.2, 3);
         c.onCountEdge(4.0);
         assertEquals(4, c.held());
         assertEquals(G407Counter.Mode.FULL, c.mode());
@@ -31,6 +35,35 @@ public class G407CounterTest {
         assertEquals(-1.0, c.rollerPower(4.01, true), E);             // -1.0 at once
         assertEquals(-1.0, c.rollerPower(4.45, true), E);
         assertEquals(0.0, c.rollerPower(4.6, true), E);               // then stop: never IN at 4
+    }
+
+    @Test
+    public void everyNewGripOrEdgeMakesTheOldPackAgreementStale() {
+        G407Counter c = new G407Counter();
+        c.onCountEdge(0.0);
+        c.onPackReading(0.3, 1);
+        assertTrue(c.packAgrees());
+        assertEquals(0.8, c.rollerPower(0.4, true), E);
+        c.onGrip(1.0, 1);                                             // new grip: the old check no longer counts
+        assertFalse(c.packAgrees());
+        assertEquals(0.0, c.rollerPower(1.05, true), E);
+        c.onPackReading(1.1, 1);
+        assertEquals(0.8, c.rollerPower(1.15, true), E);
+        c.onCountEdge(2.0);
+        assertEquals(0.0, c.rollerPower(2.3, true), E);               // after the pulse: still waits for the check
+        c.onShot();                                                   // a shot does not prove the pack
+        assertEquals(0.0, c.rollerPower(2.4, true), E);
+    }
+
+    @Test
+    public void countEdgeWithFourHeldRejectsAtFullPower() {
+        G407Counter c = new G407Counter();
+        c.setHeld(4);
+        c.onCountEdge(1.0);
+        assertEquals(4, c.held());
+        assertEquals(-1.0, c.rollerPower(1.01, true), E);             // not the -0.4 pulse
+        assertEquals(-1.0, c.rollerPower(1.28, true), E);
+        assertTrue(c.takeDisagreeEvent());
     }
 
     @Test
@@ -53,7 +86,7 @@ public class G407CounterTest {
         G407Counter d = new G407Counter();
         d.setHeld(2);
         d.onGrip(5.0, 1);
-        assertEquals(0.4, d.rollerPower(5.01, true), E);
+        assertEquals(0.0, d.rollerPower(5.01, true), E);              // waits for the grip's pack check
         d.onGrip(5.1, 1);                                             // 2 held + 2 grips in 0.3 s = 4
         assertEquals(-1.0, d.rollerPower(5.11, true), E);
     }
