@@ -16,6 +16,11 @@ package org.firstinspires.ftc.teamcode.lr1.logic;
  *   <li>rollers IN only while held < 4 AND the pack check of the LAST grip / count edge agrees (every new event makes
  *       the old agreement stale until its own pack check).</li>
  * </ul>
+ * OWNER CONTRACT (future TeleOp / AUTO intake): every grip / count edge sets {@link #packCheckWanted()}; the owner
+ * must run the pack check AT ONCE whenever it is true (indexer LOADING until the stack stalls on the kicker, ~0.7 s,
+ * then {@link #onPackReading}). The rollers pause only for that check - a check that is never run would stop the
+ * intake for good, so the intake loop must treat packCheckWanted() as its next action, not an option. A reading
+ * that does not confirm the count asks for another check by itself.
  * Pure Java (unit tested).
  */
 public class G407Counter {

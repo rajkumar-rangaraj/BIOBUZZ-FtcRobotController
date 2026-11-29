@@ -28,8 +28,8 @@ import java.util.Map;
  * FORWARD: push the robot straight forward exactly 1000 mm (tape measure), X must go up 1000 +- 30 mm.
  * LEFT:    push it straight LEFT exactly 1000 mm, Y must go up 1000 +- 30 mm.
  * ROTATE:  turn it one full turn on the spot (about its centre, e.g. over a tape cross) back onto the same tape line;
- *          heading 360 +- 3 deg, end drift < 50 mm AND never more than 75 mm away from the start DURING the turn
- *          (wrong pod offsets move the reported centre round a circle that closes again at 360 deg).
+ *          heading 360 +- 3 deg, end drift < 50 mm AND never more than 120 mm away from the start DURING the turn
+ *          (WARN above 75 mm; wrong pod offsets move the reported centre round a circle that closes at 360 deg).
  */
 @TeleOp(name = "LR1 Pinpoint Test", group = "LR1 Test")
 public class LR1PinpointTest extends LR1CheckBase {

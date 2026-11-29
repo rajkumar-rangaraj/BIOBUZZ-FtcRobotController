@@ -102,7 +102,9 @@ public class BlockerSequenceTest {
     public void backOffTimeoutFailsClosed() {
         Sim s = new Sim();
         s.b.request();
-        s.run(0.4);                                      // the indexer never reports the back-off travel
+        s.run(0.45);
+        assertEquals("loaded stack: still allowed to back off", State.BACK_OFF, s.b.state());
+        s.run(0.6);                                      // the indexer never reports the back-off travel
         assertEquals(State.FAULT, s.b.state());
         assertFalse("never RETRACT without the back-off", s.b.retract());
         assertFalse(s.b.kicker());

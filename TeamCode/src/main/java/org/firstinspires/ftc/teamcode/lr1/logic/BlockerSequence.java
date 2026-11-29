@@ -1,11 +1,14 @@
 package org.firstinspires.ftc.teamcode.lr1.logic;
 
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+
 /**
  * The v12.1 blocker sequence (SOFTWARE_PLAN, top). There is no servo feedback, so the sequence is proven by timing and
  * by the flywheel dip of the first ball:
  * <ol>
  *   <li>BACK_OFF: indexer -3 mm (~40 ticks) so the stack does not press ball 1 on the pin. Not reached within
- *       0.30 s = FAULT (fail closed: the blocker never left BLOCK, the indexer holds);</li>
+ *       0.5 s (LR1Config.BLOCKER_BACKOFF_TIMEOUT_S, measure) = FAULT (fail closed: the blocker never left BLOCK, the
+ *       indexer holds);</li>
  *   <li>RETRACTING: blocker -> RETRACT; kick only when shooterReady AND >= 0.71 s since the RETRACT command;</li>
  *   <li>FEEDING: kicker runs (indexer only while the kicker runs). The FIRST ball must give a dip within 0.40 s of
  *       kicking; none -> kicker stop, RETRACT again, retry once; still none -> FAULT_CLOSING ("BLOCKER?"). A normal
@@ -23,7 +26,7 @@ public class BlockerSequence {
 
     public enum IndexerCmd { HOLD, BACK_OFF, FEED }
 
-    public double backOffTimeoutS = 0.30;
+    public double backOffTimeoutS = LR1Config.BLOCKER_BACKOFF_TIMEOUT_S;
     public double dwellS = 0.71;
     public double firstDipS = 0.40;
     public double stillS = 0.30;

@@ -120,6 +120,8 @@ public class CheckEvaluatorsTest {
         assertEquals(Verdict.FAIL, CheckEvaluators.pinpointPush(Push.ROTATE, 5, -5, 360, 240).verdict);
         assertTrue(CheckEvaluators.pinpointPush(Push.ROTATE, 5, -5, 360, 240).detail.contains("DURING"));
         assertEquals(Verdict.PASS, CheckEvaluators.pinpointPush(Push.ROTATE, 5, -5, 360, 40).verdict);
+        assertEquals(Verdict.WARN, CheckEvaluators.pinpointPush(Push.ROTATE, 5, -5, 360, 100).verdict);  // sloppy hand turn
+        assertEquals(Verdict.FAIL, CheckEvaluators.pinpointPush(Push.ROTATE, 5, -5, 360, 130).verdict);
     }
 
     @Test

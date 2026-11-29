@@ -237,6 +237,12 @@ public final class LR1Config {
     public static final int INDEXER_BACKOFF_TICKS = 40;
     public static final double INDEXER_BACKOFF_POWER = 0.2;
     /**
+     * BlockerSequence BACK_OFF must reach INDEXER_BACKOFF_TICKS within this, else FAULT (blocker never opened).
+     * 0.5 s leaves room for a loaded stack (40 ticks at 0.2 power is ~0.1 s free-running). MEASURE on the robot with
+     * 4 balls held (BL1 / S2 logs) and keep >= 2 x the slowest real back-off.
+     */
+    public static final double BLOCKER_BACKOFF_TIMEOUT_S = 0.5;
+    /**
      * MotorGuard stall rule for the indexer in matches: SOFTWARE_PLAN's 0.30 is above the LOAD (0.19) and back-off
      * (0.20) powers, so the stall stop would never fire there; 0.15 watches every power the indexer really uses.
      */

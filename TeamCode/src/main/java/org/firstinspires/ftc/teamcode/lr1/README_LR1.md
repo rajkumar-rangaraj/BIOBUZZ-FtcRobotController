@@ -83,7 +83,8 @@ mark and **X** in INIT; until then it does not move (System Check: only +-45 deg
 
 X = reset + IMU calibration (robot still). D-pad left/right picks FORWARD 1 m / LEFT 1 m / ROTATE 360; A starts at a
 tape mark, push the robot, A finishes. PASS: 1000 +- 30 mm along, < 60 mm sideways; rotate 360 +- 3 deg, < 50 mm end
-drift AND never > 75 mm from the start during the turn (wrong offsets cancel over a full turn - turn it about its
+drift AND never > 120 mm from the start during the turn (WARN > 75 mm; wrong offsets cancel over a full turn - turn
+it about its
 centre). "X/Y went DOWN" = flip that pod direction in `LR1Hardware.PINPOINT_*_DIR` (also used by Pedro).
 
 ### Bench OpModes (group "LR1 Bench", BENCH_TESTS.md)

@@ -28,7 +28,8 @@ Measure on the robot (CAD v13 values already in `LR1Config`):
    flip `PINPOINT_X_DIR` / `PINPOINT_Y_DIR` in `LR1Hardware` (Pedro reads the same constants). TUNE.
 2. Guided checks in the same OpMode: FORWARD 1 m, LEFT 1 m, ROTATE 360 must PASS. ROTATE: turn the robot about its
    centre (over a tape cross) back onto the tape line. It fails on an end drift > 50 mm **and** on the position
-   wandering more than 75 mm from the start **during** the turn: wrong offsets make the reported centre run round a
+   wandering more than 120 mm from the start **during** the turn (WARN above 75 mm - repeat, turning more carefully
+   about the centre): wrong offsets make the reported centre run round a
    circle that closes again after exactly 360 deg, so the end drift alone can look perfect with wrong offsets. Watch
    "max away" on the screen while you turn. A FAIL = offsets wrong: re-measure them, or run **LR1 2 Pinpoint Tuner**
    (enter `pinpoint`, 4-bar pods) and copy its offsets.

@@ -186,9 +186,11 @@ public final class CheckEvaluators {
     public static final double ROTATE_DRIFT_TOL_MM = 50.0;
     /**
      * Largest distance from the start point DURING the 360 deg turn. Wrong pod offsets make the reported centre run
-     * around a circle and come back, so the end drift alone can hide them (they cancel over a full turn).
+     * around a circle and come back, so the end drift alone can hide them (they cancel over a full turn). A hand turn
+     * is never exactly about the centre: above WARN = turn more carefully / suspect offsets, above MAX = FAIL.
      */
-    public static final double ROTATE_MAX_DEV_MM = 75.0;
+    public static final double ROTATE_WARN_DEV_MM = 75.0;
+    public static final double ROTATE_MAX_DEV_MM = 120.0;
 
     /** {@link #pinpointPush(Push, double, double, double, double)} without the during-the-turn deviation */
     public static CheckResult pinpointPush(Push kind, double dxMm, double dyMm, double dHeadingDeg) {
@@ -221,6 +223,10 @@ public final class CheckEvaluators {
                     return CheckResult.fail("position wandered up to %.0f mm DURING the spin (end drift %.0f mm): pod "
                             + "OFFSETS wrong (X pod +30 mm / Y pod -174 mm) or not turned about the centre",
                             maxDevMm, drift);
+                }
+                if (!Double.isNaN(maxDevMm) && maxDevMm > ROTATE_WARN_DEV_MM) {
+                    return CheckResult.warn("360 turn OK but up to %.0f mm away during it (> %.0f): turn about the "
+                            + "centre and repeat; if it stays high, check the pod offsets", maxDevMm, ROTATE_WARN_DEV_MM);
                 }
                 return CheckResult.pass("360 turn: %.1f deg, drift %.0f mm%s", dHeadingDeg, drift,
                         Double.isNaN(maxDevMm) ? "" : String.format(java.util.Locale.US, ", max %.0f mm during", maxDevMm));
