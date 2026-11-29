@@ -99,15 +99,34 @@ public class BlockerSequenceTest {
     }
 
     @Test
-    public void backOffTimesOut() {
+    public void backOffTimeoutFailsClosed() {
         Sim s = new Sim();
         s.b.request();
-        s.run(0.4);
-        assertEquals(State.RETRACTING, s.b.state());
+        s.run(0.4);                                      // the indexer never reports the back-off travel
+        assertEquals(State.FAULT, s.b.state());
+        assertFalse("never RETRACT without the back-off", s.b.retract());
+        assertFalse(s.b.kicker());
+        assertEquals(IndexerCmd.HOLD, s.b.indexer());
+        assertTrue(s.b.fault().startsWith("BACK-OFF"));
     }
 
     @Test
-    public void noDipRetriesOnceThenFaults() {
+    public void cancelDuringBackOffStaysBlocked() {
+        Sim s = new Sim();
+        s.b.request();
+        s.run(0.1);
+        s.b.cancel();
+        boolean everRetracted = false;
+        while (s.t < 1.0) {
+            s.run(s.t + 0.01);
+            everRetracted |= s.b.retract();
+        }
+        assertFalse(everRetracted);
+        assertEquals(State.BLOCKED, s.b.state());
+    }
+
+    @Test
+    public void noDipRetriesOnceThenStopsFeedAndClosesWhenStill() {
         Sim s = new Sim();
         s.dipAfterKick = new double[0];
         s.backOffDone = true;
@@ -115,13 +134,23 @@ public class BlockerSequenceTest {
         s.run(1.2);                                     // dwell 0.71 + 0.40 without a dip
         assertEquals(State.RETRACTING, s.b.state());   // retry: RETRACT again, dwell again
         assertFalse(s.b.kicker());
-        s.run(2.6);
-        assertEquals(State.FAULT, s.b.state());
-        assertFalse(s.b.kicker());
-        assertFalse("fault = BLOCK", s.b.retract());
+        s.indexerStill = false;                         // something still turns after the 2nd try
+        s.run(2.4);
+        assertEquals(State.FAULT_CLOSING, s.b.state());
+        assertFalse("feed stops first", s.b.kicker());
+        assertEquals(IndexerCmd.HOLD, s.b.indexer());
+        assertTrue("never BLOCK on a moving ball", s.b.retract());
         assertTrue(s.b.fault().startsWith("BLOCKER?"));
-        s.b.request();
         s.run(3.0);
+        assertEquals(State.FAULT_CLOSING, s.b.state());
+        s.indexerStill = true;
+        s.run(3.25);
+        assertEquals(State.FAULT_CLOSING, s.b.state());  // still for < 0.30 s
+        s.run(3.4);
+        assertEquals(State.FAULT, s.b.state());
+        assertFalse("fault = BLOCK", s.b.retract());
+        s.b.request();
+        s.run(4.0);
         assertEquals(State.FAULT, s.b.state());        // stays until reset
         s.b.reset();
         assertEquals(State.BLOCKED, s.b.state());
@@ -160,17 +189,128 @@ public class BlockerSequenceTest {
     }
 
     @Test
-    public void readyDropMidVolleyStopsKickerAndIndexer() {
+    public void readyLossWithoutADipPausesTheKickerAfterTheGrace() {
         Sim s = new Sim();
         s.backOffDone = true;
+        s.dipAfterKick = new double[]{0.15};           // one ball out at ~0.89 s, then the flywheel sags
         s.b.request();
         s.run(1.0);
         assertTrue(s.b.kicker());
         s.ready = false;
-        s.run(1.04);
+        s.run(1.30);                                    // dip 0.89 + recovery 0.20 + grace 0.25 = 1.34
+        assertTrue("a normal shot dip is not 'not ready'", s.b.kicker());
+        s.run(1.40);
         assertEquals(State.FEEDING, s.b.state());
         assertFalse(s.b.kicker());
         assertEquals(IndexerCmd.HOLD, s.b.indexer());
         assertTrue("blocker stays RETRACTED", s.b.retract());
+        s.ready = true;
+        s.run(1.44);
+        assertTrue("feeds again once ready", s.b.kicker());
+    }
+
+    @Test
+    public void noDipForOneSecondAfterAShotEndsTheVolley() {
+        Sim s = new Sim();
+        s.backOffDone = true;
+        s.dipAfterKick = new double[]{0.15};
+        s.balls = 4;
+        s.b.request();
+        s.run(0.95);
+        assertEquals(1, s.b.shots());
+        s.balls = 3;                                    // the count says 3 more, but nothing comes out
+        s.run(1.85);
+        assertEquals(State.FEEDING, s.b.state());
+        s.run(1.95);                                    // dip ~0.89 + 1.0 s
+        assertEquals(State.CLOSING, s.b.state());
+        assertFalse(s.b.kicker());
+        s.run(2.4);
+        assertEquals(State.BLOCKED, s.b.state());
+    }
+
+    /**
+     * Flywheel model from SOFTWARE_PLAN / SHOT_SIM: each ball pulls the speed down 6.6 % in 40 ms, it recovers in 0.20 s;
+     * the real ReadyGate (1.5 % for 60 ms) and the 3 % dip detector run on it. The kicker must run the whole volley.
+     */
+    private static class FlywheelSim {
+        static final double TARGET = 2600, DIP = 0.066, FALL_S = 0.04, RECOVER_S = 0.20;
+        final BlockerSequence b = new BlockerSequence();
+        final ReadyGate gate = new ReadyGate();
+        double t = 0, kickRun = 0, lastRpm = TARGET, sag = 0, firstPauseT = Double.NaN;
+        double[] contactAtKickRun = {0.15, 0.40, 0.65, 0.90};
+        final double[] contactT = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
+        int contacts = 0, balls = 4, kickerPausesInVolley = 0;
+        boolean recover = true;
+
+        FlywheelSim() {
+            gate.tolFrac = 0.015;
+            gate.holdS = 0.06;
+        }
+
+        double rpm() {
+            double drop = sag;
+            for (double c : contactT) {
+                if (Double.isNaN(c) || t < c) {
+                    continue;
+                }
+                double dt = t - c;
+                double d = dt < FALL_S ? DIP * dt / FALL_S
+                        : !recover ? DIP : Math.max(0, DIP * (1 - (dt - FALL_S) / RECOVER_S));
+                drop = Math.max(drop, d);
+            }
+            return TARGET * (1 - drop);
+        }
+
+        void run(double tEnd) {
+            while (t < tEnd) {
+                if (b.kicker()) {
+                    kickRun += 0.01;
+                    if (contacts < contactAtKickRun.length && kickRun >= contactAtKickRun[contacts]) {
+                        contactT[contacts++] = t;
+                    }
+                }
+                double rpm = rpm();
+                double level = TARGET * (1 - 0.03);
+                boolean dip = b.kicker() && rpm < level && lastRpm >= level;
+                lastRpm = rpm;
+                if (dip) {
+                    balls--;
+                }
+                boolean wasKicking = b.kicker();
+                b.update(t, gate.update(t, rpm, TARGET), dip, true, !b.kicker(), true, balls);
+                if (wasKicking && !b.kicker() && b.state() == State.FEEDING) {
+                    kickerPausesInVolley++;
+                    if (Double.isNaN(firstPauseT)) {
+                        firstPauseT = t;
+                    }
+                }
+                t += 0.01;
+            }
+        }
+    }
+
+    @Test
+    public void normalShotDipsDoNotStopTheVolley() {
+        FlywheelSim s = new FlywheelSim();
+        s.run(0.5);                                     // flywheel at speed, gate ready
+        s.b.request();
+        s.run(4.0);
+        assertEquals(4, s.b.shots());
+        assertEquals(0, s.kickerPausesInVolley);
+        assertEquals(State.BLOCKED, s.b.state());
+    }
+
+    @Test
+    public void flywheelThatDoesNotRecoverStopsTheKicker() {
+        FlywheelSim s = new FlywheelSim();
+        s.recover = false;
+        s.run(0.5);
+        s.b.request();
+        s.run(4.0);
+        assertEquals(1, s.b.shots());
+        assertTrue(s.kickerPausesInVolley >= 1);
+        assertTrue("paused " + (s.firstPauseT - s.contactT[0]) + " s after the contact",
+                s.firstPauseT <= s.contactT[0] + 0.04 + 0.20 + 0.25 + 0.02);
+        assertEquals(State.BLOCKED, s.b.state());       // no dip for 1 s -> CLOSING -> BLOCK
     }
 }
