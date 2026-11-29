@@ -315,7 +315,7 @@ public final class Checks {
             double deg = turret.deg();
             double err = targets[leg] - deg;
             double p = Math.abs(err) < TOL_DEG / 2 ? 0
-                    : Math.signum(err) * Math.max(0.06, Math.min(LR1Config.TEST_TURRET_POWER, Math.abs(err) * 0.01));
+                    : TurretMath.minPowerP(err, 0.01, LR1Config.TEST_TURRET_POWER);
             turret.drive(t, p, true);
             double a = turret.lastAmps();
             if (!Double.isNaN(a)) {

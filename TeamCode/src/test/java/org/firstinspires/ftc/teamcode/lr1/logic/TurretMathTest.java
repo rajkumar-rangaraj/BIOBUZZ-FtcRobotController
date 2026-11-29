@@ -61,11 +61,11 @@ public class TurretMathTest {
     }
 
     @Test
-    public void overSpeedCutsThePowerAndBrakingIsNeverReduced() {
+    public void overSpeedTowardTheMotionGivesZeroPowerAndBrakingIsNeverReduced() {
         assertEquals(0.35, TurretMath.limitPower(180, 1.0, 300), E);           // at the cap: full power
-        assertEquals(0.35 * 0.6, TurretMath.limitPower(180, 1.0, 330), 1e-6);  // 10 % over: 1 - 0.1 / 0.25
-        assertEquals(0.0, TurretMath.limitPower(180, 1.0, 600), E);            // the old rule still gave 0.175
-        assertEquals(0.0, TurretMath.limitPower(340, 1.0, 180), E);            // slow zone, 2 x 90 deg/s
+        assertEquals(0.0, TurretMath.limitPower(180, 1.0, 330), E);            // above the cap: 0, BRAKE slows it
+        assertEquals(0.0, TurretMath.limitPower(340, 1.0, 100), E);            // slow zone 100 > 90 (was 0.083)
+        assertEquals(0.15, TurretMath.limitPower(340, 1.0, 85), E);
         assertEquals(0.35, TurretMath.limitPower(180, 1.0, -600), E);          // braking against the motion
         assertEquals(-0.15, TurretMath.limitPower(340, -1.0, 400), E);
     }
@@ -78,7 +78,7 @@ public class TurretMathTest {
         assertEquals(300.0, TurretMath.speedCapDegS(320, -1), E);              // moving away from the limit
         assertEquals(90.0, TurretMath.speedCapDegS(330, -1), E);               // inside the slow zone
         assertEquals(90.0 + 210.0 * 5 / 20, TurretMath.speedCapDegS(40, -1), E);
-        assertEquals(0.0, TurretMath.limitPower(320, 0.35, 250), E);           // 250 > 1.25 x 142.5
+        assertEquals(0.0, TurretMath.limitPower(320, 0.35, 150), E);           // 150 > 142.5 near the limit
         assertEquals(-0.35, TurretMath.limitPower(320, -0.35, -250), E);       // inward: not limited
     }
 
@@ -101,6 +101,47 @@ public class TurretMathTest {
     }
 
     @Test
+    public void seekHasADeadbandAndAFrictionFloor() {
+        assertEquals(0.0, TurretMath.seekPower(180, 181.4, 0.01), E);
+        assertEquals(0.0, TurretMath.seekPower(180, 178.6, 0.01), E);
+        assertEquals(LR1Config.TURRET_MIN_POWER, TurretMath.seekPower(180, 183, 0.01), E);   // 0.03 -> floor
+        assertEquals(-LR1Config.TURRET_MIN_POWER, TurretMath.seekPower(180, 175, 0.01), E);
+        assertEquals(0.15, TurretMath.minPowerP(40, 0.01, 0.15), E);                          // ceiling
+    }
+
+    /** a healthy turret that friction holds just short of the target: seek gives 0 there, so no TURRET ENC fault */
+    @Test
+    public void healthyTurretStuckByFrictionNearTheTargetNeverFaults() {
+        TurretGuard g = new TurretGuard();
+        double deg = 180.0, target = 181.2, ticks = 0;
+        for (double t = 0; t < 5; t += 0.02) {
+            double p = TurretMath.limitPower(deg, TurretMath.seekPower(deg, target, 0.01), 0);
+            g.update(t, p, ticks, Double.NaN, deg);                         // friction: never moves
+        }
+        assertFalse(g.faulted());
+        // a powered turret slowed by the speed cap (power below the floor) is not watched either
+        TurretGuard h = new TurretGuard();
+        for (double t = 0; t < 5; t += 0.02) {
+            h.update(t, 0.08, 0, Double.NaN, 180);
+        }
+        assertFalse(h.faulted());
+    }
+
+    @Test
+    public void frozenEncoderAtTheMinimumSeekPowerStillFaults() {
+        TurretGuard g = new TurretGuard();
+        double deg = 180.0;
+        double t = 0;
+        while (t < 1 && !g.faulted()) {
+            double p = TurretMath.limitPower(deg, TurretMath.seekPower(deg, 185, 0.01), 0);
+            assertEquals(LR1Config.TURRET_MIN_POWER, p, E);
+            g.update(t, p, 0, Double.NaN, deg);                             // encoder unplugged
+            t += 0.02;
+        }
+        assertEquals(TurretGuard.Fault.ENCODER, g.fault());
+    }
+
+    @Test
     public void loadRangeIsAroundTheRear() {
         assertTrue(TurretMath.inLoadRange(LR1Config.TURRET_MARK_DEG));
         assertTrue(TurretMath.inLoadRange(90));
@@ -116,15 +157,16 @@ public class TurretMathTest {
         assertEquals(0.3, g.update(0.38, 0.3, 1, 0.5, 180), E);       // 0.25 s + 0.15 s start-up allowance
         assertEquals(0.0, g.update(0.41, 0.3, 1, 0.5, 180), E);
         assertEquals(TurretGuard.Fault.ENCODER, g.fault());
-        assertEquals(0.0, g.update(0.5, 0.1, 50, 0.5, 180), E);        // latched
+        assertEquals(0.0, g.update(0.5, 0.15, 50, 0.5, 180), E);       // latched
         g.reset();
-        assertEquals(0.1, g.update(0.6, 0.1, 50, 0.5, 180), E);
+        assertEquals(0.15, g.update(0.6, 0.15, 50, 0.5, 180), E);
     }
 
-    /** the old rule only watched |power| > 0.15: the slow zone, the component test and small aim moves were blind */
+    /** every deliberate power (>= TURRET_MIN_POWER: seek floor, slow zone, component test) is watched */
     @Test
     public void guardEncoderFaultAtSlowZoneAndTestPowers() {
-        for (double p : new double[]{LR1Config.TURRET_SLOW_POWER, LR1Config.TEST_TURRET_POWER, 0.06, -0.05}) {
+        for (double p : new double[]{LR1Config.TURRET_SLOW_POWER, LR1Config.TEST_TURRET_POWER,
+                LR1Config.TURRET_MIN_POWER, -LR1Config.TURRET_MIN_POWER}) {
             TurretGuard g = new TurretGuard();
             double t = 0;
             while (t < 0.6 && !g.faulted()) {

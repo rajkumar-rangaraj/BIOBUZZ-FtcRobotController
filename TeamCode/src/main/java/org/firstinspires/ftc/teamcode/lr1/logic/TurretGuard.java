@@ -5,9 +5,10 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 /**
  * Turret fault detection (SOFTWARE_PLAN v13, TEST_PLAN T4). Latches until {@link #reset()}:
  * <ul>
- *   <li>ENCODER: |power| >= 0.05 and the encoder moved < 2 ticks for 0.25 s (+ 0.15 s right after the power came on):
- *       unplugged / wrong port. The threshold is low on purpose: the slow zone (0.15), the component test and small
- *       aim corrections must be watched too;</li>
+ *   <li>ENCODER: |power| >= TURRET_MIN_POWER (0.10) and the encoder moved < 2 ticks for 0.25 s (+ 0.15 s right after
+ *       the power came on): unplugged / wrong port. Every deliberate power is >= 0.10 (seek / test friction floor), so
+ *       the slow zone (0.15), the component test and aim corrections are watched, but a turret held by friction at
+ *       a smaller power (speed-cap reduction) is not a fault;</li>
  *   <li>CURRENT: inside the slow zone, current > 2.0 A for 0.1 s (something pulls - the harness);</li>
  *   <li>LIMIT: measured angle more than 5 deg past a soft limit (wrong zero / lost counts).</li>
  * </ul>

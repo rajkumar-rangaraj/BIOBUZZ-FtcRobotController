@@ -155,19 +155,25 @@ public final class LR1Config {
     public static final double TURRET_LIMIT_AMPS = 2.0;       // in the slow zone, for TURRET_LIMIT_AMPS_S -> stop
     public static final double TURRET_LIMIT_AMPS_S = 0.1;
     /**
-     * Encoder watchdog: |power| >= this and the encoder moved < TURRET_ENC_FAULT_TICKS for TURRET_ENC_FAULT_S
-     * (+ TURRET_ENC_STARTUP_S right after the power came on) -> stop. Deliberately LOWER than SOFTWARE_PLAN's 0.15 so
-     * the slow zone (0.15), the component test and small aim corrections are watched too. CHECK on the robot that
-     * the turret really turns at 0.05 (else raise this a little - never above the slowest commanded power).
+     * Smallest power the turret is ever driven with outside the deadband (seek / component test): above static
+     * friction, so a healthy turret always moves. MEASURE on the robot (TEST_PLAN T4): the lowest power that starts
+     * the turret from rest, + margin; must stay below TURRET_SLOW_POWER.
      */
-    public static final double TURRET_ENC_FAULT_POWER = 0.05;
+    public static final double TURRET_MIN_POWER = 0.10;
+    /** seek deadband: |error| below this -> power 0 (no creeping at powers that cannot beat friction) */
+    public static final double TURRET_DEADBAND_DEG = 1.5;
+    /**
+     * Encoder watchdog: |power| >= this and the encoder moved < TURRET_ENC_FAULT_TICKS for TURRET_ENC_FAULT_S
+     * (+ TURRET_ENC_STARTUP_S right after the power came on) -> stop. = TURRET_MIN_POWER: every power the code uses
+     * on purpose (incl. the 0.15 slow zone and the component test) is watched, while powers below it (speed-cap
+     * reduction, nothing commanded) cannot give a false fault on friction. SOFTWARE_PLAN said 0.15.
+     */
+    public static final double TURRET_ENC_FAULT_POWER = TURRET_MIN_POWER;
     public static final double TURRET_ENC_FAULT_S = 0.25;
     public static final double TURRET_ENC_STARTUP_S = 0.15;
     public static final int TURRET_ENC_FAULT_TICKS = 2;
     /** outward speed cap ramps from TURRET_SLOW_SPEED_DEG_S at the slow-zone edge to the full cap this far outside it */
     public static final double TURRET_APPROACH_DEG = 20.0;
-    /** above the speed cap the power falls linearly to 0 at (1 + this) x the cap (BRAKE then slows the turret) */
-    public static final double TURRET_OVERSPEED_BAND = 0.25;
     /** turret LOAD RANGE: the indexer may move a ball into the turret only between these angles */
     public static final double TURRET_LOAD_MIN_DEG = 90.0;
     public static final double TURRET_LOAD_MAX_DEG = 270.0;

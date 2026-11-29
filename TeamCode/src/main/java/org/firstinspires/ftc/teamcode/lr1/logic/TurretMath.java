@@ -72,9 +72,9 @@ public final class TurretMath {
     /**
      * The only way a power reaches the turret motor: |power| <= 0.35; in the slow zone <= 0.15; never outward at or
      * past a soft limit. Speed cap ({@link #speedCapDegS}): while the turret already turns the way the power pushes
-     * and is faster than the cap, the power falls linearly to 0 at (1 + TURRET_OVERSPEED_BAND) x the cap (BRAKE then
-     * slows it); a power against the motion (braking) is never reduced. The overshoot this gives is NOT proven by
-     * the unit tests: TEST_PLAN T4 must measure it on the robot.
+     * and is faster than the cap there, the power is 0 (BRAKE slows it; it pushes again once below the cap); a power
+     * against the motion (braking) is never reduced. The overshoot this gives is NOT proven by the unit tests:
+     * TEST_PLAN T4 must measure it on the robot.
      *
      * @param deg      measured angle
      * @param power    wanted power (+ = angle up)
@@ -90,12 +90,9 @@ public final class TurretMath {
         if ((deg >= MAX_DEG && p > 0) || (deg <= MIN_DEG && p < 0)) {
             return 0;
         }
-        if (!Double.isNaN(velDegS) && p != 0 && Math.signum(velDegS) == Math.signum(p)) {
-            double speedCap = speedCapDegS(deg, Math.signum(p));
-            double over = (Math.abs(velDegS) - speedCap) / (LR1Config.TURRET_OVERSPEED_BAND * speedCap);
-            if (over > 0) {
-                p *= Math.max(0.0, 1.0 - over);
-            }
+        if (!Double.isNaN(velDegS) && p != 0 && Math.signum(velDegS) == Math.signum(p)
+                && Math.abs(velDegS) > speedCapDegS(deg, Math.signum(p))) {
+            return 0;
         }
         return p;
     }
@@ -118,10 +115,22 @@ public final class TurretMath {
         return slowCap + (fullCap - slowCap) * Math.max(0.0, beyondSlow) / LR1Config.TURRET_APPROACH_DEG;
     }
 
-    /** simple P seek toward a (legalised) target; the result still goes through {@link #limitPower} */
+    /**
+     * P seek toward a (legalised) target with a deadband and a friction floor: |error| < TURRET_DEADBAND_DEG -> 0,
+     * else at least TURRET_MIN_POWER (a healthy turret always moves, so the encoder watchdog never sees a powered
+     * turret held by friction). The result still goes through {@link #limitPower}.
+     */
     public static double seekPower(double deg, double targetDeg, double kPPerDeg) {
-        double err = legalTarget(targetDeg) - deg;
-        return err * kPPerDeg;
+        return minPowerP(legalTarget(targetDeg) - deg, kPPerDeg, Double.POSITIVE_INFINITY);
+    }
+
+    /** deadband + friction floor + ceiling: 0 inside the deadband, else sign(err) x clamp(|err| x kP, min, maxPower) */
+    public static double minPowerP(double errDeg, double kPPerDeg, double maxPower) {
+        if (Double.isNaN(errDeg) || Math.abs(errDeg) < LR1Config.TURRET_DEADBAND_DEG) {
+            return 0;
+        }
+        double mag = Math.min(maxPower, Math.max(LR1Config.TURRET_MIN_POWER, Math.abs(errDeg) * kPPerDeg));
+        return Math.signum(errDeg) * mag;
     }
 
     /**
