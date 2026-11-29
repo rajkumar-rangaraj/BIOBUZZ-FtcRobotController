@@ -9,6 +9,7 @@ import org.firstinspires.ftc.teamcode.lr1.logic.FlywheelController;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.logic.ReadyGate;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShotAnalyzer;
+import org.firstinspires.ftc.teamcode.lr1.logic.ShooterGuard;
 import org.firstinspires.ftc.teamcode.lr1.logic.TunableParams;
 
 /*
@@ -19,6 +20,10 @@ import org.firstinspires.ftc.teamcode.lr1.logic.TunableParams;
  *   RB (hold)  kicker feeds (only once READY if gate = ON; the blocker retracts first and waits 0.71 s)
  *   B          flywheel OFF now                  BACK  reset the shot statistics
  *   D-pad      rpm, controller (swCtl ON = our FlywheelController, OFF = the hub's velocity PIDF) and gains
+ *
+ * Protected like the match code: rpm capped at LR1Config.SHOOTER_MAX_RPM unless "allowHigh" is switched ON (then
+ * <= 5800 for at most 20 s), ShooterGuard stops it when it gets power but does not turn, and the flywheel switches
+ * itself off after 120 s ON (Y = on again).
  *
  * Every loop is logged (/sdcard/FIRST/lr1/shooter_*.csv, typically 150-300 Hz); every shot is a row in shots_*.csv.
  */
@@ -40,7 +45,8 @@ public class LR1BenchShooter extends LR1BenchBase {
         }
         DcMotorEx sh = hw.shooter;
         TunableParams p = new TunableParams()
-                .add("rpm", 2700, 25, 500, 5800, "%.0f")
+                .add("rpm", 2700, 25, 500, LR1Config.SHOOTER_BENCH_ABS_MAX_RPM, "%.0f")
+                .addSwitch("allowHigh", false)
                 .addSwitch("swCtl", true)
                 .add("kV_x1e4", 1e4 / 2800.0, 0.05, 1.0, 8.0, "%.2f")
                 .add("kS", 0.02, 0.005, 0.0, 0.2, "%.3f")
@@ -55,6 +61,7 @@ public class LR1BenchShooter extends LR1BenchBase {
                 .add("dipStartPct", 3.0, 0.5, 1.0, 10.0, "%.1f")
                 .add("readyTolPct", 1.0, 0.25, 0.25, 5.0, "%.2f");
         FlywheelController fc = new FlywheelController();
+        ShooterGuard guard = new ShooterGuard();
         ReadyGate ready = new ReadyGate();
         ShotAnalyzer an = new ShotAnalyzer();
         CsvLog log = new CsvLog("shooter", "t", "targetRpm", "rpm", "ticks", "power", "volts", "ready", "kick", "inShot",
@@ -66,7 +73,8 @@ public class LR1BenchShooter extends LR1BenchBase {
                 "nobody in front of the hood exit. Clamp the board to the table.");
 
         boolean on = false, feeding = false, hubMode = false, readyOnce = false;
-        double onAt = 0, spinUpS = Double.NaN, retractAt = -10, volts = hw.volts(), lastT = 0;
+        double onAt = 0, onSince = 0, spinUpS = Double.NaN, retractAt = -10, volts = hw.volts(), lastT = 0;
+        String offReason = "";
         int loopN = 0, preset = 2, hubVersion = -1;
         double lastTarget = -1;
         if (hw.blocker != null) {
@@ -86,6 +94,9 @@ public class LR1BenchShooter extends LR1BenchBase {
             if (gamepad1.yWasPressed()) {
                 on = !on;
                 onAt = t;
+                onSince = t;
+                offReason = "";
+                guard.reset();
                 spinUpS = Double.NaN;
                 readyOnce = false;
                 fc.reset();
@@ -120,7 +131,25 @@ public class LR1BenchShooter extends LR1BenchBase {
             ready.tolFrac = p.get("readyTolPct") / 100.0;
             an.dipStartFrac = p.get("dipStartPct") / 100.0;
 
-            double target = on ? rpmToTps(p.get("rpm")) : 0;
+            double wantRpm = p.on("allowHigh") ? p.get("rpm") : Math.min(p.get("rpm"), LR1Config.SHOOTER_MAX_RPM);
+            double maxOnS = wantRpm > LR1Config.SHOOTER_MAX_RPM ? LR1Config.BENCH_SHOOTER_HIGH_MAX_ON_S
+                    : LR1Config.BENCH_SHOOTER_MAX_ON_S;
+            boolean autoOff = false;
+            if (on && t - onSince >= maxOnS) {
+                autoOff = true;
+                offReason = String.format("auto OFF after %.0f s ON (Y = on again)", maxOnS);
+            }
+            if (on && guard.faulted()) {
+                autoOff = true;
+                offReason = guard.reason() + " (Y = on again)";
+            }
+            if (autoOff) {
+                on = false;
+                if (hw.blocker != null) {
+                    hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
+                }
+            }
+            double target = on ? rpmToTps(wantRpm) : 0;
             boolean wantHub = !p.on("swCtl");
             if (wantHub != hubMode) {
                 hubMode = wantHub;
@@ -129,17 +158,20 @@ public class LR1BenchShooter extends LR1BenchBase {
             }
             double power;
             if (hubMode) {
-                if (p.version() != hubVersion || target != lastTarget) {
+                // the hub's PIDF sets the power itself: assume it pushes hard whenever a speed is wanted
+                guard.update(t, target > 0 ? 1.0 : 0.0, tpsToRpm(vel), tpsToRpm(target));
+                double hubTarget = guard.faulted() ? 0 : target;
+                if (p.version() != hubVersion || hubTarget != lastTarget) {
                     sh.setVelocityPIDFCoefficients(p.get("hubP"), p.get("hubI"), p.get("hubD"), p.get("hubF"));
-                    sh.setVelocity(target);
+                    sh.setVelocity(hubTarget);
                     hubVersion = p.version();
-                    lastTarget = target;
+                    lastTarget = hubTarget;
                 }
                 power = Double.NaN;
             } else {
                 hubVersion = -1;
                 lastTarget = -1;
-                power = fc.update(dt, target, vel, volts);
+                power = guard.update(t, fc.update(dt, target, vel, volts), tpsToRpm(vel), tpsToRpm(target));
                 sh.setPower(power);
             }
             boolean isReady = ready.update(t, vel, target);
@@ -166,7 +198,16 @@ public class LR1BenchShooter extends LR1BenchBase {
 
             if (screenDue()) {
                 telemetry.addData("Flywheel", "%s  %.0f / %.0f RPM  %s  %s", on ? "ON" : "off", tpsToRpm(vel),
-                        p.get("rpm"), isReady ? "READY" : "", hubMode ? "(hub PIDF)" : "(software FF+PI)");
+                        wantRpm, isReady ? "READY" : "", hubMode ? "(hub PIDF)" : "(software FF+PI)");
+                if (wantRpm < p.get("rpm")) {
+                    telemetry.addLine(String.format("rpm capped at %.0f: set allowHigh ON for more (max %.0f s)",
+                            LR1Config.SHOOTER_MAX_RPM, LR1Config.BENCH_SHOOTER_HIGH_MAX_ON_S));
+                }
+                if (on) {
+                    telemetry.addData("Auto OFF in", "%.0f s", maxOnS - (t - onSince));
+                } else if (!offReason.isEmpty()) {
+                    telemetry.addLine("!! " + offReason);
+                }
                 telemetry.addData("Spin-up to ready", "%.2f s (sim 2.26 s to 3000 RPM)", spinUpS);
                 telemetry.addData("Power / battery", "%.2f / %.2f V   loop %.0f Hz", power, volts, loopHz());
                 int n = an.shots().size();

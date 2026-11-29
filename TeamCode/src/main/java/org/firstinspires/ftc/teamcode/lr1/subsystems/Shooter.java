@@ -6,15 +6,19 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.logic.FlywheelController;
 import org.firstinspires.ftc.teamcode.lr1.logic.ReadyGate;
+import org.firstinspires.ftc.teamcode.lr1.logic.ShooterGuard;
 
 /**
  * Flywheel: software velocity control ({@link FlywheelController}, battery compensated) and the SOFTWARE_PLAN
  * readiness rule (1.5 % for 60 ms). Belt 1:1, so motor RPM = flywheel RPM. Call {@link #update} every loop.
+ * Protected: the target is capped at LR1Config.SHOOTER_MAX_RPM, and {@link ShooterGuard} stops the motor (latched)
+ * when it gets power > 0.5 for 0.5 s but turns < 10 % of the target.
  */
 public class Shooter {
     private final DcMotorEx motor;
     public final FlywheelController controller = new FlywheelController();
     private final ReadyGate gate = new ReadyGate();
+    private final ShooterGuard guard = new ShooterGuard();
     private double targetRpm = 0, lastT = Double.NaN;
     private boolean ready = false;
 
@@ -28,12 +32,14 @@ public class Shooter {
         return motor != null;
     }
 
+    /** clamped to 0 .. LR1Config.SHOOTER_MAX_RPM */
     public void setTargetRpm(double rpm) {
-        if (rpm != targetRpm) {
+        double r = Math.max(0, Math.min(LR1Config.SHOOTER_MAX_RPM, rpm));
+        if (r != targetRpm) {
             gate.reset();
             ready = false;
         }
-        targetRpm = Math.max(0, rpm);
+        targetRpm = r;
         if (targetRpm == 0) {
             controller.reset();
         }
@@ -55,7 +61,7 @@ public class Shooter {
         return motor == null ? Double.NaN : ticksToRpm(motor.getVelocity());
     }
 
-    /** @return power sent */
+    /** @return power sent (0 once faulted) */
     public double update(double t, double volts) {
         if (motor == null) {
             return 0;
@@ -64,13 +70,27 @@ public class Shooter {
         lastT = t;
         double vel = motor.getVelocity();
         double p = controller.update(dt, rpmToTicks(targetRpm), vel, volts);
+        p = guard.update(t, p, ticksToRpm(vel), targetRpm);
         LR1Hardware.power(motor, p);
-        ready = gate.update(t, ticksToRpm(vel), targetRpm);
+        ready = !guard.faulted() && gate.update(t, ticksToRpm(vel), targetRpm);
         return p;
     }
 
     public boolean ready() {
         return ready;
+    }
+
+    public boolean faulted() {
+        return guard.faulted();
+    }
+
+    public String faultReason() {
+        return guard.reason();
+    }
+
+    /** driver acknowledged the fault (after fixing the belt / encoder) */
+    public void resetFault() {
+        guard.reset();
     }
 
     public void stop() {

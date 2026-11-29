@@ -397,6 +397,7 @@ public final class Checks {
         public void start(double t) {
             super.start(t);
             guard.reset();
+            shooter.resetFault();
             shooter.setTargetRpm(LR1Config.TEST_SHOOTER_RPM);
             readyAt = Double.NaN;
             peakAtSpeed = Double.NaN;
@@ -406,6 +407,12 @@ public final class Checks {
         public boolean update(double t) {
             double p = shooter.update(t, hw.volts());
             lastAmps = LR1Hardware.amps(hw.shooter);
+            if (shooter.faulted()) {
+                stop();
+                result = CheckResult.fail("%s", shooter.faultReason());
+                status = "FAULT";
+                return true;
+            }
             if (guard.update(t, p, lastAmps, hw.shooter.getVelocity()) == 0 && guard.state() == MotorGuard.State.JAM) {
                 stop();
                 result = CheckResult.fail("MotorProtection cut-off: %s (belt jammed / flywheel blocked?)",

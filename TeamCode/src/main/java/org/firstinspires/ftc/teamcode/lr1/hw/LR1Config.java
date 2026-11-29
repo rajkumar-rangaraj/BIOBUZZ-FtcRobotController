@@ -206,6 +206,16 @@ public final class LR1Config {
     public static final double SHOOTER_DIP_FRAC = 0.03;
     public static final double TEST_SHOOTER_RPM = 2600;
     public static final double TEST_SHOOTER_READY_S = 4.0;    // spin-up 2.26 s to 3000 RPM in the model
+    /**
+     * Target cap for every OpMode (Shooter subsystem): the SOFTWARE_PLAN shot table tops out at ~3300 RPM and the
+     * presets at 3400, so 4000 leaves margin without letting a typo spin the 6000 RPM motor flat out.
+     */
+    public static final double SHOOTER_MAX_RPM = 4000;
+    /** S-cal bench only, with its "allowHigh" switch ON: never above this, and only for BENCH_SHOOTER_HIGH_MAX_ON_S */
+    public static final double SHOOTER_BENCH_ABS_MAX_RPM = 5800;
+    /** S-cal bench: the flywheel switches itself off after this long ON (press Y again to continue) */
+    public static final double BENCH_SHOOTER_MAX_ON_S = 120.0;
+    public static final double BENCH_SHOOTER_HIGH_MAX_ON_S = 20.0;
 
     // ---- kicker (25-4 continuous at 5 V, ~180 RPM free) ----
     public static final double KICKER_FEED_POWER = 1.0;
