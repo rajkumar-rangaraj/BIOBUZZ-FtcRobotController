@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode.lr1;
+package org.firstinspires.ftc.teamcode.lr1.hw;
 
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.hardware.lynx.LynxModule;
@@ -53,26 +53,26 @@ public class LR1Hardware {
         }
         battery = v;
 
-        fl = motor(hw, LR1Names.FL, DcMotorSimple.Direction.REVERSE, DcMotor.ZeroPowerBehavior.BRAKE);
-        bl = motor(hw, LR1Names.BL, DcMotorSimple.Direction.REVERSE, DcMotor.ZeroPowerBehavior.BRAKE);
-        fr = motor(hw, LR1Names.FR, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.BRAKE);
-        br = motor(hw, LR1Names.BR, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.BRAKE);
-        turret = motor(hw, LR1Names.TURRET, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.BRAKE);
-        shooter = motor(hw, LR1Names.SHOOTER, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.FLOAT);
-        indexer = motor(hw, LR1Names.INDEXER, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.BRAKE);
-        rollers = motor(hw, LR1Names.ROLLERS, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.FLOAT);
+        fl = motor(hw, LR1Config.FL, DcMotorSimple.Direction.REVERSE, DcMotor.ZeroPowerBehavior.BRAKE);
+        bl = motor(hw, LR1Config.BL, DcMotorSimple.Direction.REVERSE, DcMotor.ZeroPowerBehavior.BRAKE);
+        fr = motor(hw, LR1Config.FR, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.BRAKE);
+        br = motor(hw, LR1Config.BR, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.BRAKE);
+        turret = motor(hw, LR1Config.TURRET, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.BRAKE);
+        shooter = motor(hw, LR1Config.SHOOTER, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.FLOAT);
+        indexer = motor(hw, LR1Config.INDEXER, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.BRAKE);
+        rollers = motor(hw, LR1Config.ROLLERS, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.FLOAT);
 
-        CRServo k = hw.tryGet(CRServo.class, LR1Names.KICKER);
-        if (k == null && hw.tryGet(Servo.class, LR1Names.KICKER) != null) {
+        CRServo k = hw.tryGet(CRServo.class, LR1Config.KICKER);
+        if (k == null && hw.tryGet(Servo.class, LR1Config.KICKER) != null) {
             warnings.add("kicker is configured as a Servo: change it to 'Continuous Rotation Servo'");
         }
-        kicker = note(LR1Names.KICKER, k);
+        kicker = note(LR1Config.KICKER, k);
         if (kicker instanceof CRServoImplEx) {
-            ((CRServoImplEx) kicker).setPwmRange(new PwmControl.PwmRange(LR1Names.GOBILDA_PWM_MIN_US, LR1Names.GOBILDA_PWM_MAX_US));
+            ((CRServoImplEx) kicker).setPwmRange(new PwmControl.PwmRange(LR1Config.GOBILDA_PWM_MIN_US, LR1Config.GOBILDA_PWM_MAX_US));
         }
-        scoop = positionServo(hw, LR1Names.SCOOP);
-        blocker = positionServo(hw, LR1Names.BLOCKER);
-        pinpoint = note(LR1Names.PINPOINT, hw.tryGet(GoBildaPinpointDriver.class, LR1Names.PINPOINT));
+        scoop = positionServo(hw, LR1Config.SCOOP);
+        blocker = positionServo(hw, LR1Config.BLOCKER);
+        pinpoint = note(LR1Config.PINPOINT, hw.tryGet(GoBildaPinpointDriver.class, LR1Config.PINPOINT));
         if (pinpoint != null) {
             // SOFTWARE_PLAN "Pinpoint (v13)": 4-bar pods, X pod 30 mm LEFT of the centre, Y pod 174 mm BEHIND it
             pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
@@ -103,7 +103,7 @@ public class LR1Hardware {
     private Servo positionServo(HardwareMap hw, String name) {
         Servo s = note(name, hw.tryGet(Servo.class, name));
         if (s instanceof ServoImplEx) {
-            ((ServoImplEx) s).setPwmRange(new PwmControl.PwmRange(LR1Names.GOBILDA_PWM_MIN_US, LR1Names.GOBILDA_PWM_MAX_US));
+            ((ServoImplEx) s).setPwmRange(new PwmControl.PwmRange(LR1Config.GOBILDA_PWM_MIN_US, LR1Config.GOBILDA_PWM_MAX_US));
         }
         return s;
     }
@@ -135,7 +135,7 @@ public class LR1Hardware {
 
     /** the turret NEVER gets more than |0.35| (SOFTWARE_PLAN v12.1) */
     public void setTurretPower(double p) {
-        power(turret, Range.clip(p, -LR1Names.TURRET_POWER_CAP, LR1Names.TURRET_POWER_CAP));
+        power(turret, Range.clip(p, -LR1Config.TURRET_POWER_CAP, LR1Config.TURRET_POWER_CAP));
     }
 
     /** per-servo PWM off (v10.1): never getController().pwmDisable() - that switches off every servo of the hub */
@@ -179,14 +179,14 @@ public class LR1Hardware {
 
     public DcMotorEx motorByName(String name) {
         switch (name) {
-            case LR1Names.FL: return fl;
-            case LR1Names.BL: return bl;
-            case LR1Names.FR: return fr;
-            case LR1Names.BR: return br;
-            case LR1Names.TURRET: return turret;
-            case LR1Names.SHOOTER: return shooter;
-            case LR1Names.INDEXER: return indexer;
-            case LR1Names.ROLLERS: return rollers;
+            case LR1Config.FL: return fl;
+            case LR1Config.BL: return bl;
+            case LR1Config.FR: return fr;
+            case LR1Config.BR: return br;
+            case LR1Config.TURRET: return turret;
+            case LR1Config.SHOOTER: return shooter;
+            case LR1Config.INDEXER: return indexer;
+            case LR1Config.ROLLERS: return rollers;
             default: return null;
         }
     }

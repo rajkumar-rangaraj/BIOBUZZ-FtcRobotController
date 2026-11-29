@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode.lr1;
+package org.firstinspires.ftc.teamcode.lr1.logic;
 
 /**
  * Software flywheel velocity controller (run every loop, output = motor power): battery-compensated feedforward

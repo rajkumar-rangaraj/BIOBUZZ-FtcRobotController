@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode.lr1;
+package org.firstinspires.ftc.teamcode.lr1.logic;
 
 import java.util.ArrayList;
 import java.util.List;

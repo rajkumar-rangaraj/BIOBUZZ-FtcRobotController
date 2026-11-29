@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode.lr1;
+package org.firstinspires.ftc.teamcode.lr1.hw;
 
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 
@@ -25,7 +25,7 @@ public class CsvLog {
         String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
         fileName = name + "_" + stamp + ".csv";
         try {
-            File dir = new File(AppUtil.ROOT_FOLDER, LR1Names.LOG_DIR);
+            File dir = new File(AppUtil.ROOT_FOLDER, LR1Config.LOG_DIR);
             if (!dir.exists() && !dir.mkdirs()) {
                 throw new IOException("cannot create " + dir);
             }

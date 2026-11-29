@@ -4,12 +4,12 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 
-import org.firstinspires.ftc.teamcode.lr1.CsvLog;
-import org.firstinspires.ftc.teamcode.lr1.FlywheelController;
-import org.firstinspires.ftc.teamcode.lr1.LR1Names;
-import org.firstinspires.ftc.teamcode.lr1.ReadyGate;
-import org.firstinspires.ftc.teamcode.lr1.ShotAnalyzer;
-import org.firstinspires.ftc.teamcode.lr1.TunableParams;
+import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
+import org.firstinspires.ftc.teamcode.lr1.logic.FlywheelController;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+import org.firstinspires.ftc.teamcode.lr1.logic.ReadyGate;
+import org.firstinspires.ftc.teamcode.lr1.logic.ShotAnalyzer;
+import org.firstinspires.ftc.teamcode.lr1.logic.TunableParams;
 
 /*
  * TEST_PLAN S-cal / S1 / S2 on the bench: shooter (6000 RPM, belt 1:1, 2 Hogbacks + 2 steel flywheels) on the printed
@@ -26,16 +26,16 @@ import org.firstinspires.ftc.teamcode.lr1.TunableParams;
 public class LR1BenchShooter extends LR1BenchBase {
 
     private static double rpmToTps(double rpm) {
-        return rpm * LR1Names.TICKS_6000 / 60.0;
+        return rpm * LR1Config.TICKS_6000 / 60.0;
     }
 
     private static double tpsToRpm(double tps) {
-        return tps * 60.0 / LR1Names.TICKS_6000;
+        return tps * 60.0 / LR1Config.TICKS_6000;
     }
 
     @Override
     public void runOpMode() {
-        if (!setUp("LR1 S-cal Shooter", LR1Names.SHOOTER)) {
+        if (!setUp("LR1 S-cal Shooter", LR1Config.SHOOTER)) {
             return;
         }
         DcMotorEx sh = hw.shooter;
@@ -70,7 +70,7 @@ public class LR1BenchShooter extends LR1BenchBase {
         int loopN = 0, preset = 2, hubVersion = -1;
         double lastTarget = -1;
         if (hw.blocker != null) {
-            hw.blocker.setPosition(LR1Names.BLOCKER_BLOCK_POS);
+            hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
 
         while (opModeIsActive()) {
@@ -91,19 +91,19 @@ public class LR1BenchShooter extends LR1BenchBase {
                 fc.reset();
                 ready.reset();
                 if (hw.blocker != null) {
-                    hw.blocker.setPosition(on ? LR1Names.BLOCKER_RETRACT_POS : LR1Names.BLOCKER_BLOCK_POS);
+                    hw.blocker.setPosition(on ? LR1Config.BLOCKER_RETRACT_POS : LR1Config.BLOCKER_BLOCK_POS);
                     retractAt = t;
                 }
             }
             if (gamepad1.bWasPressed()) {
                 on = false;
                 if (hw.blocker != null) {
-                    hw.blocker.setPosition(LR1Names.BLOCKER_BLOCK_POS);
+                    hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
                 }
             }
             if (gamepad1.xWasPressed()) {
-                preset = (preset + 1) % LR1Names.SHOOTER_RPM_PRESETS.length;
-                p.set("rpm", LR1Names.SHOOTER_RPM_PRESETS[preset]);
+                preset = (preset + 1) % LR1Config.SHOOTER_RPM_PRESETS.length;
+                p.set("rpm", LR1Config.SHOOTER_RPM_PRESETS[preset]);
                 ready.reset();
                 readyOnce = false;
                 onAt = t;
@@ -148,7 +148,7 @@ public class LR1BenchShooter extends LR1BenchBase {
                 spinUpS = t - onAt;
             }
 
-            boolean blockerOpen = hw.blocker == null || t - retractAt >= LR1Names.BLOCKER_DWELL_S;
+            boolean blockerOpen = hw.blocker == null || t - retractAt >= LR1Config.BLOCKER_DWELL_S;
             boolean rb = gamepad1.right_bumper;
             feeding = on && rb && blockerOpen && (feeding || isReady || !p.on("gate"));
             if (hw.kicker != null) {
@@ -193,7 +193,7 @@ public class LR1BenchShooter extends LR1BenchBase {
             hw.kicker.setPower(0);
         }
         if (hw.blocker != null) {
-            hw.blocker.setPosition(LR1Names.BLOCKER_BLOCK_POS);
+            hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
         log.close();
         shots.close();

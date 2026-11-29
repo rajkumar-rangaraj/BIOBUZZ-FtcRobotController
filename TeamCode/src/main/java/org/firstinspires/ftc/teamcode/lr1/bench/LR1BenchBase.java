@@ -3,8 +3,8 @@ package org.firstinspires.ftc.teamcode.lr1.bench;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
-import org.firstinspires.ftc.teamcode.lr1.LR1Hardware;
-import org.firstinspires.ftc.teamcode.lr1.TunableParams;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+import org.firstinspires.ftc.teamcode.lr1.logic.TunableParams;
 
 import java.util.ArrayList;
 import java.util.List;

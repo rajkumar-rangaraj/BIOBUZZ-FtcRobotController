@@ -3,14 +3,14 @@ package org.firstinspires.ftc.teamcode.lr1.bench;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 
-import org.firstinspires.ftc.teamcode.lr1.CsvLog;
-import org.firstinspires.ftc.teamcode.lr1.CurrentStepDetector;
-import org.firstinspires.ftc.teamcode.lr1.EventMatcher;
-import org.firstinspires.ftc.teamcode.lr1.LR1Hardware;
-import org.firstinspires.ftc.teamcode.lr1.LR1Names;
-import org.firstinspires.ftc.teamcode.lr1.MotorGuard;
-import org.firstinspires.ftc.teamcode.lr1.NoiseMeter;
-import org.firstinspires.ftc.teamcode.lr1.TunableParams;
+import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
+import org.firstinspires.ftc.teamcode.lr1.logic.CurrentStepDetector;
+import org.firstinspires.ftc.teamcode.lr1.logic.EventMatcher;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+import org.firstinspires.ftc.teamcode.lr1.logic.MotorGuard;
+import org.firstinspires.ftc.teamcode.lr1.logic.NoiseMeter;
+import org.firstinspires.ftc.teamcode.lr1.logic.TunableParams;
 
 /*
  * TEST_PLAN G407-S2 / G407-S4: count balls IN from the indexer motor current (no ball sensor).
@@ -32,12 +32,12 @@ public class LR1BenchS2BallCount extends LR1BenchBase {
 
     @Override
     public void runOpMode() {
-        if (!setUp("LR1 S2 Ball Count", LR1Names.INDEXER)) {
+        if (!setUp("LR1 S2 Ball Count", LR1Config.INDEXER)) {
             return;
         }
         DcMotorEx ix = hw.indexer;
         TunableParams p = new TunableParams()
-                .add("power", LR1Names.INDEX_LOAD_POWER, 0.01, 0.0, 1.0, "%.2f")
+                .add("power", LR1Config.INDEX_LOAD_POWER, 0.01, 0.0, 1.0, "%.2f")
                 .add("thrA", 0.25, 0.01, 0.02, 2.0, "%.2f")
                 .add("windowS", 0.06, 0.01, 0.02, 0.30, "%.2f")
                 .add("velDipPct", 3, 1, 0, 40, "%.0f")

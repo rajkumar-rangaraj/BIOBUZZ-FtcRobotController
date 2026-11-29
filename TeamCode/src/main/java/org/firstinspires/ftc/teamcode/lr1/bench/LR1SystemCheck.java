@@ -8,9 +8,9 @@ import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
-import org.firstinspires.ftc.teamcode.lr1.CsvLog;
-import org.firstinspires.ftc.teamcode.lr1.LR1Hardware;
-import org.firstinspires.ftc.teamcode.lr1.LR1Names;
+import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -38,13 +38,13 @@ public class LR1SystemCheck extends LR1BenchBase {
     public void runOpMode() {
         setUp("LR1 System Check");
         List<String> items = new ArrayList<>();
-        for (String m : LR1Names.MOTORS) {
+        for (String m : LR1Config.MOTORS) {
             items.add(m);
         }
-        for (String s : LR1Names.SERVOS) {
+        for (String s : LR1Config.SERVOS) {
             items.add(s);
         }
-        items.add(LR1Names.PINPOINT);
+        items.add(LR1Config.PINPOINT);
         for (String i : items) {
             verdict.put(i, hw.missing.contains(i) ? "MISSING" : "untested");
         }
@@ -78,9 +78,9 @@ public class LR1SystemCheck extends LR1BenchBase {
                     m.setMode(com.qualcomm.robotcore.hardware.DcMotor.RunMode.STOP_AND_RESET_ENCODER);
                     m.setMode(com.qualcomm.robotcore.hardware.DcMotor.RunMode.RUN_WITHOUT_ENCODER);
                 }
-                double pw = name.equals(LR1Names.TURRET) ? 0.15 : name.equals(LR1Names.SHOOTER) ? 0.3 : 0.25;
+                double pw = name.equals(LR1Config.TURRET) ? 0.15 : name.equals(LR1Config.SHOOTER) ? 0.3 : 0.25;
                 double cmd = plus ? pw : minus ? -pw : 0;
-                if (name.equals(LR1Names.TURRET)) {
+                if (name.equals(LR1Config.TURRET)) {
                     hw.setTurretPower(cmd);
                 } else {
                     m.setPower(cmd);
@@ -101,7 +101,7 @@ public class LR1SystemCheck extends LR1BenchBase {
                     }
                 }
                 wasRunning = plus || minus;
-            } else if (name.equals(LR1Names.KICKER) && hw.kicker != null) {
+            } else if (name.equals(LR1Config.KICKER) && hw.kicker != null) {
                 hw.kicker.setPower(plus ? 0.5 : minus ? -0.5 : 0);
             } else {
                 Servo s = positionServo(name);
@@ -122,7 +122,7 @@ public class LR1SystemCheck extends LR1BenchBase {
                     }
                 }
             }
-            if (name.equals(LR1Names.PINPOINT) && hw.pinpoint != null) {
+            if (name.equals(LR1Config.PINPOINT) && hw.pinpoint != null) {
                 hw.pinpoint.update();
                 if (gamepad1.backWasPressed()) {
                     hw.pinpoint.resetPosAndIMU();
@@ -132,33 +132,33 @@ public class LR1SystemCheck extends LR1BenchBase {
             HardwareDevice dev = device(name);
             if (gamepad1.yWasPressed() && dev != null) {
                 verdict.put(name, "OK");
-                log.row(clock.seconds(), name, LR1Names.plannedPort(name), LR1Hardware.where(dev), "OK", encVerdict);
+                log.row(clock.seconds(), name, LR1Config.plannedPort(name), LR1Hardware.where(dev), "OK", encVerdict);
                 gamepad1.rumble(150);
             }
             if (gamepad1.rightBumperWasPressed() && dev != null) {
                 verdict.put(name, "WRONG");
-                log.row(clock.seconds(), name, LR1Names.plannedPort(name), LR1Hardware.where(dev), "WRONG", encVerdict);
+                log.row(clock.seconds(), name, LR1Config.plannedPort(name), LR1Hardware.where(dev), "WRONG", encVerdict);
                 gamepad1.rumble(600);
             }
 
             if (screenDue()) {
                 telemetry.addLine(String.format("DEVICE %d / %d:  \"%s\"   [%s]", idx + 1, items.size(), name,
                         verdict.get(name)));
-                telemetry.addData("Planned port", LR1Names.plannedPort(name));
+                telemetry.addData("Planned port", LR1Config.plannedPort(name));
                 telemetry.addData("Configured at", LR1Hardware.where(dev));
-                telemetry.addData("+ should mean", LR1Names.expectedPlus(name));
+                telemetry.addData("+ should mean", LR1Config.expectedPlus(name));
                 if (m != null) {
                     telemetry.addData("Direction", "%s   power %.2f", m.getDirection(), m.getPower());
                     telemetry.addData("Encoder", "%d ticks  %.0f t/s  (%.1f rev)", m.getCurrentPosition(), m.getVelocity(),
-                            m.getCurrentPosition() / LR1Names.ticksPerRev(name));
+                            m.getCurrentPosition() / LR1Config.ticksPerRev(name));
                     telemetry.addData("Current", "%.2f A", LR1Hardware.amps(m));
                     telemetry.addLine(encVerdict);
-                } else if (name.equals(LR1Names.KICKER) && hw.kicker != null) {
+                } else if (name.equals(LR1Config.KICKER) && hw.kicker != null) {
                     telemetry.addData("Kicker", "power %.2f  %s", hw.kicker.getPower(), LR1Hardware.pwmState(hw.kicker));
                 } else if (positionServo(name) != null) {
                     telemetry.addData("Servo", "position %.3f (= %.0f deg of 300)  %s", servoPos,
-                            servoPos * LR1Names.SERVO_RANGE_DEG, LR1Hardware.pwmState(positionServo(name)));
-                } else if (name.equals(LR1Names.PINPOINT) && hw.pinpoint != null) {
+                            servoPos * LR1Config.SERVO_RANGE_DEG, LR1Hardware.pwmState(positionServo(name)));
+                } else if (name.equals(LR1Config.PINPOINT) && hw.pinpoint != null) {
                     telemetry.addData("Pinpoint", "%s", hw.pinpoint.getDeviceStatus());
                     telemetry.addData("Pods raw", "X %d  Y %d (push fwd: X up, push left: Y up)", hw.pinpoint.getEncoderX(),
                             hw.pinpoint.getEncoderY());
@@ -182,14 +182,14 @@ public class LR1SystemCheck extends LR1BenchBase {
         }
         hw.stopAll();
         for (Map.Entry<String, String> e : verdict.entrySet()) {
-            log.row(clock.seconds(), e.getKey(), LR1Names.plannedPort(e.getKey()), LR1Hardware.where(device(e.getKey())),
+            log.row(clock.seconds(), e.getKey(), LR1Config.plannedPort(e.getKey()), LR1Hardware.where(device(e.getKey())),
                     "FINAL " + e.getValue(), "");
         }
         log.close();
     }
 
     private Servo positionServo(String name) {
-        return name.equals(LR1Names.SCOOP) ? hw.scoop : name.equals(LR1Names.BLOCKER) ? hw.blocker : null;
+        return name.equals(LR1Config.SCOOP) ? hw.scoop : name.equals(LR1Config.BLOCKER) ? hw.blocker : null;
     }
 
     private HardwareDevice device(String name) {
@@ -198,10 +198,10 @@ public class LR1SystemCheck extends LR1BenchBase {
             return m;
         }
         switch (name) {
-            case LR1Names.KICKER: return hw.kicker;
-            case LR1Names.SCOOP: return hw.scoop;
-            case LR1Names.BLOCKER: return hw.blocker;
-            case LR1Names.PINPOINT: return hw.pinpoint;
+            case LR1Config.KICKER: return hw.kicker;
+            case LR1Config.SCOOP: return hw.scoop;
+            case LR1Config.BLOCKER: return hw.blocker;
+            case LR1Config.PINPOINT: return hw.pinpoint;
             default: return null;
         }
     }

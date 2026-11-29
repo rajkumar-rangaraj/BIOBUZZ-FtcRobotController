@@ -3,10 +3,10 @@ package org.firstinspires.ftc.teamcode.lr1.bench;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.Range;
 
-import org.firstinspires.ftc.teamcode.lr1.CsvLog;
-import org.firstinspires.ftc.teamcode.lr1.LR1Hardware;
-import org.firstinspires.ftc.teamcode.lr1.LR1Names;
-import org.firstinspires.ftc.teamcode.lr1.TunableParams;
+import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+import org.firstinspires.ftc.teamcode.lr1.logic.TunableParams;
 
 import java.util.Locale;
 
@@ -28,12 +28,12 @@ public class LR1BenchBL0 extends LR1BenchBase {
 
     @Override
     public void runOpMode() {
-        if (!setUp("LR1 BL0 Back-drive", LR1Names.BLOCKER)) {
+        if (!setUp("LR1 BL0 Back-drive", LR1Config.BLOCKER)) {
             return;
         }
         TunableParams p = new TunableParams()
                 .add("kg", 0.0, 0.01, 0.0, 5.0, "%.2f")
-                .add("zeroPos", LR1Names.BLOCKER_BLOCK_POS - 15.0 / LR1Names.SERVO_RANGE_DEG, 0.005, 0.0, 1.0, "%.3f")
+                .add("zeroPos", LR1Config.BLOCKER_BLOCK_POS - 15.0 / LR1Config.SERVO_RANGE_DEG, 0.005, 0.0, 1.0, "%.3f")
                 .addSwitch("dirPlus", true)
                 .add("radiusMm", 27.3, 0.1, 5.0, 100.0, "%.1f");
         CsvLog log = new CsvLog("bl0backdrive", "t", "angleDeg", "pull", "kg", "radiusMm", "torqueNm", "servoPos");
@@ -78,9 +78,9 @@ public class LR1BenchBL0 extends LR1BenchBase {
                 boolean all = true, pass = true;
                 for (int i = 0; i < ANGLES.length; i++) {
                     telemetry.addLine(String.format(Locale.US, "  %3.0f deg: %d pulls, max %.3f N m %s", ANGLES[i],
-                            pulls[i], maxNm[i], pulls[i] == 0 ? "" : maxNm[i] <= LR1Names.BLOCKER_BACKDRIVE_MAX_NM ? "ok" : "HIGH"));
+                            pulls[i], maxNm[i], pulls[i] == 0 ? "" : maxNm[i] <= LR1Config.BLOCKER_BACKDRIVE_MAX_NM ? "ok" : "HIGH"));
                     all &= pulls[i] >= 3;
-                    pass &= maxNm[i] <= LR1Names.BLOCKER_BACKDRIVE_MAX_NM;
+                    pass &= maxNm[i] <= LR1Config.BLOCKER_BACKDRIVE_MAX_NM;
                 }
                 if (all) {
                     telemetry.addLine(pass ? "BL0 PASS: <= 0.06 N m - the springs alone return the pin to BLOCK"
@@ -98,7 +98,7 @@ public class LR1BenchBL0 extends LR1BenchBase {
     }
 
     private static double position(TunableParams p, double crankDeg) {
-        double d = (p.on("dirPlus") ? 1 : -1) * crankDeg / LR1Names.SERVO_RANGE_DEG;
+        double d = (p.on("dirPlus") ? 1 : -1) * crankDeg / LR1Config.SERVO_RANGE_DEG;
         return Range.clip(p.get("zeroPos") + d, 0, 1);
     }
 

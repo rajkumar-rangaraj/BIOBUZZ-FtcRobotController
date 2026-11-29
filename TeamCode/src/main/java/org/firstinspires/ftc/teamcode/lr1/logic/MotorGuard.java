@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode.lr1;
+package org.firstinspires.ftc.teamcode.lr1.logic;
 
 /**
  * SOFTWARE_PLAN "Motor protection (v10.1)": the REV hubs do NOT limit current, so the indexer / rollers protect

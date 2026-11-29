@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode.lr1;
+package org.firstinspires.ftc.teamcode.lr1.logic;
 
 /**
  * shooterReady: the measured speed within +-TOL of the target for HOLD s in a row (SHOT_SIM: 1 % for 0.20 s;

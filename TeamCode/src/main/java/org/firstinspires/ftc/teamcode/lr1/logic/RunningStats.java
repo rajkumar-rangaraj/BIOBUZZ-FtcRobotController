@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode.lr1;
+package org.firstinspires.ftc.teamcode.lr1.logic;
 
 /** Mean and standard deviation without storing the samples (Welford). Pure Java. */
 public class RunningStats {

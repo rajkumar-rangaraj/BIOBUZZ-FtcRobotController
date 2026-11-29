@@ -2,11 +2,11 @@ package org.firstinspires.ftc.teamcode.lr1.bench;
 
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
-import org.firstinspires.ftc.teamcode.lr1.CsvLog;
-import org.firstinspires.ftc.teamcode.lr1.LR1Hardware;
-import org.firstinspires.ftc.teamcode.lr1.LR1Names;
-import org.firstinspires.ftc.teamcode.lr1.RunningStats;
-import org.firstinspires.ftc.teamcode.lr1.TunableParams;
+import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+import org.firstinspires.ftc.teamcode.lr1.logic.RunningStats;
+import org.firstinspires.ftc.teamcode.lr1.logic.TunableParams;
 
 import java.util.Locale;
 
@@ -26,13 +26,13 @@ public class LR1BenchBL1 extends LR1BenchBase {
 
     @Override
     public void runOpMode() {
-        if (!setUp("LR1 BL1 Blocker cycles", LR1Names.BLOCKER)) {
+        if (!setUp("LR1 BL1 Blocker cycles", LR1Config.BLOCKER)) {
             return;
         }
         TunableParams p = new TunableParams()
-                .add("blockPos", LR1Names.BLOCKER_BLOCK_POS, 0.005, 0.0, 1.0, "%.3f")
-                .add("retractPos", LR1Names.BLOCKER_RETRACT_POS, 0.005, 0.0, 1.0, "%.3f")
-                .add("retractDwellS", LR1Names.BLOCKER_DWELL_S, 0.01, 0.2, 3.0, "%.2f")
+                .add("blockPos", LR1Config.BLOCKER_BLOCK_POS, 0.005, 0.0, 1.0, "%.3f")
+                .add("retractPos", LR1Config.BLOCKER_RETRACT_POS, 0.005, 0.0, 1.0, "%.3f")
+                .add("retractDwellS", LR1Config.BLOCKER_DWELL_S, 0.01, 0.2, 3.0, "%.2f")
                 .add("blockDwellS", 0.60, 0.01, 0.2, 3.0, "%.2f")
                 .add("cycles", 200, 10, 10, 1000, "%.0f")
                 .add("checkEvery", 20, 5, 5, 200, "%.0f");

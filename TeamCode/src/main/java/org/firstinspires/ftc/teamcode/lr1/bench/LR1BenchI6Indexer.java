@@ -3,12 +3,12 @@ package org.firstinspires.ftc.teamcode.lr1.bench;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 
-import org.firstinspires.ftc.teamcode.lr1.CsvLog;
-import org.firstinspires.ftc.teamcode.lr1.LR1Hardware;
-import org.firstinspires.ftc.teamcode.lr1.LR1Names;
-import org.firstinspires.ftc.teamcode.lr1.MotorGuard;
-import org.firstinspires.ftc.teamcode.lr1.RunningStats;
-import org.firstinspires.ftc.teamcode.lr1.TunableParams;
+import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+import org.firstinspires.ftc.teamcode.lr1.logic.MotorGuard;
+import org.firstinspires.ftc.teamcode.lr1.logic.RunningStats;
+import org.firstinspires.ftc.teamcode.lr1.logic.TunableParams;
 
 /*
  * TEST_PLAN I6 (indexer tyres + the 3 : 4 speed step) on the LRB1 two-shaft jig: shaft 0 (2 x Gecko 48, GT2 40T,
@@ -27,7 +27,7 @@ public class LR1BenchI6Indexer extends LR1BenchBase {
 
     @Override
     public void runOpMode() {
-        if (!setUp("LR1 I6 Indexer", LR1Names.INDEXER)) {
+        if (!setUp("LR1 I6 Indexer", LR1Config.INDEXER)) {
             return;
         }
         DcMotorEx ix = hw.indexer;
@@ -59,8 +59,8 @@ public class LR1BenchI6Indexer extends LR1BenchBase {
             if (loopN++ % 25 == 0) {
                 volts = hw.volts();
             }
-            double motorRpm = vel * 60.0 / LR1Names.TICKS_1150;
-            double s1 = motorRpm * LR1Names.INDEX_MOTOR_TO_SHAFT1, s0 = s1 * LR1Names.INDEX_SHAFT1_TO_SHAFT0;
+            double motorRpm = vel * 60.0 / LR1Config.TICKS_1150;
+            double s1 = motorRpm * LR1Config.INDEX_MOTOR_TO_SHAFT1, s0 = s1 * LR1Config.INDEX_SHAFT1_TO_SHAFT0;
             String event = "";
 
             if (gamepad1.yWasPressed()) {

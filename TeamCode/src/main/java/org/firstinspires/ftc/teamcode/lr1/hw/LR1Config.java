@@ -1,12 +1,12 @@
-package org.firstinspires.ftc.teamcode.lr1;
+package org.firstinspires.ftc.teamcode.lr1.hw;
 
 /**
  * LR1 robot-configuration names and the numbers that come from the design repo (BioBuzzBot2 docs/SOFTWARE_PLAN.md
  * "Hardware map", docs/ELECTRICAL.md "Ports"). These names are the ONLY spelling used anywhere: configure the Driver
  * Station with exactly these names (bench configs may use other ports, never other names).
  */
-public final class LR1Names {
-    private LR1Names() {
+public final class LR1Config {
+    private LR1Config() {
     }
 
     // ---- motors (goBILDA 5203) ----

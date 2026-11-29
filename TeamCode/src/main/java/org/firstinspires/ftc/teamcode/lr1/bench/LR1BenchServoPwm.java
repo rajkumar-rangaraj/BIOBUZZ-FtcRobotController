@@ -2,9 +2,9 @@ package org.firstinspires.ftc.teamcode.lr1.bench;
 
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
-import org.firstinspires.ftc.teamcode.lr1.CsvLog;
-import org.firstinspires.ftc.teamcode.lr1.LR1Hardware;
-import org.firstinspires.ftc.teamcode.lr1.LR1Names;
+import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -63,7 +63,7 @@ public class LR1BenchServoPwm extends LR1BenchBase {
         }
         hw.stopAll();
         if (hw.blocker != null) {
-            hw.blocker.setPosition(LR1Names.BLOCKER_BLOCK_POS);
+            hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
         log.row(clock.seconds(), "SUMMARY", failures == 0 ? "ALL PASS" : failures + " FAIL");
         log.close();
@@ -88,7 +88,7 @@ public class LR1BenchServoPwm extends LR1BenchBase {
             hw.scoop.setPosition(0.5);
         }
         if (hw.blocker != null) {
-            hw.blocker.setPosition(LR1Names.BLOCKER_BLOCK_POS);
+            hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
         sleep(800);
     }
@@ -113,7 +113,7 @@ public class LR1BenchServoPwm extends LR1BenchBase {
         boolean ok = true;
         StringBuilder sb = new StringBuilder();
         Object[] servos = {hw.kicker, hw.scoop, hw.blocker};
-        String[] names = {LR1Names.KICKER, LR1Names.SCOOP, LR1Names.BLOCKER};
+        String[] names = {LR1Config.KICKER, LR1Config.SCOOP, LR1Config.BLOCKER};
         for (int i = 0; i < 3; i++) {
             if (servos[i] == null) {
                 continue;
