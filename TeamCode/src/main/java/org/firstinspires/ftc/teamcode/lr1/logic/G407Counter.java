@@ -79,13 +79,18 @@ public class G407Counter {
         }
     }
 
-    /** the stack's stall position says {@code n} balls are touching (n may be 5 = a ball pressed into the nip) */
+    /**
+     * the stack's stall position says {@code n} balls are touching (n may be 5 = a ball pressed into the nip). A reading
+     * that leaves the count unconfirmed (eject, or fewer than held) asks for another pack check, so the rollers can
+     * never stay locked out with no check pending.
+     */
     public void onPackReading(double t, int n) {
         packCheckWanted = false;
         if (n > MAX_HELD) {
             ejectUntil = t + ejectS;
             reverse(t, rejectPower, ejectS);
             packAgrees = false;
+            packCheckWanted = true;
             disagreeEvent = true;
             held = MAX_HELD;
             return;
@@ -103,6 +108,7 @@ public class G407Counter {
         if (held == n) {
             packAgrees = true;
         }
+        packCheckWanted = !packAgrees;
     }
 
     /** a flywheel dip while the kicker runs = one ball out (does not prove the pack: a pending check stays pending) */

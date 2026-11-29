@@ -28,7 +28,8 @@ public class LR1PedroLineTest extends LinearOpMode {
         boolean confirmed = LR1PedroConstants.FORESIGHT_TUNED;
         while (opModeInInit()) {
             if (!LR1PedroConstants.FORESIGHT_TUNED) {
-                if (gamepad1.left_bumper && gamepad1.right_bumper && gamepad1.yWasPressed()) {
+                boolean y = gamepad1.yWasPressed();         // read every loop: an old Y press must not count
+                if (gamepad1.left_bumper && gamepad1.right_bumper && y) {
                     confirmed = true;
                     gamepad1.rumble(300);
                 }

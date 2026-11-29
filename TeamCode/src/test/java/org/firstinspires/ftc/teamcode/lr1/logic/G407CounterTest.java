@@ -131,6 +131,21 @@ public class G407CounterTest {
     }
 
     @Test
+    public void unconfirmedPackReadingAsksForAnotherCheck() {
+        G407Counter c = new G407Counter();
+        c.setHeld(4);
+        c.onPackReading(1.0, 5);                                      // eject
+        assertTrue(c.packCheckWanted());
+        c.onShot();
+        c.onShot();
+        assertEquals(0.0, c.rollerPower(2.0, true), E);               // still locked out ...
+        assertTrue(c.packCheckWanted());                              // ... but a check is pending
+        c.onPackReading(2.1, 2);
+        assertFalse(c.packCheckWanted());
+        assertEquals(0.4, c.rollerPower(2.2, true), E);
+    }
+
+    @Test
     public void shotsCountDown() {
         G407Counter c = new G407Counter();
         c.setHeld(2);
