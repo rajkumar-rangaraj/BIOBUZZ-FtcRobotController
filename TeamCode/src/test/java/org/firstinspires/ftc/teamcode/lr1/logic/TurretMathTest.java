@@ -61,10 +61,25 @@ public class TurretMathTest {
     }
 
     @Test
-    public void overSpeedScalesThePowerDown() {
-        assertEquals(0.35 * 300 / 600, TurretMath.limitPower(180, 1.0, 600), E);
-        assertEquals(0.15 * 90 / 180, TurretMath.limitPower(340, 1.0, 180), E);
-        assertEquals(0.35, TurretMath.limitPower(180, 1.0, -600), E);  // braking against the motion: not scaled
+    public void overSpeedCutsThePowerAndBrakingIsNeverReduced() {
+        assertEquals(0.35, TurretMath.limitPower(180, 1.0, 300), E);           // at the cap: full power
+        assertEquals(0.35 * 0.6, TurretMath.limitPower(180, 1.0, 330), 1e-6);  // 10 % over: 1 - 0.1 / 0.25
+        assertEquals(0.0, TurretMath.limitPower(180, 1.0, 600), E);            // the old rule still gave 0.175
+        assertEquals(0.0, TurretMath.limitPower(340, 1.0, 180), E);            // slow zone, 2 x 90 deg/s
+        assertEquals(0.35, TurretMath.limitPower(180, 1.0, -600), E);          // braking against the motion
+        assertEquals(-0.15, TurretMath.limitPower(340, -1.0, 400), E);
+    }
+
+    @Test
+    public void speedCapRampsDownBeforeTheSlowZoneOnlyWhenMovingOutward() {
+        assertEquals(300.0, TurretMath.speedCapDegS(180, 1), E);
+        assertEquals(300.0, TurretMath.speedCapDegS(305, 1), E);               // 45 deg from 350: 25 + 20
+        assertEquals(90.0 + 210.0 * 5 / 20, TurretMath.speedCapDegS(320, 1), E);
+        assertEquals(300.0, TurretMath.speedCapDegS(320, -1), E);              // moving away from the limit
+        assertEquals(90.0, TurretMath.speedCapDegS(330, -1), E);               // inside the slow zone
+        assertEquals(90.0 + 210.0 * 5 / 20, TurretMath.speedCapDegS(40, -1), E);
+        assertEquals(0.0, TurretMath.limitPower(320, 0.35, 250), E);           // 250 > 1.25 x 142.5
+        assertEquals(-0.35, TurretMath.limitPower(320, -0.35, -250), E);       // inward: not limited
     }
 
     @Test
@@ -97,12 +112,53 @@ public class TurretMathTest {
     public void guardEncoderFault() {
         TurretGuard g = new TurretGuard();
         assertEquals(0.3, g.update(0.00, 0.3, 0, 0.5, 180), E);
-        assertEquals(0.3, g.update(0.05, 0.3, 1, 0.5, 180), E);
-        assertEquals(0.0, g.update(0.11, 0.3, 1, 0.5, 180), E);
+        assertEquals(0.3, g.update(0.20, 0.3, 1, 0.5, 180), E);
+        assertEquals(0.3, g.update(0.38, 0.3, 1, 0.5, 180), E);       // 0.25 s + 0.15 s start-up allowance
+        assertEquals(0.0, g.update(0.41, 0.3, 1, 0.5, 180), E);
         assertEquals(TurretGuard.Fault.ENCODER, g.fault());
-        assertEquals(0.0, g.update(0.2, 0.1, 50, 0.5, 180), E);        // latched
+        assertEquals(0.0, g.update(0.5, 0.1, 50, 0.5, 180), E);        // latched
         g.reset();
-        assertEquals(0.1, g.update(0.3, 0.1, 50, 0.5, 180), E);
+        assertEquals(0.1, g.update(0.6, 0.1, 50, 0.5, 180), E);
+    }
+
+    /** the old rule only watched |power| > 0.15: the slow zone, the component test and small aim moves were blind */
+    @Test
+    public void guardEncoderFaultAtSlowZoneAndTestPowers() {
+        for (double p : new double[]{LR1Config.TURRET_SLOW_POWER, LR1Config.TEST_TURRET_POWER, 0.06, -0.05}) {
+            TurretGuard g = new TurretGuard();
+            double t = 0;
+            while (t < 0.6 && !g.faulted()) {
+                g.update(t, p, 0, Double.NaN, 340);
+                t += 0.02;
+            }
+            assertEquals("power " + p, TurretGuard.Fault.ENCODER, g.fault());
+            assertTrue("power " + p + " faulted after " + t, t <= 0.44);
+        }
+    }
+
+    @Test
+    public void guardEncoderStallAfterMovingNeedsNoStartUpAllowance() {
+        TurretGuard g = new TurretGuard();
+        double t = 0;
+        for (int i = 0; i < 20; i++, t += 0.02) {
+            g.update(t, 0.15, i * 3, Double.NaN, 180);                  // moving
+        }
+        double stuckAt = t;
+        while (!g.faulted() && t < 2) {
+            g.update(t, 0.15, 57, Double.NaN, 180);
+            t += 0.02;
+        }
+        assertTrue(g.faulted());
+        assertTrue(t - stuckAt <= 0.30);
+    }
+
+    @Test
+    public void guardIgnoresTinyHoldPowers() {
+        TurretGuard g = new TurretGuard();
+        for (int i = 0; i < 100; i++) {
+            g.update(i * 0.02, 0.04, 0, Double.NaN, 180);
+        }
+        assertFalse(g.faulted());
     }
 
     @Test

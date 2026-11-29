@@ -5,7 +5,9 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 /**
  * Turret fault detection (SOFTWARE_PLAN v13, TEST_PLAN T4). Latches until {@link #reset()}:
  * <ul>
- *   <li>ENCODER: |power| > 0.15 for 0.1 s and the encoder moved < 2 ticks (unplugged / wrong port);</li>
+ *   <li>ENCODER: |power| >= 0.05 and the encoder moved < 2 ticks for 0.25 s (+ 0.15 s right after the power came on):
+ *       unplugged / wrong port. The threshold is low on purpose: the slow zone (0.15), the component test and small
+ *       aim corrections must be watched too;</li>
  *   <li>CURRENT: inside the slow zone, current > 2.0 A for 0.1 s (something pulls - the harness);</li>
  *   <li>LIMIT: measured angle more than 5 deg past a soft limit (wrong zero / lost counts).</li>
  * </ul>
@@ -19,6 +21,7 @@ public class TurretGuard {
     private Fault fault = Fault.NONE;
     private double encSince = Double.NaN, ampSince = Double.NaN;
     private double encStartTicks = 0;
+    private boolean encStartup = false;
 
     /**
      * @param t      time (s)
@@ -36,14 +39,17 @@ public class TurretGuard {
             fault = Fault.LIMIT;
             return 0;
         }
-        if (Math.abs(power) > LR1Config.TURRET_ENC_FAULT_POWER) {
+        if (Math.abs(power) >= LR1Config.TURRET_ENC_FAULT_POWER) {
             if (Double.isNaN(encSince)) {
                 encSince = t;
                 encStartTicks = ticks;
+                encStartup = true;
             } else if (Math.abs(ticks - encStartTicks) >= LR1Config.TURRET_ENC_FAULT_TICKS) {
                 encSince = t;
                 encStartTicks = ticks;
-            } else if (t - encSince >= LR1Config.TURRET_ENC_FAULT_S) {
+                encStartup = false;
+            } else if (t - encSince >= LR1Config.TURRET_ENC_FAULT_S
+                    + (encStartup ? LR1Config.TURRET_ENC_STARTUP_S : 0)) {
                 fault = Fault.ENCODER;
                 return 0;
             }

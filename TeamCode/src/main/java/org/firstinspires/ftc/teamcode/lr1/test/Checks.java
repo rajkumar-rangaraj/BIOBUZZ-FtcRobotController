@@ -327,6 +327,14 @@ public final class Checks {
                 return true;
             }
             boolean inTol = Math.abs(err) <= TOL_DEG;
+            CheckResult progress = CheckEvaluators.turretLegProgress(t - legT, deg - legStartDeg,
+                    targets[leg] - legStartDeg);
+            if (progress != null) {
+                stop();
+                result = CheckResult.worst(result, progress);
+                status = "FAULT";
+                return true;
+            }
             settleSince = inTol ? (Double.isNaN(settleSince) ? t : settleSince) : Double.NaN;
             boolean settled = inTol && t - settleSince >= SETTLE_S;
             if (settled || t - legT >= LEG_TIMEOUT_S) {

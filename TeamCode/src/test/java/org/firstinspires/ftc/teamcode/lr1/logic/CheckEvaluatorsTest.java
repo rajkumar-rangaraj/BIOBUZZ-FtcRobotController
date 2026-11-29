@@ -72,6 +72,17 @@ public class CheckEvaluatorsTest {
     }
 
     @Test
+    public void turretLegProgressFailsWhenStuckOrRunningAway() {
+        assertEquals(null, CheckEvaluators.turretLegProgress(0.4, 0.0, 30));        // still in the 0.5 s window
+        assertEquals(Verdict.FAIL, CheckEvaluators.turretLegProgress(0.5, 3.0, 30).verdict);
+        assertEquals(Verdict.FAIL, CheckEvaluators.turretLegProgress(0.6, -8.0, 30).verdict);   // wrong way
+        assertEquals(null, CheckEvaluators.turretLegProgress(0.6, -8.0, -60));
+        assertEquals(null, CheckEvaluators.turretLegProgress(2.0, 0.5, 3));         // short leg: no progress rule
+        assertEquals(Verdict.FAIL, CheckEvaluators.turretLegProgress(1.0, 41.0, 30).verdict);    // overtravel
+        assertEquals(null, CheckEvaluators.turretLegProgress(1.0, 39.0, 30));
+    }
+
+    @Test
     public void turretMove() {
         assertEquals(Verdict.PASS, CheckEvaluators.turretMove(0.15, 180, 209, 210, 3, 0.8, 2).verdict);
         assertEquals(Verdict.FAIL, CheckEvaluators.turretMove(0.15, 180, 180.2, 210, 3, 0.8, 2).verdict);

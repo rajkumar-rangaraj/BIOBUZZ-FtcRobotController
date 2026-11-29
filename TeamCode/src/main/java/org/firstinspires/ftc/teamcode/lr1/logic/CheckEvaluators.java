@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode.lr1.logic;
 
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+
 /**
  * PASS / FAIL rules of LR1ComponentTest and LR1AutoCheck, kept here (pure Java) so they are unit tested and the same
  * in both OpModes.
@@ -102,6 +104,29 @@ public final class CheckEvaluators {
             return CheckResult.warn("hub input voltages differ by %.2f V: XT30 joint loose?", max - min);
         }
         return CheckResult.pass("%d hubs, %.2f .. %.2f V", hubs, min, max);
+    }
+
+    /**
+     * Turret component-test leg watchdog, called every loop: after TEST_TURRET_PROGRESS_S the turret must have moved
+     * TEST_TURRET_MIN_PROGRESS_DEG toward the target (legs shorter than twice that are not judged on progress), and it
+     * may never travel more than the leg + TEST_TURRET_OVERTRAVEL_DEG. null = fine so far.
+     *
+     * @param elapsedS  time since the leg started
+     * @param movedDeg  signed travel since the leg started
+     * @param legDeg    signed travel the leg asks for (target - start)
+     */
+    public static CheckResult turretLegProgress(double elapsedS, double movedDeg, double legDeg) {
+        double toward = Math.signum(legDeg) * movedDeg;
+        double need = LR1Config.TEST_TURRET_MIN_PROGRESS_DEG;
+        if (Math.abs(legDeg) >= 2 * need && elapsedS >= LR1Config.TEST_TURRET_PROGRESS_S && toward < need) {
+            return CheckResult.fail("turret moved only %.1f deg toward the target in %.1f s (need %.1f): stuck / "
+                    + "encoder E-TUR / direction", toward, elapsedS, need);
+        }
+        if (Math.abs(movedDeg) > Math.abs(legDeg) + LR1Config.TEST_TURRET_OVERTRAVEL_DEG) {
+            return CheckResult.fail("turret travelled %.1f deg on a %.1f deg leg: overshoot / runaway", movedDeg,
+                    legDeg);
+        }
+        return null;
     }
 
     /** turret swing: reached the target within tolerance, encoder sign right, current low */

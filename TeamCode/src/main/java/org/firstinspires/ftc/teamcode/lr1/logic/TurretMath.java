@@ -71,7 +71,10 @@ public final class TurretMath {
 
     /**
      * The only way a power reaches the turret motor: |power| <= 0.35; in the slow zone <= 0.15; never outward at or
-     * past a soft limit; scaled down when the speed is above the cap (300 deg/s, 90 deg/s in the slow zone).
+     * past a soft limit. Speed cap ({@link #speedCapDegS}): while the turret already turns the way the power pushes
+     * and is faster than the cap, the power falls linearly to 0 at (1 + TURRET_OVERSPEED_BAND) x the cap (BRAKE then
+     * slows it); a power against the motion (braking) is never reduced. The overshoot this gives is NOT proven by
+     * the unit tests: TEST_PLAN T4 must measure it on the robot.
      *
      * @param deg      measured angle
      * @param power    wanted power (+ = angle up)
@@ -87,11 +90,32 @@ public final class TurretMath {
         if ((deg >= MAX_DEG && p > 0) || (deg <= MIN_DEG && p < 0)) {
             return 0;
         }
-        double speedCap = slow ? LR1Config.TURRET_SLOW_SPEED_DEG_S : LR1Config.TURRET_SPEED_CAP_DEG_S;
-        if (!Double.isNaN(velDegS) && Math.abs(velDegS) > speedCap && Math.signum(velDegS) == Math.signum(p)) {
-            p *= speedCap / Math.abs(velDegS);
+        if (!Double.isNaN(velDegS) && p != 0 && Math.signum(velDegS) == Math.signum(p)) {
+            double speedCap = speedCapDegS(deg, Math.signum(p));
+            double over = (Math.abs(velDegS) - speedCap) / (LR1Config.TURRET_OVERSPEED_BAND * speedCap);
+            if (over > 0) {
+                p *= Math.max(0.0, 1.0 - over);
+            }
         }
         return p;
+    }
+
+    /**
+     * Allowed speed (deg/s) at an angle when moving in {@code dir} (+1 = angle up): 90 in the slow zone, 300 in the
+     * middle; moving TOWARD a limit it ramps from 90 at the slow-zone edge to 300 TURRET_APPROACH_DEG further out, so
+     * the turret is already slow when it enters the slow zone.
+     */
+    public static double speedCapDegS(double deg, double dir) {
+        double slowCap = LR1Config.TURRET_SLOW_SPEED_DEG_S, fullCap = LR1Config.TURRET_SPEED_CAP_DEG_S;
+        if (inSlowZone(deg)) {
+            return slowCap;
+        }
+        double toLimit = dir > 0 ? MAX_DEG - deg : deg - MIN_DEG;
+        double beyondSlow = toLimit - LR1Config.TURRET_SLOW_ZONE_DEG;
+        if (beyondSlow >= LR1Config.TURRET_APPROACH_DEG) {
+            return fullCap;
+        }
+        return slowCap + (fullCap - slowCap) * Math.max(0.0, beyondSlow) / LR1Config.TURRET_APPROACH_DEG;
     }
 
     /** simple P seek toward a (legalised) target; the result still goes through {@link #limitPower} */
