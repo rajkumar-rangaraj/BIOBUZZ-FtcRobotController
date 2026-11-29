@@ -29,8 +29,8 @@ import java.util.Locale;
  *   A        flywheel ON (ramps up to the set speed)        B  flywheel OFF (coasts)
  *   D-pad L / R   set speed -/+ 100 t/s (400..2400; the plan's shot speed is about 1400 t/s = 3000 rpm)
  *   BACK     (flywheel off) BOTH (default) / ONLY launcher / ONLY launcher2. If one motor is dragged against its own
- *            command (the two fight), the test stops the flywheel and flips launcher2 by itself. Equal fight at ~0 speed:
- *            the stall cut-off (> 3.5 A, < 400 t/s for 0.4 s) stops it.
+ *            command (the two fight), the test stops the flywheel and flips launcher2 by itself. Cut-off (0.4 s): a motor
+ *            above 3.5 A while its own shaft turns below 400 t/s, or the two encoders disagree (wrong gearbox).
  *   RB (hold)     intake IN (auto-unjams a side-by-side pair)  LB (hold)  intake OUT
  *   RT (hold)     queue toward the flywheel (power = trigger, up to full)
  *   LT (hold)     queue back toward the intake (max 0.5)
@@ -101,6 +101,8 @@ public class V2IntakeShootTest extends LinearOpMode {
         final String[] WHICH = {"BOTH", "ONLY launcher", "ONLY launcher2"};
         double stallSince = -1, fightSince = -1;
         int stallTrips = 0, fightFixes = 0;
+        double gearRatioSeen = 0;
+        String gearFaster = "";
         double jamSince = -1, unjamUntil = -1;
         int unjams = 0;
         boolean ready = false, inDip = false;
@@ -173,8 +175,14 @@ public class V2IntakeShootTest extends LinearOpMode {
             double d1 = flyRev ? -w1 : w1, d2 = (fly2Flip ? -w2 : w2) * (flyRev ? -1 : 1);
             double disc = which == 1 || fly2 == null ? d1 : which == 2 || fly1 == null ? d2 : (d1 + d2) / 2;
 
-            // stall guard: high current with the wheel hardly turning for 0.4 s = cut the flywheel (protects the motors)
-            if (flyTarget > 300 && Math.max(c1, c2) > 3.5 && Math.max(Math.abs(w1), Math.abs(w2)) < 400) {
+            // stall guard, per motor: high current while THAT motor's shaft hardly turns for 0.4 s = cut the flywheel
+            boolean stall1 = which != 2 && c1 > 3.5 && Math.abs(w1) < 400;
+            boolean stall2 = which != 1 && c2 > 3.5 && Math.abs(w2) < 400;
+            // gear check: both are 1:1 motors on one belt, so their encoders must read the same speed. A steady ratio of
+            // ~13.7 or ~19.2 means one motor has a 435 / 312 rpm gearbox and the two fight through the belt.
+            double r12 = Math.abs(w2) > 1 ? Math.abs(w1) / Math.abs(w2) : 99;
+            boolean gearMismatch = which == 0 && Math.max(Math.abs(w1), Math.abs(w2)) > 300 && (r12 < 0.7 || r12 > 1.4);
+            if (flyTarget > 300 && (stall1 || stall2 || gearMismatch)) {
                 if (stallSince < 0) stallSince = now;
                 if (now - stallSince > 0.4) {
                     flyOn = false;
@@ -182,6 +190,11 @@ public class V2IntakeShootTest extends LinearOpMode {
                     drive(fly1, 0, 0);
                     drive(fly2, 1, 0);
                     stallTrips++;
+                    if (gearMismatch) {
+                        gearRatioSeen = r12 >= 1 ? r12 : 1 / r12;
+                        gearFaster = r12 >= 1 ? "launcher" : "launcher2";
+                    }
+                    RobotLog.ii("V2FLY", "cut-off stall1=%b stall2=%b gear=%b ratio=%.2f", stall1, stall2, gearMismatch, r12);
                     stallSince = -1;
                 }
             } else {
@@ -272,6 +285,11 @@ public class V2IntakeShootTest extends LinearOpMode {
             telemetry.addData("Current A", "launcher %.1f   launcher2 %.1f", c1, c2);
             if (stallTrips > 0) {
                 telemetry.addLine("!! STALL CUT-OFF tripped " + stallTrips + "x: the flywheel was stopped to protect the motors");
+            }
+            if (gearRatioSeen > 0) {
+                telemetry.addLine(String.format(Locale.US, "!! GEARBOX MISMATCH: %s's encoder turns %.1fx faster than the other."
+                        + " One motor is not a 6000 rpm 1:1 motor (13.7x = 435 rpm). Check the labels, swap it.",
+                        gearFaster, gearRatioSeen));
             }
             if (flyTarget > 300 && Math.max(c1, c2) > 4.0 && Math.abs(disc) < 600) {
                 telemetry.addLine("!! HIGH CURRENT, LOW SPEED: motors fighting or the wheel is stuck - press B NOW");
