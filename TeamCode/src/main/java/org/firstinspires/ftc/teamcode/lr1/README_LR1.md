@@ -104,6 +104,25 @@ Scatter`, `LR1 BL0 Blocker Back-drive Torque`, `LR1 BL1 Blocker 200 Cycles`, `LR
 * Servo PWM-off test: the scoop takes part only with LB + RB + A held through every scoop move (letting go = scoop PWM
   off, left out); its PWM is off at the end.
 
+### LR1 Motor + Drive Test (all motors) - by hand, first test after wiring
+
+Config: `LR1_full.xml` next to this README = every LR1 name on its planned port (Pinpoint on CH I2C 1 like the old
+robot). Copy it to the Control Hub `/sdcard/FIRST/` (adb push) or type the same names in "Configure Robot". Motors
+that are not configured / plugged in show MISSING and are skipped. Robot ON BLOCKS first, shooter pointing BACK.
+
+| Gamepad 1 | Does |
+|---|---|
+| Left stick / right stick X | drive forward-back + slide left-right / turn (max 50 %, hold LB = 25 %) |
+| D-pad up / down / left / right | forward / back / slide left / slide right on its own (30 %) |
+| hold A / B | collector rollers IN / OUT (60 %) |
+| hold X / Y | indexer UP / DOWN (40 %) |
+| LT / RT | turret one way / the other (max 25 %, only +-90 deg from INIT) |
+| RB | shooter on / off (60 %, coasts, auto-off after 60 s) |
+| BACK | stop everything |
+
+Check for each: it turns the right way (see `LR1Config.expectedPlus`), the encoder counts UP with + power, the current
+is small when nothing is jammed. Wrong direction = flip it in `LR1Hardware` / `LR1Config`, not in the wiring.
+
 ## LR1 AUTO (skeleton)
 
 INIT: turn the turret onto the alignment mark, press X. AUTO only shoots when every interlock passes (screen
