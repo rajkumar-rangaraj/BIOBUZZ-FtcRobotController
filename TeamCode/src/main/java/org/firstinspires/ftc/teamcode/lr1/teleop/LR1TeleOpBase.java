@@ -180,6 +180,8 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             in.turretDeg = turret.deg();
             in.turretVelDegS = turret.velDegS();
             in.turretFault = turret.guard().faulted() ? turret.guard().reason() : null;
+            in.turretFaultKind = turret.guard().fault();
+            in.turretZeroTrusted = turret.zeroTrusted();
             in.shooterRpm = shooter.rpm();
             in.shooterTargetRpm = shooter.targetRpm();
             in.shooterReady = shooter.ready();
@@ -204,6 +206,9 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 shooter.resetFault();
                 indexer.guard.reset();
                 rollers.guard.reset();
+            }
+            if (out.clearTurretFault) {
+                turret.clearCurrentFault();                 // CURRENT only, zero trusted (TurretFaultClear)
             }
             if (out.zeroTurret) {
                 turret.zeroOnMark(hw::refresh);

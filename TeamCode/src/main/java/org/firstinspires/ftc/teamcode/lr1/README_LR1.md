@@ -94,6 +94,12 @@ settled reading after its stop (the TeleOp INIT screen shows how far the encoder
 with the LB + RB bench chord, +-20 deg). A zero clears the bulk cache at once and the rest of that loop sends the
 turret power 0 only (`Turret.zeroOnMark(hw::refresh)`): a stale pre-reset encoder read would otherwise look like a
 JUMP in the next loop.
+
+Turret faults in a match (team decision, review 4): B clears a turret CURRENT fault only with a trusted zero, at most
+twice per OpMode run (`TurretFaultClear`). ENCODER stays pit-only: the guard trips because the count did not change
+while powered, and nothing on LR1 can prove afterwards that the count was kept - there is no absolute turret sensor,
+an unplugged / intermittent encoder simply keeps its last count (so the reading looks "continuous"), and a counting
+encoder afterwards only proves it works NOW, not where the turret went meanwhile.
 ### LR1 Pinpoint Test - pushes by hand
 
 X = reset + IMU calibration (robot still). D-pad left/right picks FORWARD 1 m / LEFT 1 m / ROTATE 360; A starts at a
@@ -190,7 +196,7 @@ One driver, **gamepad 1 only**. Pick the OpMode of your alliance (HIVE, start ma
 | **LT (hold)** | **INTAKE** with the G407 4-ball limit (rollers reverse at 4, pack checks run by themselves; drive capped to ~0.3 m/s at held 2-3) |
 | LB (hold) | eject: rollers out |
 | A | flywheel pre-spin on / off (default OFF) |
-| B | clear shooter / indexer / roller / blocker faults (not while shooting / intaking / ejecting, at most every 2 s) |
+| B | clear shooter / indexer / roller / blocker faults (not while shooting / intaking / ejecting, at most every 2 s); a turret **CURRENT** fault only while the turret zero is still trusted (no JUMP / LIMIT since the zero) and at most **2 times per OpMode run** (remaining clears on the screen), then pit only. Turret ENCODER / LIMIT / JUMP: pit only (START re-zero) |
 | X | target CELL: AUDIENCE / REAR - **the DRIVER selects the UP CELL** (the robot does not sense which CELL is up: switch after every TIP); rumbles, shows "TARGET NOW", stops a running volley (press RT again) |
 | Y Y (double press) | scoop: first command from the unknown start state = STOW; then deploy (only with 0 held) / stow. Only with the robot still (sticks idle), no roller grip, not shooting; no feed while it swings |
 | D-pad up / down | held count +1 / -1 (fix the G407 count; a pending pack check stays pending) |
@@ -198,7 +204,7 @@ One driver, **gamepad 1 only**. Pick the OpMode of your alliance (HIVE, start ma
 | BACK | field-centric <-> robot-centric |
 | L3 (hold 0.5 s) | driver "forward" = where the robot FRONT points now (drive frame only; the pose is NOT changed) |
 | L3 + R3 (hold 1.5 s, robot still) | **RESET POSE**: the robot is on the start mark (`LR1Localizer.resetToStart()`) |
-| START (tap, no other button) | turret re-zero mode (pit only): turret limp (FLOAT, never powered), turn it BY HAND onto the mark, **HOLD Y 1.5 s** with the turret still (and, with an old zero, within 20 deg of 180) = zero; START tap / B = leave |
+| START (tap, no other button) | turret re-zero mode (pit only): turret limp (FLOAT, never powered), turn it BY HAND onto the mark, **HOLD Y 1.5 s** with the turret still (and, with an old zero, within 20 deg of 180 - skipped after a JUMP / LIMIT fault: the old angle means nothing then) = zero; a refused hold shows "RE-ZERO REFUSED" + why; START tap / B = leave |
 
 **Driver card:** (1) INIT: HOLD X (turret on the mark, if not carried), HOLD A (robot on the start mark). (2) After
 every TIP press X so the target is the CELL that is UP now - the game state is NOT sensed. (3) SHOOT = press and hold RT;

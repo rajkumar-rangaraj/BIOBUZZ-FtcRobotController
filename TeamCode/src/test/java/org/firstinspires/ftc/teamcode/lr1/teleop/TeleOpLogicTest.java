@@ -7,6 +7,7 @@ import static org.junit.Assert.assertTrue;
 import org.firstinspires.ftc.teamcode.lr1.logic.BlockerSequence;
 import org.firstinspires.ftc.teamcode.lr1.logic.G407Counter;
 import org.firstinspires.ftc.teamcode.lr1.logic.MecanumMix;
+import org.firstinspires.ftc.teamcode.lr1.logic.TurretGuard;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
 import org.junit.Test;
 
@@ -210,6 +211,74 @@ public class TeleOpLogicTest {
         s.in.y = false;
         tap(s, "b");
         assertFalse(s.logic.turretLimp());
+    }
+
+    @Test
+    public void bClearsATurretCurrentFaultTwiceWithATrustedZeroThenPitOnly() {
+        SimHarness s = new SimHarness();
+        s.step();
+        for (int i = 0; i < 2; i++) {
+            s.sim.turretFault = TurretGuard.Fault.CURRENT;
+            s.step();
+            assertTrue(anyWarning(s.out, (2 - i) + " left"));
+            tap(s, "b");
+            assertEquals(i + 1, s.turretClears);
+            s.run(2.1);                                      // B at most every 2 s
+        }
+        assertEquals(0, s.logic.turretClear.remaining());
+        s.sim.turretFault = TurretGuard.Fault.CURRENT;
+        tap(s, "b");
+        assertEquals(2, s.turretClears);
+        assertTrue(anyWarning(s.out, "clears used - pit only"));
+    }
+
+    @Test
+    public void bNeverClearsCurrentWithAnUntrustedZeroNorEncoderLimitJump() {
+        SimHarness s = new SimHarness();
+        s.step();
+        s.sim.turretFault = TurretGuard.Fault.CURRENT;
+        s.sim.turretZeroTrusted = false;
+        tap(s, "b");
+        assertEquals(0, s.turretClears);
+        assertTrue(anyWarning(s.out, "not trusted"));
+        s.sim.turretZeroTrusted = true;
+        for (TurretGuard.Fault f : new TurretGuard.Fault[]{TurretGuard.Fault.ENCODER, TurretGuard.Fault.LIMIT,
+                TurretGuard.Fault.JUMP}) {
+            s.run(2.1);
+            s.sim.turretFault = f;
+            tap(s, "b");
+            assertEquals(f.toString(), 0, s.turretClears);
+            assertTrue(anyWarning(s.out, "pit only"));
+        }
+        assertEquals(2, s.logic.turretClear.remaining());
+    }
+
+    @Test
+    public void reZeroAfterAJumpSkipsThePlausibilityCheckAndARefusalIsShown() {
+        SimHarness s = new SimHarness();
+        s.step();
+        tap(s, "start");
+        s.sim.turretDeg = 120;                               // the old zero says 120 deg: implausible
+        s.in.y = true;
+        s.step();
+        assertTrue(anyWarning(s.out, "RE-ZERO REFUSED: the old zero says 120"));
+        s.run(2.0);
+        assertEquals(0, s.zeroes);
+        s.in.y = false;
+        s.step();
+        s.sim.turretFault = TurretGuard.Fault.JUMP;          // encoder untrusted: the old angle means nothing
+        s.in.y = true;
+        s.step();
+        assertFalse(anyWarning(s.out, "RE-ZERO REFUSED"));
+        s.run(1.6);
+        assertEquals(1, s.zeroes);
+        s.in.y = false;
+        s.step();
+        tap(s, "start");
+        s.sim.turretRate = 30;                               // turret still turning by hand
+        s.in.y = true;
+        s.step();
+        assertTrue(anyWarning(s.out, "RE-ZERO REFUSED: turret moving"));
     }
 
     @Test

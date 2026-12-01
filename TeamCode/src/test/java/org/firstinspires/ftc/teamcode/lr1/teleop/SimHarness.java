@@ -9,7 +9,7 @@ class SimHarness {
     final TeleOpLogic logic;
     final TeleOpLogic.Inputs in = new TeleOpLogic.Inputs();
     TeleOpLogic.Outputs out;
-    int rumbles = 0, poseResets = 0, zeroes = 0;
+    int rumbles = 0, poseResets = 0, zeroes = 0, turretClears = 0;
 
     SimHarness(TeleOpConfig cfg, FieldConstants.Alliance alliance) {
         this(cfg, alliance, true);
@@ -45,6 +45,12 @@ class SimHarness {
         if (out.zeroTurret) {
             zeroes++;
             sim.turretZeroed = true;
+            sim.turretZeroTrusted = true;
+            sim.turretFault = org.firstinspires.ftc.teamcode.lr1.logic.TurretGuard.Fault.NONE;
+        }
+        if (out.clearTurretFault) {
+            turretClears++;
+            sim.turretFault = org.firstinspires.ftc.teamcode.lr1.logic.TurretGuard.Fault.NONE;
         }
         sim.rangeIn = logic.solver.distanceIn;
         sim.step(out, out.shooterRpm);

@@ -27,6 +27,9 @@ class SimRobot {
     // turret
     boolean turretZeroed = true;
     double turretDeg = TurretMath.MARK_DEG, turretRate = 0;
+    org.firstinspires.ftc.teamcode.lr1.logic.TurretGuard.Fault turretFault =
+            org.firstinspires.ftc.teamcode.lr1.logic.TurretGuard.Fault.NONE;
+    boolean turretZeroTrusted = true;
 
     // flywheel
     double rpm = 0, rpmTarget = 0;
@@ -84,6 +87,10 @@ class SimRobot {
         in.turretZeroed = turretZeroed;
         in.turretDeg = turretZeroed ? turretDeg : Double.NaN;
         in.turretVelDegS = turretRate;
+        in.turretFaultKind = turretFault;
+        in.turretFault = turretFault == org.firstinspires.ftc.teamcode.lr1.logic.TurretGuard.Fault.NONE ? null
+                : "TURRET " + turretFault;
+        in.turretZeroTrusted = turretZeroed && turretZeroTrusted;
         in.shooterRpm = rpm;
         in.shooterTargetRpm = rpmTarget;
         in.shooterReady = ready;

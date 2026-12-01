@@ -6,6 +6,8 @@ import org.firstinspires.ftc.teamcode.lr1.logic.G407Counter;
 import org.firstinspires.ftc.teamcode.lr1.logic.HoldToConfirm;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShootInterlock;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShotTable;
+import org.firstinspires.ftc.teamcode.lr1.logic.TurretFaultClear;
+import org.firstinspires.ftc.teamcode.lr1.logic.TurretGuard;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
 
 import java.util.ArrayList;
@@ -26,8 +28,9 @@ import java.util.Locale;
  * LT (hold)                           INTAKE (G407: max 4, rollers reverse at 4, pack checks)
  * LB (hold)                           EJECT: rollers out
  * A                                   pre-spin on / off (default OFF)
- * B                                   clear faults (not while shooting / intaking; at most every 2 s);
- *                                     in turret re-zero mode: leave it without zeroing
+ * B                                   clear faults (not while shooting / intaking; at most every 2 s); a turret
+ *                                     CURRENT fault only with a trusted zero, max 2x per run (ENCODER / LIMIT /
+ *                                     JUMP: pit re-zero); in turret re-zero mode: leave it without zeroing
  * X                                   target CELL: AUDIENCE / REAR (after a TIP) - rumbles, stops a volley
  * Y Y (double press)                  scoop deploy / stow (robot slow, no grip, not shooting; deploy with 0 held)
  * D-pad up / down                     held count +1 / -1 (fix the G407 count)
@@ -58,6 +61,9 @@ public class TeleOpLogic {
         public boolean turretZeroed;
         public double turretDeg = Double.NaN, turretVelDegS = Double.NaN;
         public String turretFault;                  // null = ok
+        /** the latched guard fault (NONE = ok) and whether the zero is still trusted (zeroed + TurretZeroMemory valid) */
+        public TurretGuard.Fault turretFaultKind = TurretGuard.Fault.NONE;
+        public boolean turretZeroTrusted;
         // shooter
         public double shooterRpm = Double.NaN;
         /** the target the Shooter's ready gate ran on (last loop) */
@@ -83,6 +89,8 @@ public class TeleOpLogic {
         public boolean readTurretAmps, readIndexerAmps, readRollerAmps;
         // one-shot requests (true for one loop)
         public boolean zeroTurret, resetPoseToStart, clearFaults;
+        /** B cleared a turret CURRENT fault (TurretFaultClear rules): reset the turret guard */
+        public boolean clearTurretFault;
         /** rumble this many ms now (0 = none) */
         public int rumbleMs;
         public boolean fieldCentric;
@@ -109,6 +117,10 @@ public class TeleOpLogic {
     private double trimDeg = 0, startDownT = Double.NaN, driveOffsetRad = 0, cellChangedT = -1e9;
     private double rumbleAgainT = -1e9, shooterRpmCmd = 0, turretTargetDeg = Double.NaN, lastClearT = -1e9;
     private String interlock, shotProblem;
+    /** B on turret faults (review 4 #2) and the last refused turret clear / re-zero, shown for a while */
+    public final TurretFaultClear turretClear = new TurretFaultClear();
+    private String turretClearNote = null, rezeroRefused = null;
+    private double turretClearNoteT = -1e9;
     private int loop = 0;
 
     public TeleOpLogic(FieldConstants.Alliance alliance, TeleOpConfig cfg, ShotTable table) {
@@ -128,7 +140,7 @@ public class TeleOpLogic {
         Outputs o = out;
         o.warnings.clear();
         o.rumbleMs = 0;
-        o.zeroTurret = o.resetPoseToStart = o.clearFaults = false;
+        o.zeroTurret = o.resetPoseToStart = o.clearFaults = o.clearTurretFault = false;
         o.scoop = ScoopControl.Cmd.NONE;
         double t = in.t;
         loop++;
@@ -228,10 +240,23 @@ public class TeleOpLogic {
 
         // ---------- turret re-zero mode: hold Y 1.5 s, turret still, plausible ----------
         boolean turretStill = Double.isFinite(in.turretVelDegS) && Math.abs(in.turretVelDegS) <= cfg.zeroStillDegS;
-        // with an old zero the correction must be small (a hand-turned turret on the mark is near 180 already)
-        boolean plausible = !in.turretZeroed || !Double.isFinite(in.turretDeg)
+        // with an old zero the correction must be small (a hand-turned turret on the mark is near 180 already) - unless
+        // the guard says the encoder / zero is untrusted (JUMP: counts lost; LIMIT: wrong zero), then the old angle
+        // means nothing (review 4 #2)
+        boolean encoderUntrusted = in.turretFaultKind == TurretGuard.Fault.JUMP
+                || in.turretFaultKind == TurretGuard.Fault.LIMIT;
+        boolean plausible = !in.turretZeroed || !Double.isFinite(in.turretDeg) || encoderUntrusted
                 || Math.abs(in.turretDeg - TurretMath.MARK_DEG) <= cfg.rezeroMaxCorrectionDeg;
+        rezeroRefused = null;
         if (turretLimp) {
+            if (live && in.y && !(turretStill && plausible)) {
+                rezeroRefused = !turretStill
+                        ? (Double.isFinite(in.turretVelDegS)
+                        ? String.format(Locale.US, "turret moving %.0f deg/s - hold it still", in.turretVelDegS)
+                        : "turret speed unknown")
+                        : String.format(Locale.US, "the old zero says %.0f deg, more than %.0f from the mark (180) - "
+                        + "is it ON the mark?", in.turretDeg, cfg.rezeroMaxCorrectionDeg);
+            }
             if (zeroHold.update(t, live && in.y, turretStill && plausible)) {
                 o.zeroTurret = true;
                 turretLimp = false;
@@ -249,6 +274,18 @@ public class TeleOpLogic {
                 shoot.resetFault();
                 o.clearFaults = true;                      // the OpMode resets shooter / indexer / roller guards
                 lastClearT = t;
+                if (in.turretFaultKind != TurretGuard.Fault.NONE) {
+                    String no = turretClear.refusal(in.turretFaultKind, in.turretZeroTrusted);
+                    if (no == null) {
+                        turretClear.use();
+                        o.clearTurretFault = true;
+                        turretClearNote = "TURRET CURRENT cleared (" + turretClear.remaining() + " B clears left)";
+                    } else {
+                        turretClearNote = "B: " + no;
+                        o.rumbleMs = Math.max(o.rumbleMs, 300);
+                    }
+                    turretClearNoteT = t;
+                }
             }
         }
 
@@ -440,7 +477,14 @@ public class TeleOpLogic {
             w.add(interlock);
         }
         if (in.turretFault != null) {
-            w.add(in.turretFault);
+            String no = turretClear.refusal(in.turretFaultKind, in.turretZeroTrusted);
+            w.add(in.turretFault + (no == null ? " (B clears, " + turretClear.remaining() + " left)" : " - " + no));
+        }
+        if (turretClearNote != null && t - turretClearNoteT < 3.0) {
+            w.add(turretClearNote);
+        }
+        if (rezeroRefused != null) {
+            w.add("RE-ZERO REFUSED: " + rezeroRefused);
         }
         if (in.shooterFault != null) {
             w.add(in.shooterFault + " (B clears)");
@@ -482,8 +526,8 @@ public class TeleOpLogic {
                 cell, solver.realDistanceIn, solver.distanceIn, solver.tofS, solver.offAxisDeg));
         l.add(String.format(Locale.US, "Shooter %.0f / %.0f RPM  ready %s  prespin %s", in.shooterRpm, shooterRpmCmd,
                 in.shooterReady, prespin ? "ON" : "off"));
-        l.add(String.format(Locale.US, "Turret %.1f -> %.1f deg (wants %.1f)  trim %+.0f  aimed %s", in.turretDeg,
-                turretTargetDeg, solver.turretWantedDeg, trimDeg, aimed));
+        l.add(String.format(Locale.US, "Turret %.1f -> %.1f deg (wants %.1f)  trim %+.0f  aimed %s  B clears %d",
+                in.turretDeg, turretTargetDeg, solver.turretWantedDeg, trimDeg, aimed, turretClear.remaining()));
         l.add(String.format(Locale.US, "Balls held %d  (pack %d, in %d edges, out %d)  %s", intake.g407.held(),
                 intake.lastReading(), intake.g407.edges(), intake.g407.shots(), intake.status()));
         l.add("Shoot " + shoot.status() + "  ready " + in.shooterReady + "  aim " + aimed

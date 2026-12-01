@@ -229,6 +229,23 @@ public class Turret {
         return guard;
     }
 
+    /**
+     * Driver B (TurretFaultClear decided it may): clears ONLY a CURRENT fault while the zero is still trusted
+     * (TurretZeroMemory valid); every other fault stays for the pit re-zero. True = cleared.
+     */
+    public boolean clearCurrentFault() {
+        if (guard.fault() != TurretGuard.Fault.CURRENT || !zeroed || !TurretZeroMemory.valid()) {
+            return false;
+        }
+        guard.reset();
+        return true;
+    }
+
+    /** zeroed and the zero still trusted (no JUMP / LIMIT since, encoder where it was last seen) */
+    public boolean zeroTrusted() {
+        return zeroed && motor != null && TurretZeroMemory.valid();
+    }
+
     public double lastPower() {
         return lastPower;
     }
