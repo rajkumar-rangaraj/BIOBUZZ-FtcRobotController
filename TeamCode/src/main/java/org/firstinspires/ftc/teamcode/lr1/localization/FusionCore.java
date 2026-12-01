@@ -67,14 +67,17 @@ public final class FusionCore {
 
     private double x = Double.NaN, y = Double.NaN, h = Double.NaN, vx = 0, vy = 0, omega = 0;
     private double turretDeg = Double.NaN, turretVel = Double.NaN;
-    private boolean ready = false, finite = false, jumpLatched = false, havePose = false;
+    /** translation and heading jumps are SEPARATE faults: a camera XY snap can only ever clear the translation one */
+    private boolean ready = false, finite = false, velFinite = false, inField = false, transJump = false,
+            headJump = false, havePose = false;
     private String healthReason = "no Pinpoint sample yet";
     private double lastT = Double.NaN, lastRawX, lastRawY, lastRawH;
     private int grace = 0;
     private double lastWriteT = -1e9;
 
     private int outliers = 0;
-    private double lastOutRx = Double.NaN, lastOutRy = Double.NaN;
+    private double lastOutRx = Double.NaN, lastOutRy = Double.NaN, lastOutFrameT = Double.NaN;
+    private boolean duplicate = false;
 
     private int blended = 0, snapped = 0, rejected = 0, outlierCount = 0;
     private double lastFixT = Double.NaN;
@@ -94,9 +97,10 @@ public final class FusionCore {
         x = px;
         y = py;
         h = ph;
-        jumpLatched = false;
+        transJump = false;
+        headJump = false;
         outliers = 0;
-        lastOutRx = lastOutRy = Double.NaN;
+        lastOutRx = lastOutRy = lastOutFrameT = Double.NaN;
         grace = WRITE_GRACE_SAMPLES;
         lastWriteT = t;
         lastT = Double.NaN;
@@ -125,10 +129,14 @@ public final class FusionCore {
             double dt = t - lastT;
             double move = Math.hypot(px - lastRawX, py - lastRawY);
             double turn = Math.abs(PoseHistory.wrapPi(ph - lastRawH));
-            if (move > POSE_MAX_SPEED_IN_S * dt + POSE_JUMP_MARGIN_IN || turn > POSE_MAX_TURN_RAD_S * dt + 0.2) {
-                jumpLatched = true;
-                healthReason = String.format(Locale.US, "Pinpoint JUMP %.1f in / %.0f deg in %.0f ms", move,
-                        Math.toDegrees(turn), dt * 1000);
+            if (move > POSE_MAX_SPEED_IN_S * dt + POSE_JUMP_MARGIN_IN) {
+                transJump = true;
+                healthReason = String.format(Locale.US, "Pinpoint JUMP %.1f in in %.0f ms", move, dt * 1000);
+            }
+            if (turn > POSE_MAX_TURN_RAD_S * dt + 0.2) {
+                headJump = true;                           // only a reset (start mark) clears it, never a camera snap
+                healthReason = String.format(Locale.US, "Pinpoint HEADING JUMP %.0f deg in %.0f ms - reset on the "
+                        + "start mark", Math.toDegrees(turn), dt * 1000);
             }
         }
         if (grace > 0) {
@@ -141,15 +149,25 @@ public final class FusionCore {
         x = px;
         y = py;
         h = ph;
-        vx = isFinite(pvx) ? pvx : 0;
-        vy = isFinite(pvy) ? pvy : 0;
-        omega = isFinite(omegaRadS) ? omegaRadS : 0;
+        // an invalid velocity is NOT "standing still": unhealthy (the shot lead and the camera gates need it)
+        velFinite = isFinite(pvx) && isFinite(pvy) && isFinite(omegaRadS);
+        vx = velFinite ? pvx : Double.NaN;
+        vy = velFinite ? pvy : Double.NaN;
+        omega = velFinite ? omegaRadS : Double.NaN;
+        if (!velFinite) {
+            healthReason = "Pinpoint velocity NaN";
+        }
+        inField = Math.abs(px - PEDRO_OFFSET_IN) <= FIELD_HALF_IN + FIELD_MARGIN_IN
+                && Math.abs(py - PEDRO_OFFSET_IN) <= FIELD_HALF_IN + FIELD_MARGIN_IN;
+        if (!inField) {
+            healthReason = String.format(Locale.US, "pose (%.0f, %.0f) is outside the field", px, py);
+        }
         havePose = true;
         history.add(t, px, py, ph, turretDeg);
     }
 
     public boolean healthy() {
-        return havePose && ready && finite && !jumpLatched;
+        return havePose && ready && finite && velFinite && inField && !transJump && !headJump;
     }
 
     public String healthReason() {
@@ -164,7 +182,15 @@ public final class FusionCore {
             case BLENDED: blended++; lastFixT = now; break;
             case SNAPPED: snapped++; lastFixT = now; break;
             case OUTLIER: outlierCount++; break;
-            default: rejected++; break;
+            default:
+                rejected++;
+                // a snap needs CONSECUTIVE outlier frames: any rejected sighting in between starts the count again
+                // (a repeat of the same frame is not a new sighting and does not)
+                if (!duplicate) {
+                    outliers = 0;
+                    lastOutRx = lastOutRy = lastOutFrameT = Double.NaN;
+                }
+                break;
         }
         if (d.moves()) {
             x += d.dx;
@@ -179,7 +205,8 @@ public final class FusionCore {
     }
 
     private Decision decide(Sighting s, double now) {
-        if (!havePose || !ready || !finite) {
+        duplicate = false;
+        if (!havePose || !ready || !finite || !velFinite) {
             return reject("Pinpoint not healthy");
         }
         if (s == null || !isFinite(s.sx) || !isFinite(s.sy) || !isFinite(s.sz) || !isFinite(s.frameT)) {
@@ -199,7 +226,10 @@ public final class FusionCore {
             return reject(String.format(Locale.US, "decision margin %.0f", s.decisionMargin));
         }
         double speed = Math.hypot(vx, vy), turnDps = Math.toDegrees(omega);
-        double turVel = isFinite(turretVel) ? turretVel : 0;
+        if (!isFinite(turretVel)) {
+            return reject("turret speed unknown");
+        }
+        double turVel = turretVel;
         if (speed > MAX_SPEED_IN_S) {
             return reject(String.format(Locale.US, "driving %.0f in/s", speed));
         }
@@ -218,6 +248,18 @@ public final class FusionCore {
         }
         if (!isFinite(at.turretDeg)) {
             return reject("turret angle unknown (not zeroed?)");
+        }
+        // the motion at CAPTURE time (the frame is up to 0.25 s old): from the pose history around the frame
+        PoseHistory.Sample before = history.at(s.frameT - CAPTURE_DT_S);
+        if (before != null) {
+            double capSpeed = Math.hypot(at.x - before.x, at.y - before.y) / CAPTURE_DT_S;
+            double capTurn = Math.toDegrees(Math.abs(PoseHistory.wrapPi(at.h - before.h))) / CAPTURE_DT_S;
+            if (capSpeed > MAX_SPEED_IN_S) {
+                return reject(String.format(Locale.US, "driving %.0f in/s at the frame", capSpeed));
+            }
+            if (capTurn > MAX_ROBOT_TURN_DEG_S) {
+                return reject(String.format(Locale.US, "turning %.0f deg/s at the frame", capTurn));
+            }
         }
         double range = CameraGeometry.floorRange(mount, s.sx, s.sy, s.sz);
         if (range < MIN_RANGE_IN || range > MAX_RANGE_IN) {
@@ -253,22 +295,30 @@ public final class FusionCore {
                     0);
         }
         double rx = best[0] - at.x, ry = best[1] - at.y;
-        if (jumpLatched || bestR > REJECT_IN) {
-            boolean agrees = isFinite(lastOutRx) && Math.hypot(rx - lastOutRx, ry - lastOutRy) <= AGREE_IN;
+        if (transJump || bestR > REJECT_IN) {
+            // a snap needs SNAP_AFTER consecutive, DISTINCT (newer frame each time), RECENT (each within SNAP_WINDOW_S
+            // of the previous) outlier frames that agree
+            if (isFinite(lastOutFrameT) && !(s.frameT > lastOutFrameT + 1e-6)) {
+                duplicate = true;
+                return reject("same frame again");
+            }
+            boolean recent = isFinite(lastOutFrameT) && s.frameT - lastOutFrameT <= SNAP_WINDOW_S;
+            boolean agrees = recent && isFinite(lastOutRx) && Math.hypot(rx - lastOutRx, ry - lastOutRy) <= AGREE_IN;
             outliers = agrees ? outliers + 1 : 1;
             lastOutRx = rx;
             lastOutRy = ry;
+            lastOutFrameT = s.frameT;
             if (outliers >= SNAP_AFTER && plausible(best[0], best[1])) {
                 outliers = 0;
-                lastOutRx = lastOutRy = Double.NaN;
-                jumpLatched = false;
+                lastOutRx = lastOutRy = lastOutFrameT = Double.NaN;
+                transJump = false;                         // XY only: a heading jump stays latched
                 return new Decision(Verdict.SNAPPED, s.name, best[0], best[1], bestR, height, range, rx, ry);
             }
             return new Decision(Verdict.OUTLIER, s.name + " #" + outliers, best[0], best[1], bestR, height, range, 0,
                     0);
         }
         outliers = 0;
-        lastOutRx = lastOutRy = Double.NaN;
+        lastOutRx = lastOutRy = lastOutFrameT = Double.NaN;
         double gain = s.tags >= 2 ? GAIN_MULTI_TAG : GAIN_ONE_TAG;
         double sx = gain * rx, sy = gain * ry, step = Math.hypot(sx, sy);
         if (step > MAX_STEP_IN) {

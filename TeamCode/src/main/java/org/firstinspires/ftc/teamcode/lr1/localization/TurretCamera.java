@@ -74,6 +74,15 @@ public class TurretCamera {
         frames++;
         lastDetections = dets.size();
         lastSingles = 0;
+        // SDK 12 cluster detections carry no decision margin; the weakest single tag of the same frame stands in
+        // for it (conservative; NaN = no single tags = the gate is skipped)
+        double margin = Double.NaN;
+        for (AprilTagDetection det : dets) {
+            if (det instanceof AprilTagSingleDetection) {
+                double m = ((AprilTagSingleDetection) det).decisionMargin;
+                margin = Double.isNaN(margin) ? m : Math.min(margin, m);
+            }
+        }
         for (AprilTagDetection det : dets) {
             if (det instanceof AprilTagSingleDetection) {
                 lastSingles++;
@@ -91,7 +100,7 @@ public class TurretCamera {
             double frameT = det.frameAcquisitionNanoTime > 0 ? det.frameAcquisitionNanoTime * 1e-9
                     : now - LocalizationConfig.DEFAULT_LATENCY_S;
             lastFrameT = frameT;
-            out.add(new Sighting(c.metadata.name, red, count, Double.NaN, det.ftcPose.x, det.ftcPose.y,
+            out.add(new Sighting(c.metadata.name, red, count, margin, det.ftcPose.x, det.ftcPose.y,
                     det.ftcPose.z, frameT));
         }
         return out;

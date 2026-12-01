@@ -248,4 +248,92 @@ public class FusionCoreTest {
         assertNull(ph.at(4.5));
         assertEquals(7.5, ph.at(7.5).x, 1e-9);
     }
+
+    // ---- review 1 Dec (#8) ----
+
+    @Test
+    public void invalidVelocityIsNotHealthyZeroMotion() {
+        FusionCore c = still(TRUE_X, TRUE_Y, 180);
+        c.onPinpoint(t += 0.02, TRUE_X, TRUE_Y, H, Double.NaN, 0, 0, true, 180, 0);
+        assertFalse(c.healthy());
+        assertTrue(c.healthReason().contains("velocity"));
+        assertTrue(Double.isNaN(c.vx()));
+        assertEquals(FusionCore.Verdict.REJECTED, c.onSighting(seeNow(2), t).verdict);
+        c.onPinpoint(t += 0.02, TRUE_X, TRUE_Y, H, 0, 0, 0, true, 180, 0);
+        assertTrue(c.healthy());
+    }
+
+    @Test
+    public void aPoseOutsideTheFieldIsUnhealthy() {
+        FusionCore c = FusionCore.standard();
+        for (int i = 0; i < 5; i++) {
+            c.onPinpoint(t += 0.02, 0, -20, 0, 0, 0, 0, true, 180, 0);    // e.g. a reset Pinpoint near (0, 0)
+        }
+        assertFalse(c.healthy());
+        assertTrue(c.healthReason().contains("outside the field"));
+    }
+
+    @Test
+    public void aCameraSnapNeverClearsAHeadingJump() {
+        FusionCore c = still(TRUE_X, TRUE_Y, 180);
+        c.onPinpoint(t += 0.02, TRUE_X + 25, TRUE_Y, H + 1.5, 0, 0, 0, true, 180, 0);   // XY and heading jump
+        assertFalse(c.healthy());
+        for (int i = 0; i < 10; i++) {
+            t += 0.05;
+            c.onPinpoint(t, TRUE_X + 25, TRUE_Y, H + 1.5, 0, 0, 0, true, 180, 0);
+            c.onSighting(seeNow(2), t);
+        }
+        assertFalse("only a reset clears a heading jump", c.healthy());
+        assertTrue(c.healthReason().contains("HEADING"));
+        c.reset(t, TRUE_X, TRUE_Y, H);
+        c.onPinpoint(t += 0.02, TRUE_X, TRUE_Y, H, 0, 0, 0, true, 180, 0);
+        assertTrue(c.healthy());
+    }
+
+    @Test
+    public void aRejectedSightingBetweenOutliersRestartsTheSnapCount() {
+        FusionCore c = still(TRUE_X + 20, TRUE_Y, 180);
+        for (int i = 0; i < 3; i++) {
+            assertEquals(FusionCore.Verdict.OUTLIER, c.onSighting(seeNow(2), t).verdict);
+            t += 0.05;
+            c.onPinpoint(t, TRUE_X + 20, TRUE_Y, H, 0, 0, 0, true, 180, 0);
+        }
+        Sighting bad = see(TRUE_X, TRUE_Y, H, 180, CELL_A, CELL_Z, 0, t - 0.06);   // 0 tags: rejected
+        assertEquals(FusionCore.Verdict.REJECTED, c.onSighting(bad, t).verdict);
+        t += 0.05;
+        c.onPinpoint(t, TRUE_X + 20, TRUE_Y, H, 0, 0, 0, true, 180, 0);
+        assertEquals("not 4 in a row", FusionCore.Verdict.OUTLIER, c.onSighting(seeNow(2), t).verdict);
+    }
+
+    @Test
+    public void theSameFrameFourTimesNeverSnaps() {
+        FusionCore c = still(TRUE_X + 20, TRUE_Y, 180);
+        Sighting one = seeNow(2);
+        assertEquals(FusionCore.Verdict.OUTLIER, c.onSighting(one, t).verdict);
+        for (int i = 0; i < 5; i++) {
+            FusionCore.Decision d = c.onSighting(one, t);
+            assertEquals(FusionCore.Verdict.REJECTED, d.verdict);
+        }
+        // a new frame continues the count (the repeats did not reset it): #2 only
+        t += 0.05;
+        c.onPinpoint(t, TRUE_X + 20, TRUE_Y, H, 0, 0, 0, true, 180, 0);
+        assertTrue(c.onSighting(seeNow(2), t).toString().contains("#2"));
+    }
+
+    @Test
+    public void motionAtCaptureTimeIsCheckedNotOnlyNow() {
+        FusionCore c = still(TRUE_X, TRUE_Y, 180);
+        double x = TRUE_X;
+        for (int i = 0; i < 5; i++) {                                // drove at 100 in/s ...
+            x += 2.0;
+            c.onPinpoint(t += 0.02, x, TRUE_Y, H, 0, 0, 0, true, 180, 0);
+        }
+        for (int i = 0; i < 2; i++) {                                // ... and stopped 40 ms ago
+            c.onPinpoint(t += 0.02, x, TRUE_Y, H, 0, 0, 0, true, 180, 0);
+        }
+        Sighting old = see(x - 2, TRUE_Y, H, 180, CELL_A, CELL_Z, 2, t - 0.06);
+        FusionCore.Decision d = c.onSighting(old, t);
+        assertEquals(FusionCore.Verdict.REJECTED, d.verdict);
+        assertTrue(d.reason, d.reason.contains("at the frame"));
+    }
 }

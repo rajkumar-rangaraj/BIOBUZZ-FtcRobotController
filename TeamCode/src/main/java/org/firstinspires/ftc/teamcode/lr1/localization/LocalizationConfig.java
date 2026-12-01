@@ -84,6 +84,12 @@ public final class LocalizationConfig {
     public static final double REJECT_IN = 12.0;
     /** ... unless SNAP_AFTER outliers in a row agree within AGREE_IN: then the pose snaps to them */
     public static final int SNAP_AFTER = 4;
+    /** consecutive snap frames must each be at most this much newer than the previous one (s) */
+    public static final double SNAP_WINDOW_S = 0.5;
+    /** the robot motion at a frame's capture time is measured over this much pose history (s) */
+    public static final double CAPTURE_DT_S = 0.05;
+    /** a Pinpoint pose more than this outside the field walls is unhealthy (in) */
+    public static final double FIELD_MARGIN_IN = 2.0;
     public static final double AGREE_IN = 4.0;
     /** share of the error removed per accepted fix (complementary filter) */
     public static final double GAIN_MULTI_TAG = 0.35;

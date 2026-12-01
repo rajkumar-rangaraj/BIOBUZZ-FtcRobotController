@@ -72,8 +72,14 @@ public class PinpointOnlyLocalizer implements LR1Localizer {
             vx.update(t, x);
             vy.update(t, y);
         }
-        healthy = ok && !guard.latched() && Double.isNaN(pendingSetT);
-        why = guard.latched() ? "POSE JUMPED - reset on the start mark (L3 + R3)" : ok ? "ok" : "glitch rejected";
+        healthy = ok && !guard.latched() && Double.isNaN(pendingSetT) && insideField(guard.x(), guard.y());
+        why = guard.latched() ? "POSE JUMPED - reset on the start mark (L3 + R3)" : !ok ? "glitch rejected"
+                : !insideField(guard.x(), guard.y()) ? "pose outside the field (not set?)" : "ok";
+    }
+
+    /** the robot centre cannot be more than 2 in outside the field walls (Pedro 0..144) */
+    static boolean insideField(double x, double y) {
+        return Math.abs(x - FieldConstants.CENTRE_IN) <= 72.0 && Math.abs(y - FieldConstants.CENTRE_IN) <= 72.0;
     }
 
     @Override
