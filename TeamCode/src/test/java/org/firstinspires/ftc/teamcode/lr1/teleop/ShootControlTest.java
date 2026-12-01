@@ -1,0 +1,144 @@
+package org.firstinspires.ftc.teamcode.lr1.teleop;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+import org.firstinspires.ftc.teamcode.lr1.logic.BlockerSequence;
+import org.firstinspires.ftc.teamcode.lr1.logic.G407Counter;
+import org.junit.Before;
+import org.junit.Test;
+
+public class ShootControlTest {
+    private static final double RPM = 2600, DT = 0.02;
+    private ShootControl s;
+    private G407Counter g;
+    private double t, ticks, rpm;
+
+    @Before
+    public void setUp() {
+        s = new ShootControl(new TeleOpConfig());
+        g = new G407Counter();
+        g.setHeld(3);
+        t = 0;
+        ticks = 0;
+        rpm = RPM;
+    }
+
+    /** one loop; the indexer moves with its command (back-off goes negative) */
+    private void loop(boolean trigger, boolean interlock, boolean ready, boolean aim) {
+        s.update(t, trigger, interlock, ready, aim, rpm, RPM, ticks, s.indexerPower() * 2800, true, g);
+        ticks += s.indexerPower() * 2800 * DT;
+        t += DT;
+    }
+
+    private void run(double secs, boolean trigger, boolean interlock, boolean ready, boolean aim) {
+        for (int i = 0; i < Math.round(secs / DT); i++) {
+            loop(trigger, interlock, ready, aim);
+        }
+    }
+
+    @Test
+    public void holdBacksOffRetractsDwellsThenFeedsOnlyWhenReadyAndAimed() {
+        loop(true, true, true, true);
+        assertEquals(BlockerSequence.State.BACK_OFF, s.seq.state());
+        assertTrue(s.indexerPower() < 0);
+        assertFalse(s.retract());
+        run(0.2, true, true, true, true);
+        assertEquals(BlockerSequence.State.RETRACTING, s.seq.state());
+        assertTrue(s.retract());
+        assertEquals(0.0, s.kickerPower(), 0);
+        run(0.5, true, true, true, true);                    // < 0.71 s dwell: no kick yet
+        assertEquals(0.0, s.kickerPower(), 0);
+        run(0.4, true, true, false, true);                   // dwell over but not ready: still no kick
+        assertEquals(0.0, s.kickerPower(), 0);
+        run(0.1, true, true, true, false);                   // ready but not aimed: no kick
+        assertEquals(0.0, s.kickerPower(), 0);
+        loop(true, true, true, true);
+        assertEquals(LR1Config.KICKER_FEED_POWER, s.kickerPower(), 0);
+        assertTrue(s.indexerPower() > 0);
+    }
+
+    private void toFeeding() {
+        loop(true, true, true, true);
+        run(1.0, true, true, true, true);
+        assertEquals(BlockerSequence.State.FEEDING, s.seq.state());
+        assertTrue(s.kickerPower() > 0);
+    }
+
+    @Test
+    public void aimLossStopsTheFeedInTheSameLoop() {
+        toFeeding();
+        loop(true, true, true, false);
+        assertEquals(0.0, s.kickerPower(), 0);
+        assertEquals(0.0, s.indexerPower(), 0);
+        assertTrue("the blocker stays RETRACTED while paused", s.retract());
+        loop(true, true, true, true);
+        assertTrue(s.kickerPower() > 0);
+    }
+
+    @Test
+    public void releaseStopsTheFeedAtOnceAndBlocksOnlyWhenStill() {
+        toFeeding();
+        rpm = RPM * 0.95;                                    // first ball out: a dip
+        loop(true, true, true, true);
+        assertTrue(s.dip());
+        assertEquals(2, g.held());                           // count OUT
+        rpm = RPM;
+        loop(false, true, true, true);                       // release
+        assertEquals(0.0, s.kickerPower(), 0);
+        assertEquals(0.0, s.indexerPower(), 0);
+        assertTrue("never close on a moving ball", s.retract());
+        run(0.2, false, true, true, true);
+        assertTrue(s.retract());
+        run(0.2, false, true, true, true);
+        assertFalse("BLOCK after 0.30 s of stillness", s.retract());
+        assertEquals(BlockerSequence.State.BLOCKED, s.seq.state());
+    }
+
+    @Test
+    public void interlockLossCancelsAndHeldTriggerNeedsANewPress() {
+        toFeeding();
+        rpm = RPM * 0.95;
+        loop(true, true, true, true);
+        rpm = RPM;
+        loop(true, false, true, true);                       // e.g. a turret fault
+        assertEquals(0.0, s.kickerPower(), 0);
+        run(0.5, true, false, true, true);
+        assertEquals(BlockerSequence.State.BLOCKED, s.seq.state());
+        run(0.5, true, true, true, true);                    // still held: no new volley by itself
+        assertEquals(BlockerSequence.State.BLOCKED, s.seq.state());
+        loop(false, true, true, true);
+        loop(true, true, true, true);                        // a new press
+        assertEquals(BlockerSequence.State.BACK_OFF, s.seq.state());
+    }
+
+    @Test
+    public void readyLossAfterTheDipGraceStopsTheKicker() {
+        toFeeding();
+        rpm = RPM * 0.95;
+        loop(true, true, true, true);                        // dip
+        run(0.3, true, true, false, true);                   // within 0.20 s recovery + 0.25 s grace: keeps going
+        assertTrue(s.kickerPower() > 0);
+        run(0.3, true, true, false, true);                   // past the grace: paused
+        assertEquals(0.0, s.kickerPower(), 0);
+        assertTrue(s.retract());
+    }
+
+    @Test
+    public void noPressWithoutInterlock() {
+        loop(true, false, true, true);
+        assertEquals(BlockerSequence.State.BLOCKED, s.seq.state());
+        assertFalse(s.retract());
+        assertFalse(s.active());
+    }
+
+    @Test
+    public void indexerHoldsOutsideTheLoadRange() {
+        toFeeding();
+        s.update(t, true, true, true, true, rpm, RPM, ticks, 0, false, g);
+        assertTrue(s.kickerPower() > 0);
+        assertEquals(0.0, s.indexerPower(), 0);
+    }
+}

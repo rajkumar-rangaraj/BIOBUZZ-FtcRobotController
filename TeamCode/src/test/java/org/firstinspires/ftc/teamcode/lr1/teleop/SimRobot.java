@@ -124,7 +124,7 @@ class SimRobot {
         if (turretZeroed) {
             turretDeg += tp * 949.0 * dt;
         }
-        if (!TurretMath.withinSoftLimits(turretDeg)) {
+        if (turretDeg < TurretMath.MIN_DEG - 1 || turretDeg > TurretMath.MAX_DEG + 1) {         // 1 deg: the loop step
             violations.add(String.format("t=%.2f turret past a soft limit %.1f", t, turretDeg));
         }
 

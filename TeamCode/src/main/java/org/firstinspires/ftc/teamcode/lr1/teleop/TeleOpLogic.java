@@ -204,6 +204,10 @@ public class TeleOpLogic {
             turretTargetDeg = solver.turretLegalDeg;
             if (solver.turretInRange) {
                 ff = cfg.turretKv * solver.turretRateDegS;
+            } else if (Double.isFinite(in.turretDeg)) {
+                // target in the dead zone around forward: wait at the soft limit on the turret's own side (a wish
+                // near 0 / 360 must not flip the target between 10 and 350 from loop to loop)
+                turretTargetDeg = in.turretDeg <= TurretMath.MARK_DEG ? TurretMath.MIN_DEG : TurretMath.MAX_DEG;
             }
         } else if (manual) {
             wantedDeg = TurretMath.MARK_DEG;
