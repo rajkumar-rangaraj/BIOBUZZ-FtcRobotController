@@ -161,6 +161,37 @@ public class Turret {
         }
     }
 
+    /**
+     * End of an OpMode (review 2 #6): power 0 + BRAKE, then wait (at most maxS) until the encoder is still for two
+     * reads and remember THAT reading - a turret that coasted after the last loop must not break the zero carry-over.
+     *
+     * @param refresh clears the bulk cache (LR1Hardware::refresh) so every read is fresh
+     */
+    public void settleAndRemember(Runnable refresh, double maxS) {
+        if (motor == null || !zeroed) {
+            return;
+        }
+        try {
+            motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+            motor.setPower(0);
+            long end = System.nanoTime() + (long) (maxS * 1e9);
+            double last = Double.NaN;
+            int still = 0;
+            while (System.nanoTime() < end && still < 2) {
+                refresh.run();
+                double ticks = motor.getCurrentPosition();
+                still = !Double.isNaN(last) && Math.abs(ticks - last) <= 1 ? still + 1 : 0;
+                last = ticks;
+                TurretZeroMemory.remember(ticks);
+                Thread.sleep(20);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException ignored) {
+            // the last remembered reading stays
+        }
+    }
+
     public TurretGuard guard() {
         return guard;
     }

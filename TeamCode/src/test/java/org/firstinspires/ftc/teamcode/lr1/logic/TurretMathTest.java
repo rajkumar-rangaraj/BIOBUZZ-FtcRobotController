@@ -260,6 +260,19 @@ public class TurretMathTest {
     }
 
     @Test
+    public void carryToleranceIsFiveDegreesAndTheDifferenceIsReported() {
+        double tpd = TurretMath.TICKS_PER_DEG;
+        TurretZeroMemory.zeroed();
+        TurretZeroMemory.remember(100);
+        assertTrue("coasted 4.5 deg after the last loop: still carried", TurretZeroMemory.carryOver(100 + 4.5 * tpd));
+        assertEquals(4.5, TurretZeroMemory.lastCarryDiffDeg(), 1e-9);
+        TurretZeroMemory.remember(100);
+        assertFalse(TurretZeroMemory.carryOver(100 - 5.5 * tpd));
+        assertEquals(-5.5, TurretZeroMemory.lastCarryDiffDeg(), 1e-9);
+        TurretZeroMemory.invalidate();
+    }
+
+    @Test
     public void holdToConfirmNeedsTheFullHoldAndARelease() {
         HoldToConfirm h = new HoldToConfirm(1.0);
         assertFalse(h.update(0.0, true, true));                       // held from before: needs a release

@@ -12,6 +12,7 @@ import org.firstinspires.ftc.teamcode.lr1.localization.FusedLocalizer;
 import org.firstinspires.ftc.teamcode.lr1.localization.LR1Localizer;
 import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
 import org.firstinspires.ftc.teamcode.lr1.logic.HoldToConfirm;
+import org.firstinspires.ftc.teamcode.lr1.logic.TurretZeroMemory;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShotTable;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.ProtectedMotor;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.Shooter;
@@ -36,6 +37,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
 
     private LR1Hardware hw;
     private LR1Localizer loc;
+    private Turret turret;
     private CsvLog log;
 
     @Override
@@ -45,6 +47,9 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             runTeleOp();
         } finally {
             hw.stopAll();                                   // feed first, motors, blocker to BLOCK, scoop safe
+            if (turret != null) {
+                turret.settleAndRemember(hw::refresh, 0.3); // the zero for the next OpMode = a settled reading
+            }
             if (loc instanceof FusedLocalizer) {
                 ((FusedLocalizer) loc).close();             // the vision portal on every exit (review 1 Dec #9)
             }
@@ -56,7 +61,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
 
     private void runTeleOp() {
         TeleOpConfig cfg = new TeleOpConfig();
-        Turret turret = new Turret(hw.turret);
+        turret = new Turret(hw.turret);
         Shooter shooter = new Shooter(hw.shooter);
         ProtectedMotor indexer = new ProtectedMotor(LR1Config.INDEXER, hw.indexer);
         indexer.guard.stallPower = LR1Config.INDEXER_STALL_POWER;
@@ -96,8 +101,9 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             }
             telemetry.addLine("INIT: HOLD X 1 s = turret ON THE MARK (zero, only if none)   HOLD A 1 s = robot STILL "
                     + "on the start mark (pose)");
-            telemetry.addData("Turret", !turret.present() ? "missing" : turret.zeroCarried() ? "zero carried from "
-                    + "AUTO / earlier OpMode" : turret.zeroed() ? "zeroed" : "NOT ZEROED - turn onto the mark, HOLD X"
+            telemetry.addData("Turret", !turret.present() ? "missing" : turret.zeroCarried() ? String.format(
+                    java.util.Locale.US, "zero carried from AUTO / earlier OpMode (encoder moved %.1f deg since)",
+                    TurretZeroMemory.lastCarryDiffDeg()) : turret.zeroed() ? "zeroed" : "NOT ZEROED - turn onto the mark, HOLD X"
                     + (turretStill ? "" : " (turret moving)"));
             telemetry.addData("Pose", "%.1f, %.1f in  %.0f deg  %s  (%s)", loc.xIn(), loc.yIn(),
                     Math.toDegrees(loc.headingRad()), loc.isHealthy() ? "healthy" : "UNHEALTHY", PoseSession.source());

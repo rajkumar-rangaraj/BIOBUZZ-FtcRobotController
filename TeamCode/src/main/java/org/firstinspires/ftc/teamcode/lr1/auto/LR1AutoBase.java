@@ -52,6 +52,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
     public static final int PRELOADS = 4;                 // SOFTWARE_PLAN AUTO: "fire 4 preloads"
     public static final double SPIN_UP_MAX_S = 3.0;
     public static final double SHOOT_MAX_S = 8.0;
+    /** AUTO period length and the turret hold-still time at its end (zero carry-over, review 2 #6) */
+    public static final double AUTO_LENGTH_S = 30.0, TURRET_SETTLE_S = 0.5;
     public static final double PARK_SPEED = 0.6;          // fraction of top speed
     public static final double TURRET_KP = 0.01;          // power per deg, TUNE
     /** untuned Pedro: shooting only while the pose is within this of the known start pose */
@@ -86,6 +88,9 @@ public abstract class LR1AutoBase extends LinearOpMode {
         } finally {
             // feed first, then motors, then the blocker to BLOCK - also on an exception
             hw.stopAll();
+            if (turret != null) {
+                turret.settleAndRemember(hw::refresh, 0.3);  // the zero carried to the TeleOp = a settled reading
+            }
             if (follower != null) {
                 follower.stop();
                 follower.drivetrain.stop();
@@ -292,6 +297,11 @@ public abstract class LR1AutoBase extends LinearOpMode {
             }
             if (step != AutoFlow.Step.DONE) {
                 shooter.update(t, volts);
+            }
+            // review 2 #6: the last 0.5 s of AUTO the turret holds still (power 0, BRAKE) and its reading is remembered
+            // every loop, so the zero carried into the TeleOp is a settled one
+            if (t >= AUTO_LENGTH_S - TURRET_SETTLE_S) {
+                turret.stop();
             }
             log.row(t, step.toString(), here.x, here.y, here.headingDeg, turret.deg(), shooter.rpm(),
                     shooter.targetRpm(), blocker.state().toString(), blocker.shots(), turret.lastAmps(),

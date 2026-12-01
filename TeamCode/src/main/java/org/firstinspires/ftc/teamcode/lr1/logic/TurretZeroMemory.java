@@ -12,10 +12,11 @@ public final class TurretZeroMemory {
     private TurretZeroMemory() {
     }
 
-    public static final double TOL_DEG = 3.0;
+    /** review 2: 5 deg (a turret that settles after the last loop reading must not lose the zero) */
+    public static final double TOL_DEG = 5.0;
 
     private static boolean valid = false;
-    private static double lastTicks = Double.NaN;
+    private static double lastTicks = Double.NaN, lastCarryDiffDeg = Double.NaN;
 
     /** the encoder was just reset on the alignment mark */
     public static synchronized void zeroed() {
@@ -38,12 +39,19 @@ public final class TurretZeroMemory {
 
     /** a new OpMode starts: may it keep the zero? (invalidates it if not) */
     public static synchronized boolean carryOver(double ticksNow) {
+        lastCarryDiffDeg = Double.isFinite(ticksNow) && Double.isFinite(lastTicks)
+                ? (ticksNow - lastTicks) / TurretMath.TICKS_PER_DEG : Double.NaN;
         boolean ok = valid && Double.isFinite(ticksNow) && Double.isFinite(lastTicks)
                 && Math.abs(ticksNow - lastTicks) <= TOL_DEG * TurretMath.TICKS_PER_DEG;
         if (!ok) {
             invalidate();
         }
         return ok;
+    }
+
+    /** encoder now minus the remembered reading at the last carry-over check (deg; NaN = nothing remembered) */
+    public static synchronized double lastCarryDiffDeg() {
+        return lastCarryDiffDeg;
     }
 
     public static synchronized boolean valid() {

@@ -51,6 +51,8 @@ public class LR1BenchMotorDrive extends LinearOpMode {
         DcMotorEx turret = get(LR1Config.TURRET), shooter = get(LR1Config.SHOOTER);
         DcMotorEx[] all = {fl, bl, fr, br, rollers, indexer, turret, shooter};
         String[] names = {"fl", "bl", "fr", "br", "rollers", "indexer", "turret", "shooter"};
+        // this bench resets (and drives) the turret encoder without the Turret class: the carried zero is gone
+        org.firstinspires.ftc.teamcode.lr1.logic.TurretZeroMemory.invalidate();
         for (DcMotorEx m : all) {
             if (m == null) continue;
             m.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);

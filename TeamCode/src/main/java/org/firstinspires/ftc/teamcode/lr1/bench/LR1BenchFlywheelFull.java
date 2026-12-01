@@ -35,6 +35,8 @@ public class LR1BenchFlywheelFull extends LinearOpMode {
             return;
         }
         String name = hardwareMap.getNamesOf(m).iterator().next();
+        // any motor may be on that bench port (the turret too): a reset encoder breaks the carried turret zero
+        org.firstinspires.ftc.teamcode.lr1.logic.TurretZeroMemory.invalidate();
         m.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         m.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);   // coast: no braking shock on the belt
