@@ -54,7 +54,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         ProtectedMotor indexer = new ProtectedMotor(LR1Config.INDEXER, hw.indexer);
         indexer.guard.stallPower = LR1Config.INDEXER_STALL_POWER;
         ProtectedMotor rollers = new ProtectedMotor(LR1Config.ROLLERS, hw.rollers);
-        LR1Localizer loc = LocalizerProvider.create(hw, alliance());
+        LR1Localizer loc = LocalizerProvider.create(hw, turret, alliance());
         TeleOpLogic logic = new TeleOpLogic(alliance(), cfg, ShotTable.lr1());
         TeleOpLogic.Inputs in = new TeleOpLogic.Inputs();
         if (hw.blocker != null) {
