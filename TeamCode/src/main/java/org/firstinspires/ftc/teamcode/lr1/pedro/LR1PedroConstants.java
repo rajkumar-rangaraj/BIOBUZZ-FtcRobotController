@@ -43,10 +43,10 @@ public final class LR1PedroConstants {
         c.backLeftName.set(LR1Config.BL);
         c.frontRightName.set(LR1Config.FR);
         c.backRightName.set(LR1Config.BR);
-        c.frontLeftDirection.set(DcMotorSimple.Direction.REVERSE);    // TUNE
-        c.backLeftDirection.set(DcMotorSimple.Direction.REVERSE);     // TUNE
-        c.frontRightDirection.set(DcMotorSimple.Direction.FORWARD);   // TUNE
-        c.backRightDirection.set(DcMotorSimple.Direction.FORWARD);    // TUNE
+        c.frontLeftDirection.set(DcMotorSimple.Direction.FORWARD);    // 30 Nov robot test: all four were backwards
+        c.backLeftDirection.set(DcMotorSimple.Direction.FORWARD);
+        c.frontRightDirection.set(DcMotorSimple.Direction.REVERSE);
+        c.backRightDirection.set(DcMotorSimple.Direction.REVERSE);
         c.manualBrakeMode.set(true);
     });
 

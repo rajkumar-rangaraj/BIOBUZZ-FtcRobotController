@@ -40,6 +40,8 @@ the **same number** on the **same hub**.
 | hold X / Y | indexer UP / DOWN (40 %) |
 | LT / RT | turret one way / the other (max 25 %, +-90 deg from INIT) |
 | RB | shooter on / off (60 %, auto-off after 60 s) |
+| hold RIGHT stick button (press it in) | kicker servo runs |
+| LEFT stick button (press it in) | blocker toggles BLOCK / RETRACT |
 | BACK | stop everything |
 
 The screen shows for each motor: power, encoder count, speed (t/s) and current (A), and the battery voltage.
@@ -63,6 +65,8 @@ Tick each line. "Encoder" = the count goes **UP** while the power is **+**. "Cur
 | 11 | RB | flywheel spins up smoothly, throws **OUT** (top of the wheel toward the front) | | | | |
 | 12 | RB again | flywheel coasts to a stop | | | | |
 | 13 | BACK while running | everything stops at once | | | | |
+| 14 | hold RIGHT stick button | kicker wheel turns so a ball would go UP into the flywheel | | - | | |
+| 15 | LEFT stick button, twice | blocker pin pulls back (RETRACT), then goes back over ball 1 (BLOCK); no rubbing | | - | | adjust BLOCK / RETRACT positions? |
 
 **Then on the floor** (blocks off, lots of room, LB held for slow): drive forward, back, slide left, slide right,
 turn. The robot must go the way the stick points, without drifting or turning by itself.

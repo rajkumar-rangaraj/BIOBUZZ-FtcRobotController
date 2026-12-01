@@ -2,9 +2,11 @@ package org.firstinspires.ftc.teamcode.lr1.bench;
 
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
@@ -20,7 +22,8 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  *   Indexer: hold X = UP the ramp, hold Y = DOWN (40 %).
  *   Turret: left trigger = turn one way, right trigger = the other (max 25 %), only +-90 deg from where it was at INIT
  *     (point the shooter to the BACK before INIT).
- *   Shooter: RB = on / off (60 %, coasts down, auto-off after 60 s). BACK = stop everything.
+ *   Shooter: RB = on / off (60 %, coasts down, auto-off after 60 s). Kicker: hold the RIGHT stick button.
+ *   Blocker: LEFT stick button toggles BLOCK / RETRACT (closes on BACK / STOP). BACK = stop everything.
  */
 @TeleOp(name = "LR1 Motor + Drive Test (all motors)", group = "LR1 Bench")
 public class LR1BenchMotorDrive extends LinearOpMode {
@@ -55,8 +58,12 @@ public class LR1BenchMotorDrive extends LinearOpMode {
             m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
             m.setPower(0);
         }
-        if (fl != null) fl.setDirection(DcMotorSimple.Direction.REVERSE);   // LR1Config: fl / bl reversed
-        if (bl != null) bl.setDirection(DcMotorSimple.Direction.REVERSE);
+        if (fr != null) fr.setDirection(DcMotorSimple.Direction.REVERSE);   // 30 Nov robot test: right side reversed
+        if (br != null) br.setDirection(DcMotorSimple.Direction.REVERSE);
+        CRServo kicker;
+        Servo blocker;
+        try { kicker = hardwareMap.get(CRServo.class, LR1Config.KICKER); } catch (Exception e) { kicker = null; }
+        try { blocker = hardwareMap.get(Servo.class, LR1Config.BLOCKER); } catch (Exception e) { blocker = null; }
         if (shooter != null) shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         VoltageSensor battery = hardwareMap.voltageSensor.iterator().next();
 
@@ -66,7 +73,8 @@ public class LR1BenchMotorDrive extends LinearOpMode {
         telemetry.update();
         waitForStart();
 
-        boolean shooterOn = false, lastRb = false;
+        boolean shooterOn = false, lastRb = false, blockOpen = false, lastLsb = false;
+        if (blocker != null) blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         ElapsedTime shooterT = new ElapsedTime();
         double[] amps = new double[all.length];
         int loops = 0;
@@ -110,6 +118,13 @@ public class LR1BenchMotorDrive extends LinearOpMode {
                 }
                 set(shooter, shooterOn ? SHOOTER_P : 0);
 
+                // ---- kicker (hold right stick button) + blocker (left stick button toggles BLOCK / RETRACT)
+                if (kicker != null) kicker.setPower(gamepad1.right_stick_button && !gamepad1.back ? 1.0 : 0.0);
+                if (gamepad1.left_stick_button && !lastLsb) blockOpen = !blockOpen;
+                lastLsb = gamepad1.left_stick_button;
+                if (gamepad1.back) blockOpen = false;
+                if (blocker != null) blocker.setPosition(blockOpen ? LR1Config.BLOCKER_RETRACT_POS : LR1Config.BLOCKER_BLOCK_POS);
+
                 // ---- telemetry (motor current read every 5th loop: each read is a hub round trip)
                 if (loops++ % 5 == 0) {
                     for (int i = 0; i < all.length; i++) amps[i] = all[i] == null ? 0 : all[i].getCurrent(CurrentUnit.AMPS);
@@ -126,12 +141,16 @@ public class LR1BenchMotorDrive extends LinearOpMode {
                                 m.getVelocity(), amps[i]);
                     }
                 }
+                telemetry.addData("Kicker", kicker == null ? "MISSING" : (gamepad1.right_stick_button ? "RUNNING" : "off"));
+                telemetry.addData("Blocker", blocker == null ? "MISSING" : (blockOpen ? "RETRACT (open)" : "BLOCK (closed)"));
                 telemetry.addData("Battery", "%.2f V", battery.getVoltage());
-                telemetry.addLine("Sticks/D-pad drive | A/B rollers | X/Y indexer | LT/RT turret | RB shooter | BACK stop");
+                telemetry.addLine("Drive | A/B rollers | X/Y indexer | LT/RT turret | RB shooter | R-stick btn kicker | L-stick btn blocker | BACK stop");
                 telemetry.update();
             }
         } finally {
             for (DcMotorEx m : all) set(m, 0);
+            if (kicker != null) kicker.setPower(0);
+            if (blocker != null) blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
     }
 }

@@ -10,8 +10,8 @@ public final class LR1Config {
     }
 
     // ---- motors (goBILDA 5203) ----
-    public static final String FL = "fl";            // CH m0, 435 RPM, reversed
-    public static final String BL = "bl";            // CH m1, 435 RPM, reversed
+    public static final String FL = "fl";            // CH m0, 435 RPM (30 Nov: right side reversed, left forward)
+    public static final String BL = "bl";            // CH m1, 435 RPM
     public static final String TURRET = "turret";    // EH m2 (30 Nov: swapped with the indexer, shorter cables), 435 RPM on the turret kit
     public static final String SHOOTER = "shooter";  // CH m3, 6000 RPM, belt 1:1 to the flywheel
     public static final String FR = "fr";            // EH m0, 435 RPM
