@@ -22,7 +22,12 @@ public class ShotSolverTest {
         assertTrue(s.valid);
         assertEquals(cell.x, s.goalX, 1e-12);
         assertEquals(cell.y, s.goalY, 1e-12);
-        assertEquals(Math.hypot(cell.x - start.x, cell.y - start.y), s.distanceIn, 1e-9);
+        // from the turret axis (31.5 mm behind the tracking centre = toward the CELL here), minus the table's 42 mm
+        double ax = start.x + Math.cos(start.headingRad) * cfg.turretAxisFwdIn;
+        double ay = start.y + Math.sin(start.headingRad) * cfg.turretAxisFwdIn;
+        assertEquals(Math.hypot(cell.x - ax, cell.y - ay) - 42.0 / 25.4, s.distanceIn, 1e-9);
+        assertTrue("axis is closer than the tracking centre here",
+                s.distanceIn < Math.hypot(cell.x - start.x, cell.y - start.y) - 1.6);
         assertEquals(table.rpmAt(s.distanceIn), s.rpm, 1e-9);
         assertEquals(180, s.turretWantedDeg, 1.0);
         assertTrue(s.turretInRange);
@@ -31,18 +36,39 @@ public class ShotSolverTest {
     }
 
     @Test
+    public void tableDistanceDependsOnWhichWayTheRobotFaces() {
+        double d = 50, y = cell.y - d;
+        ShotSolver back = new ShotSolver().solve(cell.x, y, -Math.PI / 2, 0, 0, 0, cell, table, cfg, 0);
+        ShotSolver front = new ShotSolver().solve(cell.x, y, Math.PI / 2, 0, 0, 0, cell, table, cfg, 0);
+        assertEquals(2 * Math.abs(cfg.turretAxisFwdIn), front.distanceIn - back.distanceIn, 1e-9);
+    }
+
+    @Test
     public void virtualGoalLeadsAgainstTheRobotVelocity() {
         double vx = 10, vy = -4;     // in/s
         ShotSolver s = new ShotSolver().solve(start.x, start.y, start.headingRad, vx, vy, 0, cell, table, cfg, 0);
-        // converged fixed point: goal' = goal - v * tof(|goal' - robot|)
-        double tof = table.tofAt(Math.hypot(s.goalX - start.x, s.goalY - start.y));
-        assertEquals(cell.x - vx * tof, s.goalX, 0.05);
-        assertEquals(cell.y - vy * tof, s.goalY, 0.05);
+        // converged fixed point: goal' = goal - v * tof(table distance from the release-time axis)
+        double tof = table.tofAt(Math.hypot(s.goalX - s.axisX, s.goalY - s.axisY) - cfg.tableAxisOffsetIn);
+        assertEquals(cell.x - vx * tof, s.goalX, 0.06);
+        assertEquals(cell.y - vy * tof, s.goalY, 0.06);
         assertEquals(tof, s.tofS, 0.01);
         assertTrue(s.tofS > 0.3);
+        assertTrue("stops at the tolerance, not at the cap", s.iterations < cfg.leadIterations);
         // the RPM is for the virtual distance, not the real one
         assertEquals(table.rpmAt(s.distanceIn), s.rpm, 1e-9);
         assertTrue(Math.abs(s.distanceIn - s.realDistanceIn) > 0.5);
+        // the release is predicted 0.1 s ahead
+        assertEquals(start.x + vx * cfg.releaseLeadS + Math.cos(start.headingRad) * cfg.turretAxisFwdIn, s.axisX,
+                1e-9);
+    }
+
+    @Test
+    public void virtualDistanceOutsideTheTableIsNeverOk() {
+        ShotTable t = ShotTable.lr1();
+        double y = cell.y - (t.maxDistance() + 5.0);         // beyond the far end (axis + 42 mm: ~2 in in)
+        ShotSolver s = new ShotSolver().solve(cell.x, y, -Math.PI / 2, 0, 0, 0, cell, t, cfg, 0);
+        assertFalse(s.distanceOk);
+        assertEquals("clamped RPM only for spinning", t.rpmAt(t.maxDistance()), s.rpm, 1e-9);
     }
 
     @Test
@@ -58,8 +84,9 @@ public class ShotSolverTest {
         ShotSolver still = new ShotSolver().solve(start.x, start.y, start.headingRad, 0, 0, 0, cell, table, cfg, 0);
         double w = Math.toRadians(45);   // robot turning CCW 45 deg/s -> the turret must turn -45 deg/s
         ShotSolver turning = new ShotSolver().solve(start.x, start.y, start.headingRad, 0, 0, w, cell, table, cfg, 0);
-        assertEquals(-45.0, turning.turretRateDegS, 1e-9);
-        assertEquals(still.turretWantedDeg - 45.0 * cfg.turretLeadS, turning.turretWantedDeg, 1e-9);
+        assertEquals(-45.0, turning.turretRateDegS, 0.05);
+        // aimed for the RELEASE heading (0.1 s later): the turret wants 4.5 deg less
+        assertEquals(still.turretWantedDeg - 45.0 * cfg.releaseLeadS, turning.turretWantedDeg, 0.3);
         assertTrue(turning.yawOk);
         ShotSolver fast = new ShotSolver().solve(start.x, start.y, start.headingRad, 0, 0, Math.toRadians(120), cell,
                 table, cfg, 0);
@@ -80,7 +107,7 @@ public class ShotSolverTest {
         // a little to the side: back in range
         ShotSolver side = new ShotSolver().solve(start.x, start.y, h + Math.toRadians(30), 0, 0, 0, cell, table, cfg, 0);
         assertTrue(side.turretInRange);
-        assertEquals(330, side.turretWantedDeg, 0.5);
+        assertEquals(330, side.turretWantedDeg, 1.0);            // the axis sits 1.2 in off the centre
     }
 
     @Test

@@ -233,10 +233,13 @@ class SimRobot {
         fired++;
         org.firstinspires.ftc.teamcode.lr1.logic.ShotTable tbl = org.firstinspires.ftc.teamcode.lr1.logic.ShotTable.lr1();
         double dist = rangeIn, tof = tbl.tofAt(dist);
-        // release velocity along the turret (in the robot's frame) + the robot's own velocity
+        // the ball leaves the turret axis; the table range is axis distance - 42 mm. Release velocity along the
+        // turret (in the robot's frame) + the robot's own velocity
         double dir = h + Math.toRadians(turretDeg);
-        double bx = x + (Math.cos(dir) * dist / tof + vx) * tof;
-        double by = y + (Math.sin(dir) * dist / tof + vy) * tof;
+        double ax = x + Math.cos(h) * cfg.turretAxisFwdIn, ay = y + Math.sin(h) * cfg.turretAxisFwdIn;
+        double range = dist + cfg.tableAxisOffsetIn;
+        double bx = ax + (Math.cos(dir) * range / tof + vx) * tof;
+        double by = ay + (Math.sin(dir) * range / tof + vy) * tof;
         landings.add(new double[]{bx, by});
         rpm *= 1 - 0.066;
     }
