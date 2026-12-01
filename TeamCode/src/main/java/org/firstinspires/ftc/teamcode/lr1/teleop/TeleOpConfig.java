@@ -113,6 +113,8 @@ public class TeleOpConfig {
     public double packMinRunS = 0.10;
     /** a run that never stalls ends after this; rest between runs */
     public double packMaxRunS = 2.5, packRestS = 0.30;
+    /** an "empty" run counts as confirmed only if it averaged at least this share of the LOAD free speed. VERIFY */
+    public double emptyFreeFrac = 0.7;
     /** held 0 (no stack to stall): free running this long with no count edge = pack reading 0 for now. VERIFY */
     public double packEmptyS = 0.30;
     /** a "count edge" with a bigger speed drop than this is the stack stalling, not a ball entering */

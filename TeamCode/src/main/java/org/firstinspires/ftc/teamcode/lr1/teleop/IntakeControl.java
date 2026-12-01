@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.lr1.teleop;
 
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.logic.CurrentStepDetector;
 import org.firstinspires.ftc.teamcode.lr1.logic.G407Counter;
 
@@ -202,7 +203,12 @@ public class IntakeControl {
         if (age >= cfg.packMaxRunS) {
             int n = reading(ticks, false);
             if (n >= 0) {
-                finish(t, n, false);
+                // review 2 #3: an EMPTY reading from a run that moved the whole path FREELY (average speed near the
+                // LOAD free speed, no edge, no stall) is a confirmed reading: two in a row may lower a count that is
+                // stuck too high (G407Counter needs the recheck), so an empty robot can intake again
+                double freeTps = cfg.indexerLoadPower * LR1Config.freeTicksPerS(LR1Config.INDEXER);
+                boolean free = age > 0 && (ticks - startTicks) / age >= cfg.emptyFreeFrac * freeTps;
+                finish(t, n, n == 0 && free);
             } else {
                 abortRun(t, true);
                 status = "pack check: no stall - retrying";
