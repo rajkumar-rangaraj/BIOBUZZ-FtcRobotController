@@ -87,8 +87,10 @@ The turret encoder is **not** reset at INIT any more (review 1 Dec; every other 
 alignment mark (AUTO INIT: turret turned by hand onto the mark, **HOLD X 1 s** with the turret still) is carried to
 the next OpMode of the same power cycle (`TurretZeroMemory`) - so the TeleOp after AUTO is zeroed without anybody
 touching the robot. The chain breaks (= "not zeroed", the turret does not move) after a power cycle / app restart,
-when the encoder no longer reads where it was last seen (> 3 deg: encoder reset, turned while unpowered), and on a
-turret LIMIT or encoder JUMP fault. Not zeroed = no powered turret motion at all in AUTO / TeleOp (System Check: only
+when the encoder no longer reads where it was last seen (> 5 deg: encoder reset, turned while unpowered - the benches
+that reset encoders invalidate it), and on a
+turret LIMIT or encoder JUMP fault. AUTO holds the turret still for its last 0.5 s and every OpMode remembers the
+settled reading after its stop (the TeleOp INIT screen shows how far the encoder moved since). Not zeroed = no powered turret motion at all in AUTO / TeleOp (System Check: only
 with the LB + RB bench chord, +-20 deg).
 ### LR1 Pinpoint Test - pushes by hand
 
@@ -196,7 +198,9 @@ One driver, **gamepad 1 only**. Pick the OpMode of your alliance (HIVE, start ma
 | L3 + R3 (hold 1.5 s, robot still) | **RESET POSE**: the robot is on the start mark (`LR1Localizer.resetToStart()`) |
 | START (tap, no other button) | turret re-zero mode (pit only): turret limp (FLOAT, never powered), turn it BY HAND onto the mark, **HOLD Y 1.5 s** with the turret still (and, with an old zero, within 20 deg of 180) = zero; START tap / B = leave |
 
-While START is held nothing else reacts (START + A / B are the Driver Station's gamepad-assignment chords).
+While START is held nothing else reacts (START + A / B are the Driver Station's gamepad-assignment chords). RT / LT held
+into START must be released before they arm. "Robot still" (scoop, pose reset) = the measured Pinpoint speed when there
+is one (also with an unhealthy pose), else 0.5 s of idle sticks.
 
 Behaviour:
 
@@ -212,21 +216,23 @@ Behaviour:
   INSIDE the table (no clamped RPM for a shot), <= 35 deg off the CELL axis, turret aimed (AimGate 2 deg / 0.2 s vs
   the WANTED angle), pose healthy.
 * **Flywheel**: software controller kP / kI 0.006 (sim 1 Dec - CONFIRM with the LR1BenchShooter step test); ready =
-  within 1.5 % + one encoder count for 60 ms; the target only moves when the table RPM changed by >= 25 RPM.
+  within 1.5 % + one encoder count of the hub's ~50 ms velocity window (43 RPM, BENCH-MEASURE the real jitter) for
+  60 ms, AND the sample of THIS loop inside that band; the target only moves when the table RPM changed by >= 25 RPM.
 * **Shoot sequence** = `BlockerSequence`: back-off, RETRACT, dwell, then feed; NO grace any more - after every ball
   the feed waits until the flywheel is ready again; the 0.40 s first-dip and the 1.0 s no-dip timers count only
-  kicker-RUNNING time. A ball out = a credible dip (`DipDetector`: 3 % below the best reading of the last 0.1 s,
-  NaN never counts); held 0 after a dip ends the volley. Target change or pose-health change = the volley stops and
+  kicker-RUNNING time. A ball out = a credible dip (`DipDetector`: 3 % below the MEAN of a full, settled 0.1 s window -
+  cleared on a retarget, one count of jitter is no dip, NaN never counts); held 0 after a dip ends the volley. Target change or pose-health change = the volley stops and
   needs a fresh RT press. TODO (robot tuning): the sim recommends dwell 0.30 s and back-off 12 ticks.
 * **Intake / pack check** (`IntakeControl`): the indexer runs at LOAD power until the stack stalls on the kicker
   (|v| < 20 t/s for 0.10 s - inside MotorGuard's 0.3 s stall rule), rests 0.3 s, runs again while intaking; the stall
   position gives the pack reading (72 mm per ball). A confirmed LOWER stall reading lowers held only when the recheck
-  agrees. Count edges = indexer current step + speed dip (a stall is not an edge); grips = roller current step; a
+  agrees; two pack-check runs that moved the whole path freely without a stall (an empty robot) lower a stuck count to 0. Count edges = indexer current step + speed dip (a stall is not an edge); grips = roller current step; a
   step that grows past 0.8 A = two balls (rejected at held 2-3). With 0 held, 0.3 s of free running = "0 for now".
 * **Pose unhealthy / not set:** robot-centric drive, rumble, no auto-aim, no shooting (the old "manual aim" fallback
   is `TeleOpConfig.manualFallbackEnabled`, default OFF).
-* Safety as everywhere: `stopAll` (best effort per device) + vision portal close in finally, kicker + indexer before
-  the blocker, Turret / Shooter / MotorGuard subsystems, no NaN command (unit tested), currents only when needed
+* Safety as everywhere: `stopAll` (best effort per device: kicker + indexer -> motors -> blocker BLOCK at once) +
+  vision portal close in finally (VERIFY on the bench with a ball in flight that the immediate BLOCK after the feed
+  stop never pinches it), kicker + indexer before the blocker in every loop, Turret / Shooter / MotorGuard subsystems, no NaN command (unit tested), currents only when needed
   (turret every loop while powered or in the slow zone, indexer / rollers while running, shooter every 5th), battery
   every 10th, telemetry every 4th loop; loop time shown ("SLOW" > 40 ms). Log: `/sdcard/FIRST/lr1/teleop_*.csv`.
 * Localizer: `LocalizerProvider` = the fused Pinpoint + AprilTag localizer (fallback Pinpoint-only); a vision error
