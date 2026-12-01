@@ -19,11 +19,11 @@ motors)"** (group LR1 Bench, `bench/LR1BenchMotorDrive.java`). Config: **`LR1_fu
 |---|---|---|---|
 | fl | Control Hub | motor 0 | 435 RPM, front left wheel |
 | bl | Control Hub | motor 1 | 435 RPM, back left wheel |
-| turret | Control Hub | motor 2 | 435 RPM, turret kit |
+| indexer | Control Hub | motor 2 | 1150 RPM, ramp |
 | shooter | Control Hub | motor 3 | 6000 RPM, flywheel |
 | fr | Expansion Hub | motor 0 | 435 RPM, front right wheel |
 | br | Expansion Hub | motor 1 | 435 RPM, back right wheel |
-| indexer | Expansion Hub | motor 2 | 1150 RPM, ramp |
+| turret | Expansion Hub | motor 2 | 435 RPM, turret kit |
 | rollers | Expansion Hub | motor 3 | 1150 RPM, intake rollers R1 / R2 |
 
 Each motor has 2 cables: the **power** cable into the motor port and the **encoder** cable into the encoder port with
