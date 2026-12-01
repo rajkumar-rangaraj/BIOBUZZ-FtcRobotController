@@ -104,7 +104,8 @@ public class TeleOpLogic {
 
     private FieldConstants.Cell cell = FieldConstants.Cell.AUDIENCE;
     private boolean prespin, forceRobotCentric = false, turretLimp = false, aimed = false, wasInRange = true;
-    private boolean wasHealthy = true, startChord = false, loadClamped = false;
+    private boolean wasHealthy = true, startChord = false, loadClamped = false, rtArmed = false, ltArmed = false;
+    private double sticksIdleSince = Double.NaN;
     private double trimDeg = 0, startDownT = Double.NaN, driveOffsetRad = 0, cellChangedT = -1e9;
     private double rumbleAgainT = -1e9, shooterRpmCmd = 0, turretTargetDeg = Double.NaN, lastClearT = -1e9;
     private String interlock, shotProblem;
@@ -133,10 +134,18 @@ public class TeleOpLogic {
         loop++;
         if (last == null) {
             last = copyButtons(in);                        // held from INIT: no edge until released
+            rtArmed = !(in.rt > 0.3);                      // review 2 #5: a trigger held into START needs a release
+            ltArmed = !(in.lt > 0.3);
+        }
+        if (in.rt <= 0.3) {
+            rtArmed = true;
+        }
+        if (in.lt <= 0.3) {
+            ltArmed = true;
         }
 
-        boolean trigger = in.rt > 0.5 || (shoot.active() && in.rt > 0.3);   // hysteresis: no chatter on a half press
-        boolean wantIntake = in.lt > 0.5;
+        boolean trigger = rtArmed && (in.rt > 0.5 || (shoot.active() && in.rt > 0.3));   // hysteresis on a half press
+        boolean wantIntake = ltArmed && in.lt > 0.5;
         boolean healthy = in.poseHealthy && ShotSolver.finite(in.poseX, in.poseY, in.heading);
         double vx = Double.isFinite(in.vx) ? in.vx : Double.NaN, vy = Double.isFinite(in.vy) ? in.vy : Double.NaN;
         double yawRate = healthy ? yaw.update(t, in.heading) : 0;
@@ -146,9 +155,18 @@ public class TeleOpLogic {
         boolean sticksIdle = DriveMath.deadband(in.lx, cfg.stickDeadband) == 0
                 && DriveMath.deadband(in.ly, cfg.stickDeadband) == 0
                 && DriveMath.deadband(in.rx, cfg.stickDeadband) == 0;
-        boolean robotSlow = sticksIdle && (!healthy || (Double.isFinite(vx) && Double.isFinite(vy)
-                && Math.hypot(vx, vy) <= cfg.stillSpeedInPerS
-                && Math.abs(Math.toDegrees(yawRate)) <= cfg.stillYawDegS));
+        if (!sticksIdle) {
+            sticksIdleSince = Double.NaN;
+        } else if (Double.isNaN(sticksIdleSince)) {
+            sticksIdleSince = t;
+        }
+        // "robot still": the measured velocity whenever there is one (also with an unhealthy pose - review 2 #9);
+        // without any velocity, the drive must have been zero for cfg.idleNoVelocityS
+        boolean velKnown = Double.isFinite(vx) && Double.isFinite(vy);
+        boolean robotSlow = sticksIdle && (velKnown
+                ? Math.hypot(vx, vy) <= cfg.stillSpeedInPerS
+                        && (!healthy || Math.abs(Math.toDegrees(yawRate)) <= cfg.stillYawDegS)
+                : t - sticksIdleSince >= cfg.idleNoVelocityS);
 
         // ---------- START: a TAP (no other button during it) toggles turret re-zero mode ----------
         boolean otherButton = in.a || in.b || in.x || in.y || in.lb || in.rb || in.up || in.down || in.left

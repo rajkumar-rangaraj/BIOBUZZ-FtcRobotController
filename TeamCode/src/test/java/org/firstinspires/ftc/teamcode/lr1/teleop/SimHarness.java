@@ -12,9 +12,17 @@ class SimHarness {
     int rumbles = 0, poseResets = 0, zeroes = 0;
 
     SimHarness(TeleOpConfig cfg, FieldConstants.Alliance alliance) {
+        this(cfg, alliance, true);
+    }
+
+    /** @param warmUp run one loop with nothing pressed first (false = test buttons held into START) */
+    SimHarness(TeleOpConfig cfg, FieldConstants.Alliance alliance, boolean warmUp) {
         this.cfg = cfg;
         this.sim = new SimRobot(cfg);
         this.logic = new TeleOpLogic(alliance, cfg, ShotTable.lr1());
+        if (warmUp) {
+            step();
+        }
     }
 
     SimHarness() {

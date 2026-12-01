@@ -230,18 +230,56 @@ public class TeleOpLogicTest {
 
     @Test
     public void buttonsHeldIntoStartNeedARelease() {
-        SimHarness s = new SimHarness();
+        SimHarness s = new SimHarness(new TeleOpConfig(), FieldConstants.Alliance.RED, false);
+        s.preload(4);
         s.in.a = true;
         s.in.l3 = true;
         s.in.r3 = true;
+        s.in.rt = 1;                                         // review 2 #5: RT held into START
+        s.in.lt = 1;
         s.run(2.0);
         assertFalse(s.logic.prespin());
         assertEquals(0, s.poseResets);
+        assertEquals("no volley armed by a held RT", BlockerSequence.State.BLOCKED, s.logic.shoot.seq.state());
+        assertEquals("no spin-up either", 0.0, s.out.shooterRpm, 0);
+        assertEquals(0.0, Math.max(0, s.out.rollers), 0);
         s.in.a = false;
         s.in.l3 = s.in.r3 = false;
+        s.in.rt = 0;
+        s.in.lt = 0;
         s.step();
         tap(s, "a");
         assertTrue(s.logic.prespin());
+        s.in.rt = 1;
+        s.step();
+        assertEquals(BlockerSequence.State.BACK_OFF, s.logic.shoot.seq.state());
+    }
+
+    @Test
+    public void scoopWithoutAPoseUsesTheMeasuredVelocityOrHalfASecondOfIdleSticks() {
+        SimHarness s = new SimHarness();
+        s.sim.healthy = false;
+        s.sim.vx = 10;                                       // pose unhealthy but the Pinpoint says: moving
+        tap(s, "y");
+        tap(s, "y");
+        assertTrue(s.logic.scoop.refused().contains("stop the robot"));
+        s.sim.vx = Double.NaN;                               // no velocity at all: sticks idle for 0.5 s needed
+        s.in.lx = 0.5;
+        s.step();
+        s.in.lx = 0;
+        s.run(0.2);
+        s.in.y = true;
+        s.step();
+        s.in.y = false;
+        s.step();
+        s.in.y = true;
+        s.step();
+        s.in.y = false;
+        assertTrue("idle only 0.3 s", s.logic.scoop.refused().contains("stop the robot"));
+        s.run(0.5);
+        tap(s, "y");
+        tap(s, "y");
+        assertTrue(s.logic.scoop.moving());
     }
 
     @Test

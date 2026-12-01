@@ -86,8 +86,10 @@ public class TeleOpConfig {
     public double zeroStillDegS = 5.0;
     /** re-zero with an old zero: the old angle must be within this of the mark (deg) */
     public double rezeroMaxCorrectionDeg = 20.0;
-    /** "robot still" for a pose reset / scoop move */
+    /** "robot still": the measured speed (in/s) and, with a healthy pose, the yaw rate (deg/s) */
     public double stillSpeedInPerS = 2.0, stillYawDegS = 10.0;
+    /** "robot still" with no velocity at all (no Pinpoint): the drive sticks idle for this long (s) */
+    public double idleNoVelocityS = 0.5;
     /** B (clear faults) at most this often (s) */
     public double clearFaultsEveryS = 2.0;
     /**
