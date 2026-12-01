@@ -235,7 +235,7 @@ Behaviour:
   kicker-RUNNING time. A ball out = a credible dip (`DipDetector`: 3 % below the MEAN of a full, settled 0.1 s window -
   cleared on ANY retarget > 0.5 %, the newest 50 ms left out of the baseline, at least max(3 %, 2.5 counts = 107 RPM)
   deep and still low on the next reading - one count of jitter is no dip, NaN never counts, works at 10-50 ms loops;
-  VERIFY real dips at 2600 RPM are deeper than 4.1 % - a 5 % dip is caught at <= 35 ms loops, 6 % at 50 ms); held 0 after a dip ends the volley. Target change or pose-health change = the volley stops and
+  VERIFY real dips at 2600 RPM are deeper than 4.1 % - a 5 % dip is caught at <= 35 ms loops, 6 % at 50 ms); held 0 after a dip ends the volley. Feeding (re)starts only when that baseline is valid too (ReadyGate's 60 ms alone could restart the kicker before a ball's dip can be seen): after each ball the wheel must be in the band for ~0.15 s. `teleop_*.csv` logs `shots` (G407 shots counted), `dip` and `dipBaseValid` every loop of a volley. Target change or pose-health change = the volley stops and
   needs a fresh RT press. TODO (robot tuning): the sim recommends dwell 0.30 s and back-off 12 ticks.
 * **Intake / pack check** (`IntakeControl`): the indexer runs at LOAD power until the stack stalls on the kicker
   (|v| < 20 t/s for 0.10 s - inside MotorGuard's 0.3 s stall rule), rests 0.3 s, runs again while intaking; the stall

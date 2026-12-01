@@ -13,7 +13,8 @@ import org.firstinspires.ftc.teamcode.lr1.logic.ReadyGate;
  *       RANGE (else only ball 1 could go) and the sequence BLOCKED: request a volley (back-off, RETRACT, dwell,
  *       then feed). 0 held: nothing (fix the count with the D-pad);</li>
  *   <li>feeding (kicker + indexer) only while {@code shooterReady} (for the CURRENT target, finite RPM; no grace:
- *       after each ball it waits for the flywheel) AND {@code aimOk} (turret aimed + every shot gate);</li>
+ *       after each ball it waits for the flywheel) AND the dip detector has a settled baseline (a ball fed now is
+ *       counted) AND {@code aimOk} (turret aimed + every shot gate);</li>
  *   <li>trigger RELEASED, interlock lost, a fault or {@link #disarm()} (target / pose health changed): cancel =
  *       kicker and indexer stop at once, the blocker stays RETRACTED until both are still for 0.30 s, then BLOCK;
  *       a new volley needs the trigger released and pressed again;</li>
@@ -82,7 +83,10 @@ public class ShootControl {
         boolean indexerStill = !idxOk || !Double.isFinite(idxVel) || Math.abs(idxVel) < 20;
         // the count is honoured: 0 left after a dip ends the volley (no "at least one more")
         int ballsLeft = trigger ? g407.held() : 0;
-        seq.update(t, shooterReady && rpmOk && bandNow, aimOk && interlockOk && rpmOk && bandNow, dip, backOffDone,
+        // review 4 #6: feeding (re)starts only when the dip detector has a settled baseline - ReadyGate's 60 ms alone
+        // could restart the kicker before a ball's dip can be seen (the count would stay high)
+        boolean ready = shooterReady && rpmOk && bandNow && dips.baselineValid();
+        seq.update(t, ready, aimOk && interlockOk && rpmOk && bandNow, dip, backOffDone,
                 kickerPower == 0, indexerStill, ballsLeft);
 
         kickerPower = seq.kicker() ? LR1Config.KICKER_FEED_POWER : 0;
@@ -144,6 +148,11 @@ public class ShootControl {
 
     public boolean dip() {
         return dip;
+    }
+
+    /** the dip detector can see a ball now (settled 0.1 s baseline) - logged per loop */
+    public boolean dipBaselineValid() {
+        return dips.baselineValid();
     }
 
     /** true once when the sequence faulted (rumble) */

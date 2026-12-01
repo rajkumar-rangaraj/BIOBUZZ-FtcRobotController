@@ -125,7 +125,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
 
         log = new CsvLog("teleop", "t", "loopMs", "x", "y", "headingDeg", "healthy", "dist", "virtDist", "turretDeg",
                 "turretTarget", "rpm", "targetRpm", "ready", "aimed", "shoot", "held", "intake", "kicker", "indexer",
-                "rollers", "gate");
+                "rollers", "shots", "dip", "dipBaseValid", "gate");
         ElapsedTime clock = new ElapsedTime();
         DcMotorEx[] wheels = {hw.fl, hw.fr, hw.bl, hw.br};
         double volts = hw.volts(), lastLoopT = 0;
@@ -266,11 +266,13 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
 
             // ---------- log + telemetry ----------
             ShotSolver s = logic.solver;
-            if (loop % 2 == 0) {
+            // every loop while a volley runs (dips / baseline per loop, review 4 #6), else every 2nd
+            if (loop % 2 == 0 || logic.shoot.active()) {
                 log.row(t, loopMs, in.poseX, in.poseY, Math.toDegrees(in.heading), in.poseHealthy ? 1 : 0,
                         s.realDistanceIn, s.distanceIn, in.turretDeg, logic.turretTargetDeg(), in.shooterRpm,
                         out.shooterRpm, in.shooterReady ? 1 : 0, logic.aimed() ? 1 : 0, logic.shoot.seq.state(),
                         logic.held(), logic.intake.status(), out.kicker, indexer.lastOut(), rollers.lastOut(),
+                        logic.intake.g407.shots(), logic.shoot.dip() ? 1 : 0, logic.shoot.dipBaselineValid() ? 1 : 0,
                         logic.shotProblem() == null ? "" : logic.shotProblem());
             }
             if (loop % cfg.telemetryEvery == 0) {

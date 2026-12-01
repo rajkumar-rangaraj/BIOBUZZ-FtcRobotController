@@ -398,7 +398,9 @@ public abstract class LR1AutoBase extends LinearOpMode {
         // flywheel readiness (with the dip grace) and the turret aim (no grace) are separate inputs
         // the ready flag is from the last shooter update: THIS sample must be in the band too (review 2 #4)
         boolean bandNow = org.firstinspires.ftc.teamcode.lr1.logic.ReadyGate.shooterInBand(rpm, shooter.targetRpm());
-        blocker.update(t, shooter.ready() && bandNow, aimed && bandNow, dip, backOffDone, !blocker.kicker(),
+        // review 4 #6: (re)start feeding only when the dip detector can see the ball (settled baseline)
+        blocker.update(t, shooter.ready() && bandNow && dips.baselineValid(), aimed && bandNow, dip, backOffDone,
+                !blocker.kicker(),
                 indexerStill, ballsLeft);
 
         if (hw.kicker != null) {

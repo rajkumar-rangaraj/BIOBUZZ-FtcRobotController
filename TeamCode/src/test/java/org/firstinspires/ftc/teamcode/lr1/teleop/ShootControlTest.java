@@ -129,7 +129,33 @@ public class ShootControlTest {
         assertTrue(s.retract());
         rpm = RPM;
         loop(true, true, true, true);
+        assertEquals("ReadyGate's 60 ms is not enough: no dip baseline yet", 0.0, s.kickerPower(), 0);
+        double back = t;
+        while (s.kickerPower() == 0 && t - back < 0.5) {
+            loop(true, true, true, true);
+        }
         assertTrue(s.kickerPower() > 0);
+        assertTrue(s.dipBaselineValid());
+        assertEquals("the feed restarts once 0.15 s of readings are in the band", 0.16, t - back, 0.03);
+    }
+
+    @Test
+    public void aBallRightAfterTheRestartIsStillCounted() {
+        toFeeding();
+        rpm = RPM * 0.95;
+        loop(true, true, true, true);
+        loop(true, true, true, true);
+        assertEquals(2, g.held());
+        run(0.2, true, true, false, true);                   // recovering
+        rpm = RPM;
+        while (s.kickerPower() == 0) {
+            loop(true, true, true, true);
+        }
+        rpm = RPM * 0.95;                                    // the next ball leaves in the very next loops
+        loop(true, true, true, true);
+        loop(true, true, true, true);
+        assertTrue(s.dip());
+        assertEquals(1, g.held());
     }
 
     @Test

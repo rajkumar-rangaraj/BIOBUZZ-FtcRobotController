@@ -41,6 +41,7 @@ public class DipDetector {
     private boolean armed = true, lastKicking = false;
     private double refAtDip = Double.NaN, lastKickT = Double.NEGATIVE_INFINITY, lastTarget = Double.NaN;
     private double candidateBase = Double.NaN, candidateT = Double.NaN;
+    private boolean baselineValid = false;
     /** the confirming reading must follow the first low one within this (s); 50 ms loops + jitter */
     public double maxConfirmGapS = 0.065;
 
@@ -71,12 +72,14 @@ public class DipDetector {
         }
         if (!Double.isFinite(rpm) || !Double.isFinite(t)) {
             candidateBase = Double.NaN;                     // an invalid reading breaks a pending confirmation
+            baselineValid = false;
             return false;
         }
         if (!Double.isNaN(candidateBase) && !(t - candidateT <= maxConfirmGapS)) {
             candidateBase = Double.NaN;                     // the confirming reading came too late: stale
         }
         double base = baseline(t, haveTarget ? targetRpm : Double.NaN);
+        baselineValid = !Double.isNaN(base);
         boolean dip = false;
         if (!Double.isNaN(candidateBase)) {
             // second reading: still clearly low against the SAME baseline -> a ball
@@ -132,6 +135,15 @@ public class DipDetector {
         return boundary && m > 0 ? sum / m : Double.NaN;
     }
 
+    /**
+     * The last update had a complete, settled baseline (review 4 #6): a ball fed NOW can be seen. The feed waits for
+     * this as well as for ReadyGate (60 ms in band): together the whole last 0.15 s is in the band, so a ball right
+     * after a restart or after a recovery overshoot is never missed.
+     */
+    public boolean baselineValid() {
+        return baselineValid;
+    }
+
     private void store(double t, double rpm) {
         ts[head] = t;
         vs[head] = rpm;
@@ -143,6 +155,7 @@ public class DipDetector {
         n = 0;
         head = 0;
         candidateBase = Double.NaN;
+        baselineValid = false;
     }
 
     public void reset() {
