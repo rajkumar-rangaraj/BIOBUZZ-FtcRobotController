@@ -135,6 +135,14 @@ public class ShootControlTest {
     }
 
     @Test
+    public void noVolleyWithZeroCounted() {
+        g.setHeld(0);
+        loop(true, true, true, true);
+        assertEquals(BlockerSequence.State.BLOCKED, s.seq.state());
+        assertFalse(s.retract());
+    }
+
+    @Test
     public void indexerHoldsOutsideTheLoadRange() {
         toFeeding();
         s.update(t, true, true, true, true, rpm, RPM, ticks, 0, false, g);

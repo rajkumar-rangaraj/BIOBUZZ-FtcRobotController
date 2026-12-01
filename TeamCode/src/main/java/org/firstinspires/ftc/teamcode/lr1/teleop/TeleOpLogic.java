@@ -428,6 +428,9 @@ public class TeleOpLogic {
         if (forceRobotCentric) {
             w.add("ROBOT-CENTRIC (BACK)");
         }
+        if (in.rt > 0.5 && !shoot.active() && intake.g407.held() == 0) {
+            w.add("0 BALLS COUNTED: nothing to shoot (D-pad up if the count is wrong)");
+        }
     }
 
     /** telemetry lines (the OpMode prints them every few loops) */
