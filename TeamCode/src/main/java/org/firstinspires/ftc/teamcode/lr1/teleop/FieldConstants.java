@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode.lr1.teleop;
 
+import org.firstinspires.ftc.teamcode.lr1.localization.LocalizationConfig;
+
 /**
  * Field places for the LR1 TeleOp in PEDRO coordinates: inches, origin in the field corner, (72, 72) = field centre,
  * same axes as the field-centre frame of teamcode.auto.AutoField / fieldtour.FieldMap (+x toward the BLUE alliance
@@ -52,10 +54,14 @@ public final class FieldConstants {
     /**
      * RED AUDIENCE CELL opening centre (the CELL that is UP at the start; its opening faces the AUDIENCE wall, -y).
      * Centre frame (-12.5, -17.0) from the old robot's AUTO logs (PpConstants.CELL_A). VERIFY on the practice HIVE.
+     * ONE CELL source: lr1.localization.LocalizationConfig.CELL_A / CELL_B (camera fixes), shifted to Pedro here; the
+     * TeleOp and LR1 AUTO (lr1.auto.AutoAim) both aim at {@link #cell}.
      */
-    public static final Pose RED_CELL_AUDIENCE = new Pose(CENTRE_IN - 12.5, CENTRE_IN - 17.0, -Math.PI / 2);
+    public static final Pose RED_CELL_AUDIENCE = new Pose(LocalizationConfig.pedro(LocalizationConfig.CELL_A_X),
+            LocalizationConfig.pedro(LocalizationConfig.CELL_A_Y), -Math.PI / 2);
     /** RED REAR CELL opening centre, opening faces the REAR wall (+y). Centre (-12.5, +16.5) (PpConstants.CELL_B). VERIFY */
-    public static final Pose RED_CELL_REAR = new Pose(CENTRE_IN - 12.5, CENTRE_IN + 16.5, Math.PI / 2);
+    public static final Pose RED_CELL_REAR = new Pose(LocalizationConfig.pedro(LocalizationConfig.CELL_B_X),
+            LocalizationConfig.pedro(LocalizationConfig.CELL_B_Y), Math.PI / 2);
 
     /**
      * RED start mark = lr1.localization.StartPoses (the ONE start-pose source, review 1 Dec: AUTO, the fused

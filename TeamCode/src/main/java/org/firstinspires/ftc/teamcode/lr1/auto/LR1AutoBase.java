@@ -12,9 +12,7 @@ import org.firstinspires.ftc.teamcode.auto.AutoField;
 import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
-import org.firstinspires.ftc.teamcode.lr1.localization.LocalizationConfig;
 import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
-import org.firstinspires.ftc.teamcode.lr1.localization.StartPoses;
 import org.firstinspires.ftc.teamcode.lr1.logic.AimGate;
 import org.firstinspires.ftc.teamcode.lr1.logic.AutoFlow;
 import org.firstinspires.ftc.teamcode.lr1.logic.BlockerSequence;
@@ -26,13 +24,16 @@ import org.firstinspires.ftc.teamcode.lr1.pedro.LR1PedroConstants;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.ProtectedMotor;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.Shooter;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
+import org.firstinspires.ftc.teamcode.lr1.teleop.ShotSolver;
+import org.firstinspires.ftc.teamcode.lr1.teleop.TeleOpConfig;
 
 /**
  * LR1 AUTO skeleton: start at the BIOBUZZ CELL-wall start, spin up + aim the turret at the CELL, fire the preloads with
  * the v12.1 blocker sequence, park in slot A. It compiles and is safe, but it is NOT match-ready:
  * <ul>
  *   <li>TODO(hardware) start / shot / park poses are the BIOBUZZ placeholders (AutoField, 18 in robot) - measure LR1;</li>
- *   <li>TODO(hardware) CELL aim point and the shot table (LR1Config.SHOT_*) - TEST_PLAN S0 / S2;</li>
+ *   <li>aim: the TeleOp's AUDIENCE CELL ({@link AutoAim}, FieldConstants) + ShotSolver (turret axis, table offset,
+ *       no shot outside the table); TODO(hardware) VERIFY the CELL places and the shot table - TEST_PLAN S0 / S2;</li>
  *   <li>TODO(hardware) Pedro must be tuned first (LR1PedroConstants.FORESIGHT_TUNED); until then it does not drive;</li>
  *   <li>TODO turret loading flow (SOFTWARE_PLAN LOAD RANGE / G407 counting) - only the kicker feeds here;</li>
  *   <li>TODO Plan A (GARDEN, partner preloads, FLOWER, 2 TIPs) from SOFTWARE_PLAN "AUTO".</li>
@@ -58,8 +59,6 @@ public abstract class LR1AutoBase extends LinearOpMode {
     public static final double TURRET_KP = 0.01;          // power per deg, TUNE
     /** untuned Pedro: shooting only while the pose is within this of the known start pose */
     public static final double START_POSE_TOL_IN = 2.0;
-    /** TODO(hardware): the CELL opening in the field frame (RED); placeholder = the CELL wall in front of the start */
-    public static final AutoField.Pose CELL_AIM = new AutoField.Pose(AutoField.CELL_X, -AutoField.WALL_IN, 0);
 
     protected abstract AutoField.Alliance alliance();
 
@@ -75,6 +74,9 @@ public abstract class LR1AutoBase extends LinearOpMode {
             new org.firstinspires.ftc.teamcode.lr1.logic.DipDetector();
     private final AimGate aimGate = new AimGate();
     private final ShotTable table = ShotTable.lr1();
+    /** the TeleOp's shot geometry + gates (turret axis, 42 mm table offset, no clamped RPM) - review 4 #1 */
+    private final ShotSolver solver = new ShotSolver();
+    private final TeleOpConfig shotCfg = new TeleOpConfig();
     private final ElapsedTime clock = new ElapsedTime();
     private double backOffStart = Double.NaN;
     private boolean poseGoodAtEnd = false;
@@ -121,16 +123,13 @@ public abstract class LR1AutoBase extends LinearOpMode {
         }
         // ONE start pose source (review 1 Dec #7): lr1.localization.StartPoses (CAD: tracking centre 9.86 in off the
         // wall) - the same pose the TeleOp's resetToStart uses. VERIFY on the tape mark.
-        AutoField.Pose start = new AutoField.Pose(StartPoses.RED_X - LocalizationConfig.PEDRO_OFFSET_IN,
-                StartPoses.RED_Y - LocalizationConfig.PEDRO_OFFSET_IN, Math.toDegrees(StartPoses.RED_HEADING))
-                .forAlliance(alliance());
+        AutoField.Pose start = AutoAim.start(alliance());
         AutoField.Pose park = AutoField.slot(AutoField.Slot.A).forAlliance(alliance());
-        AutoField.Pose aim = CELL_AIM.forAlliance(alliance());
         if (hw.blocker != null) {
             hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
         log = new CsvLog("auto", "t", "step", "x", "y", "headingDeg", "turretDeg", "rpm", "targetRpm", "blocker",
-                "shots", "turretAmps", "indexerAmps", "noShootReason");
+                "shots", "turretAmps", "indexerAmps", "shotDist", "noShootReason");
 
         // X: a deliberate 1 s hold with the turret still (a button held from before must be released first)
         HoldToConfirm zeroHold = new HoldToConfirm(1.0);
@@ -202,11 +201,16 @@ public abstract class LR1AutoBase extends LinearOpMode {
                 pathActive = false;
             }
             AutoField.Pose here = here(start);
-            double dist = Math.hypot(aim.x - here.x, aim.y - here.y);
-            double turretTarget = TurretMath.aimDeg(here.x, here.y, Math.toRadians(here.headingDeg), aim.x, aim.y);
+            // the TeleOp's CELL + shot geometry: wanted turret angle (unwrapped 0..360) and the table RPM
+            AutoAim.solve(solver, here, alliance(), table, shotCfg);
+            double turretTarget = solver.turretWantedDeg;  // NaN = no valid solution: the turret is not driven
             String why = interlock();
             if (why == null && healthyNow) {
                 why = localization(drive, here, start);   // health is fine here: only the start-pose rule can say no
+            }
+            if (why == null && healthyNow && !solver.geometryOk()) {
+                // e.g. distance outside the table (never a shot on a clamped RPM) or the CELL in the turret dead zone
+                why = "NO SHOOTING: shot geometry - " + solver.geometryProblem();
             }
             // compare with the WANTED direction, not the legalised one: a CELL inside the 10 deg dead zone is never aimed
             double turretDeg = turret.deg();
@@ -229,8 +233,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
                         turret.drive(t, 0, true);          // wait in place for recovery or the latch
                         break;
                     }
-                    shooter.setTargetRpm(table.rpmAt(dist));
-                    turret.seek(t, turretTarget, TURRET_KP, true);
+                    shooter.setTargetRpm(solver.rpm);      // 0 without a valid solution
+                    seekCell(t, turretTarget);
                     if (shooter.ready() || t - stepT > SPIN_UP_MAX_S) {
                         blocker.request();
                         step = AutoFlow.Step.SHOOT;
@@ -241,7 +245,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
                     if (locWait) {
                         turret.drive(t, 0, true);
                     } else {
-                        turret.seek(t, turretTarget, TURRET_KP, true);
+                        seekCell(t, turretTarget);
                     }
                     if (why != null) {
                         noShoot = why;
@@ -305,19 +309,30 @@ public abstract class LR1AutoBase extends LinearOpMode {
             }
             log.row(t, step.toString(), here.x, here.y, here.headingDeg, turret.deg(), shooter.rpm(),
                     shooter.targetRpm(), blocker.state().toString(), blocker.shots(), turret.lastAmps(),
-                    indexer.lastAmps(), noShoot);
+                    indexer.lastAmps(), solver.distanceIn, noShoot);
             telemetry.addData("Step", step);
             if (!noShoot.isEmpty()) {
                 telemetry.addLine("!! " + noShoot);
             }
             telemetry.addData("Pose", "%.1f, %.1f in  %.0f deg", here.x, here.y, here.headingDeg);
             telemetry.addData("Shooter", "%.0f / %.0f RPM  ready %s", shooter.rpm(), shooter.targetRpm(), shooter.ready());
-            telemetry.addData("Turret", "%.1f deg -> %.1f  %s", turret.deg(), TurretMath.legalTarget(turretTarget),
+            telemetry.addData("Turret", "%.1f deg -> %.1f  %s", turret.deg(), solver.turretLegalDeg,
                     turret.guard().reason());
+            telemetry.addData("Shot", "%s CELL  table dist %.1f in  %s", AutoAim.teleOpAlliance(alliance()),
+                    solver.distanceIn, solver.geometryOk() ? "geometry ok" : solver.geometryProblem());
             telemetry.addData("Blocker", "%s  shots %d  %s", blocker.state(), blocker.shots(), blocker.fault());
             telemetry.addData("Aimed", aimed);
             telemetry.addData("Indexer", "%s  %.2f A", indexer.guard.state(), indexer.lastAmps());
             telemetry.update();
+        }
+    }
+
+    /** turret toward the wanted CELL angle; a NaN target (no solution) = power 0, never a seek to a soft limit */
+    private void seekCell(double t, double targetDeg) {
+        if (Double.isFinite(targetDeg)) {
+            turret.seek(t, targetDeg, TURRET_KP, true);
+        } else {
+            turret.drive(t, 0, true);
         }
     }
 
