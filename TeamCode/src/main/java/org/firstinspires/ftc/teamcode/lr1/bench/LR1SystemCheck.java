@@ -89,7 +89,7 @@ public class LR1SystemCheck extends LR1BenchBase {
                 double cmd = plus ? pw : minus ? -pw : 0;
                 if (isTurret) {
                     if (gamepad1.xWasPressed()) {
-                        turret.zeroOnMark();
+                        turret.zeroOnMark(hw::refresh);
                         gamepad1.rumble(200);
                     }
                     // assembled robot: zero first. Unzeroed only with the explicit bench chord LB + RB held (+-20 deg)

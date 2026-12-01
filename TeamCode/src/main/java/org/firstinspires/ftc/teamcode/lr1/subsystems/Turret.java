@@ -11,7 +11,7 @@ import org.firstinspires.ftc.teamcode.lr1.logic.TurretZeroMemory;
 
 /**
  * The turret motor behind the v13 software limits. Every power goes through {@link TurretMath#limitPower} and the
- * {@link TurretGuard}; nothing moves until the encoder has been zeroed on the alignment mark ({@link #zeroOnMark()},
+ * {@link TurretGuard}; nothing moves until the encoder has been zeroed on the alignment mark ({@link #zeroOnMark},
  * turret turned there by hand, = 180 deg = straight back).
  */
 public class Turret {
@@ -26,7 +26,7 @@ public class Turret {
     private final DcMotorEx motor;
     private final TurretGuard guard = new TurretGuard();
     private final double initTicks;
-    private boolean zeroed = false, carried = false;
+    private boolean zeroed = false, carried = false, zeroSettling = false;
     private double lastPower = 0, lastAmps = Double.NaN;
 
     /**
@@ -49,8 +49,14 @@ public class Turret {
         return carried && zeroed;
     }
 
-    /** the turret is ON the alignment mark right now (turned there by hand, motor at 0) */
-    public void zeroOnMark() {
+    /**
+     * The turret is ON the alignment mark right now (turned there by hand, motor at 0). Review 4 #3: with MANUAL bulk
+     * caching every encoder read in the rest of this loop would still return the PRE-reset count (the guard would store
+     * it and see the real ~0 next loop as a JUMP), so the cache is cleared here ({@code refresh} =
+     * LR1Hardware::refresh, null = no bulk cache) and the next {@link #drive} / {@link #seek} / {@link #stop} call
+     * (= the rest of this loop) only sends power 0 - no guard sample, no remembered reading.
+     */
+    public void zeroOnMark(Runnable refresh) {
         if (motor == null) {
             return;
         }
@@ -60,7 +66,28 @@ public class Turret {
         guard.reset();
         zeroed = true;
         carried = false;
+        zeroSettling = true;
         TurretZeroMemory.zeroed();
+        if (refresh != null) {
+            refresh.run();
+        }
+    }
+
+    /** true right after {@link #zeroOnMark} until the next drive / seek / stop call (that loop is skipped) */
+    public boolean zeroSettling() {
+        return zeroSettling;
+    }
+
+    /** the loop of a zero: power 0 only (the encoder reads of this loop may be stale); true = skipped */
+    private boolean skipZeroLoop() {
+        if (!zeroSettling) {
+            return false;
+        }
+        zeroSettling = false;
+        LR1Hardware.power(motor, 0);
+        lastPower = 0;
+        lastAmps = Double.NaN;
+        return true;
     }
 
     public boolean zeroed() {
@@ -94,6 +121,9 @@ public class Turret {
         if (!zeroed) {
             motor.setPower(0);
             lastPower = 0;
+            return 0;
+        }
+        if (skipZeroLoop()) {
             return 0;
         }
         double deg = deg();
@@ -154,6 +184,9 @@ public class Turret {
     }
 
     public void stop() {
+        if (skipZeroLoop()) {
+            return;
+        }
         LR1Hardware.power(motor, 0);
         lastPower = 0;
         if (zeroed && motor != null) {

@@ -70,7 +70,7 @@ public class LR1ComponentTest extends LR1CheckBase {
                     hw.stopAll();
                 }
                 if (gamepad1.xWasPressed() && turret.present()) {
-                    turret.zeroOnMark();
+                    turret.zeroOnMark(hw::refresh);
                     msg = "Turret zeroed: now = 180 deg (alignment mark)";
                     gamepad1.rumble(200);
                 }

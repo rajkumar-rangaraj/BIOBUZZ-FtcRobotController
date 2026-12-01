@@ -91,7 +91,9 @@ when the encoder no longer reads where it was last seen (> 5 deg: encoder reset,
 that reset encoders invalidate it), and on a
 turret LIMIT or encoder JUMP fault. AUTO holds the turret still for its last 0.5 s and every OpMode remembers the
 settled reading after its stop (the TeleOp INIT screen shows how far the encoder moved since). Not zeroed = no powered turret motion at all in AUTO / TeleOp (System Check: only
-with the LB + RB bench chord, +-20 deg).
+with the LB + RB bench chord, +-20 deg). A zero clears the bulk cache at once and the rest of that loop sends the
+turret power 0 only (`Turret.zeroOnMark(hw::refresh)`): a stale pre-reset encoder read would otherwise look like a
+JUMP in the next loop.
 ### LR1 Pinpoint Test - pushes by hand
 
 X = reset + IMU calibration (robot still). D-pad left/right picks FORWARD 1 m / LEFT 1 m / ROTATE 360; A starts at a

@@ -83,7 +83,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             boolean turretStill = Math.abs(turret.velDegS()) < cfg.zeroStillDegS;
             // X: only when the turret has NO zero in this power cycle (AUTO's zero is carried) and it is still
             if (zeroHold.update(now, gamepad1.x, !turret.zeroed() && turretStill)) {
-                turret.zeroOnMark();
+                turret.zeroOnMark(hw::refresh);
                 gamepad1.rumble(300);
             }
             if (poseHold.update(now, gamepad1.a, true)) {
@@ -206,7 +206,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 rollers.guard.reset();
             }
             if (out.zeroTurret) {
-                turret.zeroOnMark();
+                turret.zeroOnMark(hw::refresh);
             }
 
             // ---------- turret (limp = FLOAT so it can be turned by hand onto the mark; never powered then) ----------

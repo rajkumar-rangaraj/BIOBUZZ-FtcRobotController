@@ -36,7 +36,7 @@ public class LR1AutoCheck extends LR1CheckBase {
         if (turret.present()) {
             if (ask("Is the turret ON its alignment mark (turned there by hand)?",
                     "YES = zero it there (180 deg) and test it, NO = skip the turret.")) {
-                turret.zeroOnMark();
+                turret.zeroOnMark(hw::refresh);
             }
         }
 

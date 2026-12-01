@@ -55,7 +55,7 @@ public class LR1LocalizationTest extends LinearOpMode {
                 loc.setAlliance(alliance);
             }
             if (gamepad1.xWasPressed()) {
-                turret.zeroOnMark();
+                turret.zeroOnMark(hw::refresh);
             }
             telemetry.addLine("LR1 LOCALIZATION + APRILTAG TEST - push the robot by hand");
             telemetry.addData("Alliance (LB)", alliance);
@@ -91,7 +91,7 @@ public class LR1LocalizationTest extends LinearOpMode {
                 msg = "resetToStart " + alliance;
             }
             if (gamepad1.xWasPressed()) {
-                turret.zeroOnMark();
+                turret.zeroOnMark(hw::refresh);
                 seek = false;
                 msg = "turret zeroed on the mark";
             }

@@ -137,7 +137,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
             hw.refresh();
             boolean still = Math.abs(turret.velDegS()) < 5.0;
             if (zeroHold.update(getRuntime(), gamepad1.x, still)) {
-                turret.zeroOnMark();
+                turret.zeroOnMark(hw::refresh);
                 gamepad1.rumble(300);
             }
             telemetry.addLine("LR1 AUTO " + alliance() + " (SKELETON - see TODOs)");
