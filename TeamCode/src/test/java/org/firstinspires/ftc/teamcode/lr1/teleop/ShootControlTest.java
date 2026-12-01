@@ -83,6 +83,7 @@ public class ShootControlTest {
         toFeeding();
         rpm = RPM * 0.95;                                    // first ball out: a dip
         loop(true, true, true, true);
+        loop(true, true, true, true);                        // the 2nd low reading confirms it
         assertTrue(s.dip());
         assertEquals(2, g.held());                           // count OUT
         rpm = RPM;
@@ -102,6 +103,7 @@ public class ShootControlTest {
         toFeeding();
         rpm = RPM * 0.95;
         loop(true, true, true, true);
+        loop(true, true, true, true);                        // the 2nd low reading confirms it
         rpm = RPM;
         loop(true, false, true, true);                       // e.g. a turret fault
         assertEquals(0.0, s.kickerPower(), 0);
@@ -119,6 +121,7 @@ public class ShootControlTest {
         toFeeding();
         rpm = RPM * 0.95;
         loop(true, true, true, true);                        // dip
+        loop(true, true, true, true);                        // the 2nd low reading confirms it
         assertTrue(s.dip());
         assertEquals(0.0, s.kickerPower(), 0);
         run(0.3, true, true, false, true);                   // flywheel recovering: not ready -> no feed, no grace
@@ -149,6 +152,7 @@ public class ShootControlTest {
         toFeeding();
         rpm = RPM * 0.95;
         loop(true, true, true, true);
+        loop(true, true, true, true);                        // the 2nd low reading confirms it
         assertEquals(0, g.held());
         assertEquals(BlockerSequence.State.CLOSING, s.seq.state());
         assertEquals(0.0, s.kickerPower(), 0);
