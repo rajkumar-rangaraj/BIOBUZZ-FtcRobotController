@@ -268,6 +268,10 @@ TeleOp VERIFY on the robot / field:
 * That Pedro leaves field coordinates in the Pinpoint after AUTO (else HOLD A in INIT on the start mark).
 * STOP with a ball in flight (bench): the blocker closes right after the feed stops - it must never pinch a ball.
 * Ready band: log getVelocity at a steady 2600 RPM; TODO decide on a 0.1 s mean speed (LR1Config).
+* Pinpoint velocity frame (the shot lead assumes FIELD-frame getVelX / getVelY): LR1 Localization + AprilTag Test, no
+  tag in view, push the robot SIDEWAYS at a fixed heading, then again at a heading 90 deg different - the "Pinpoint
+  vel" line must say "FIELD frame OK" both times; `locvel_*.csv` has getVelX / getVelY, heading and d(pos)/dt per loop.
+* TODO (robot tuning, review 4): back-off 40 -> ~12 ticks, blocker dwell 0.71 -> 0.30 s (`LR1Config`), after BL1 / with 4 balls.
 ## Unit tests
 
 `.\gradlew.bat :TeamCode:testDebugUnitTest --tests "org.firstinspires.ftc.teamcode.lr1.*"` (pure logic in `lr1.logic`
