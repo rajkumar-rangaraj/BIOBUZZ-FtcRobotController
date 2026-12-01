@@ -37,6 +37,7 @@ public class IntakeControl {
     private Run run = Run.IDLE;
     private double runT = 0, restUntil = -1, stallSince = Double.NaN, startTicks = Double.NaN, edgeTicks = Double.NaN;
     private int lastReading = -1;
+    private double lastGripT = -1e9;
     private boolean earlyDone = false;
     private String status = "idle";
 
@@ -67,9 +68,10 @@ public class IntakeControl {
                        double rollerVel) {
         boolean idxOk = Double.isFinite(idxTicks) && Double.isFinite(idxVel);
         status = g407.held() >= G407Counter.MAX_HELD ? "FULL (4 held)" : wantIntake ? "intake" : "idle";
-        // grip events only while the rollers pull IN
+        // grip events only while the rollers pull IN; a bigger step = two balls side by side (G407: 2 grips)
         if (rollerPower > 0 && Double.isFinite(rollerAmps) && gripDetector.update(t, rollerAmps, rollerVel)) {
-            g407.onGrip(t, 1);
+            g407.onGrip(t, gripDetector.lastStep() >= cfg.gripTwoBallA ? 2 : 1);
+            lastGripT = t;
         }
         if (!indexerFree) {
             abortRun(t, false);
@@ -126,11 +128,21 @@ public class IntakeControl {
         if (run == Run.RUNNING) {
             updateRun(t, inLoadRange, idxOk, idxTicks, idxVel, idxAmps, idxSent);
         }
-        // rollers: the counter decides (stopped while a pack check is pending / at 4 / reversing)
+        // rollers: the counter decides (stopped while a pack check is pending / at 4 / reversing); never pull IN
+        // while the indexer cannot take the ball (turret outside the LOAD RANGE / indexer missing) - review 1 Dec
         rollerPower = g407.rollerPower(t, wantIntake);
+        if (rollerPower > 0 && (!inLoadRange || !idxOk)) {
+            rollerPower = 0;
+            status = !idxOk ? "indexer missing: no intake" : "intake waits: turret outside the LOAD RANGE";
+        }
         if (run != Run.RUNNING && g407.packCheckWanted() && !status.startsWith("pack")) {
             status = "pack check pending";
         }
+    }
+
+    /** a roller grip was seen recently (the scoop must not move) */
+    public boolean gripActive(double t) {
+        return t - lastGripT < cfg.gripActiveS;
     }
 
     private void updateRun(double t, boolean inLoadRange, boolean idxOk, double ticks, double vel, double amps,

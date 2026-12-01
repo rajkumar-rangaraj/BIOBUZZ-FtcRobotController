@@ -55,10 +55,12 @@ public class SimMatchTest {
     private SimHarness movingShot(boolean lead) {
         TeleOpConfig cfg = new TeleOpConfig();
         cfg.leadEnabled = lead;
+        cfg.prespinDefault = true;                           // spun up before the run starts
         SimHarness s = new SimHarness(cfg, FieldConstants.Alliance.RED);
         s.preload(4);
+        s.sim.x -= 20;                                       // start beside the axis: cross it during the volley
         s.run(2.0);                                          // pre-spin + aim while still
-        s.sim.vx = 8.0;                                      // drive sideways past the CELL at 8 in/s
+        s.sim.vx = 10.0;                                     // drive sideways past the CELL at 10 in/s
         s.run(0.5);
         s.in.rt = 1.0;
         s.runUntil(8, () -> s.sim.fired == 4);

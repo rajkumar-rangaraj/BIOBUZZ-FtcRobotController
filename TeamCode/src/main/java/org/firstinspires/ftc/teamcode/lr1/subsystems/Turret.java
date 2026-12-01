@@ -7,6 +7,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretGuard;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
+import org.firstinspires.ftc.teamcode.lr1.logic.TurretZeroMemory;
 
 /**
  * The turret motor behind the v13 software limits. Every power goes through {@link TurretMath#limitPower} and the
@@ -25,16 +26,27 @@ public class Turret {
     private final DcMotorEx motor;
     private final TurretGuard guard = new TurretGuard();
     private final double initTicks;
-    private boolean zeroed = false;
+    private boolean zeroed = false, carried = false;
     private double lastPower = 0, lastAmps = Double.NaN;
 
+    /**
+     * The encoder is not reset at INIT: a zero made earlier in this power cycle (e.g. in AUTO) is carried over when the
+     * encoder still reads where it was last seen ({@link TurretZeroMemory}).
+     */
     public Turret(DcMotorEx motor) {
         this.motor = motor;
         this.initTicks = motor == null ? 0 : motor.getCurrentPosition();
+        carried = motor != null && TurretZeroMemory.carryOver(initTicks);
+        zeroed = carried;
     }
 
     public boolean present() {
         return motor != null;
+    }
+
+    /** the zero came from an earlier OpMode of this power cycle (AUTO) */
+    public boolean zeroCarried() {
+        return carried && zeroed;
     }
 
     /** the turret is ON the alignment mark right now (turned there by hand, motor at 0) */
@@ -47,6 +59,8 @@ public class Turret {
         motor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         guard.reset();
         zeroed = true;
+        carried = false;
+        TurretZeroMemory.zeroed();
     }
 
     public boolean zeroed() {
@@ -85,7 +99,13 @@ public class Turret {
         double deg = deg();
         lastAmps = readAmps ? LR1Hardware.amps(motor) : Double.NaN;
         double p = TurretMath.limitPower(deg, wanted, velDegS());
-        p = guard.update(t, p, motor.getCurrentPosition(), lastAmps, deg);
+        double ticks = motor.getCurrentPosition();
+        p = guard.update(t, p, ticks, lastAmps, deg);
+        if (guard.fault() == TurretGuard.Fault.JUMP || guard.fault() == TurretGuard.Fault.LIMIT) {
+            TurretZeroMemory.invalidate();                  // the next OpMode must not trust this zero
+        } else {
+            TurretZeroMemory.remember(ticks);
+        }
         LR1Hardware.power(motor, p);
         lastPower = p;
         return p;
@@ -136,6 +156,9 @@ public class Turret {
     public void stop() {
         LR1Hardware.power(motor, 0);
         lastPower = 0;
+        if (zeroed && motor != null) {
+            TurretZeroMemory.remember(motor.getCurrentPosition());   // turned by hand: the encoder still counts
+        }
     }
 
     public TurretGuard guard() {

@@ -213,17 +213,63 @@ public class TurretMathTest {
     }
 
     @Test
-    public void guardCurrentOnlyInTheSlowZone() {
+    public void guardCurrentAtEveryAngleFasterInTheSlowZone() {
         TurretGuard g = new TurretGuard();
-        for (int i = 0; i < 20; i++) {
-            g.update(i * 0.02, 0.1, i * 10, 3.0, 180);                 // high current mid-range: no fault
+        for (int i = 0; i < 10; i++) {
+            g.update(i * 0.02, 0.1, i * 10, 3.0, 180);                 // mid-range: a 0.18 s transient is allowed
         }
         assertFalse(g.faulted());
-        g.update(1.00, 0.1, 300, 2.5, 340);
-        g.update(1.06, 0.1, 310, 2.5, 341);
-        assertFalse(g.faulted());
-        g.update(1.11, 0.1, 320, 2.5, 342);
+        for (int i = 10; i < 20; i++) {
+            g.update(i * 0.02, 0.1, i * 10, 3.0, 180);                 // but not 0.25 s of it (review 1 Dec)
+        }
         assertEquals(TurretGuard.Fault.CURRENT, g.fault());
+        TurretGuard s = new TurretGuard();
+        s.update(1.00, 0.1, 300, 2.5, 340);
+        s.update(1.06, 0.1, 310, 2.5, 341);
+        assertFalse(s.faulted());
+        s.update(1.11, 0.1, 320, 2.5, 342);
+        assertEquals("slow zone: 0.1 s", TurretGuard.Fault.CURRENT, s.fault());
+        TurretGuard n = new TurretGuard();
+        n.update(2.00, 0.1, 0, 2.5, 340);
+        n.update(2.05, 0.1, 5, Double.NaN, 340);                     // not read: the timer keeps running
+        n.update(2.11, 0.1, 10, 2.5, 340);
+        assertEquals(TurretGuard.Fault.CURRENT, n.fault());
+    }
+
+    @Test
+    public void guardEncoderJumpLosesTheZero() {
+        TurretGuard g = new TurretGuard();
+        g.update(0.00, 0.0, 0, Double.NaN, 180);
+        g.update(0.02, 0.0, 10, Double.NaN, 183);
+        assertFalse(g.faulted());
+        g.update(0.04, 0.0, 10 - 300, Double.NaN, 80);              // 100 deg in 20 ms: a reset / bad read
+        assertEquals(TurretGuard.Fault.JUMP, g.fault());
+    }
+
+    @Test
+    public void turretZeroIsCarriedOnlyWhenTheEncoderDidNotMove() {
+        TurretZeroMemory.invalidate();
+        assertFalse(TurretZeroMemory.carryOver(0));                  // new power cycle: no zero
+        TurretZeroMemory.zeroed();
+        TurretZeroMemory.remember(120);
+        assertTrue("AUTO -> TeleOp, encoder where AUTO left it", TurretZeroMemory.carryOver(125));
+        TurretZeroMemory.remember(125);
+        assertFalse("encoder reset / turned while unpowered", TurretZeroMemory.carryOver(0));
+        assertFalse("once broken it stays broken", TurretZeroMemory.carryOver(125));
+        TurretZeroMemory.invalidate();
+    }
+
+    @Test
+    public void holdToConfirmNeedsTheFullHoldAndARelease() {
+        HoldToConfirm h = new HoldToConfirm(1.0);
+        assertFalse(h.update(0.0, true, true));                       // held from before: needs a release
+        assertFalse(h.update(2.0, true, true));
+        assertFalse(h.update(2.1, false, true));
+        assertFalse(h.update(2.2, true, true));
+        assertFalse(h.update(2.9, true, false));                      // not allowed: restarts
+        assertFalse(h.update(3.5, true, true));
+        assertTrue(h.update(4.5, true, true));
+        assertFalse("once per hold", h.update(6.0, true, true));
     }
 
     @Test

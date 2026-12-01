@@ -104,16 +104,19 @@ public class LR1Hardware {
     }
 
     /**
-     * Every motor's encoder is reset here, at every INIT - the TURRET too. The turret angle therefore never survives
-     * from one OpMode to the next (AUTO -> TeleOp included): every OpMode that moves the turret needs it turned back
-     * onto the alignment mark and zeroed (X) in INIT, and refuses to move it until then.
+     * Every motor encoder is reset here at every INIT - EXCEPT the turret's (review 1 Dec): its zero, made on the
+     * alignment mark in AUTO's INIT, must reach the TeleOp (nobody may touch the robot in between).
+     * lr1.subsystems.Turret carries it over through lr1.logic.TurretZeroMemory only when the encoder still reads where
+     * it was last seen; otherwise the turret is "not zeroed" and does not move.
      */
     private DcMotorEx motor(HardwareMap hw, String name, DcMotorSimple.Direction dir, DcMotor.ZeroPowerBehavior zpb) {
         DcMotorEx m = note(name, hw.tryGet(DcMotorEx.class, name));
         if (m != null) {
             m.setDirection(dir);
             m.setZeroPowerBehavior(zpb);
-            m.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+            if (!LR1Config.TURRET.equals(name)) {
+                m.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+            }
             m.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
             m.setPower(0);
         }

@@ -11,7 +11,8 @@ package org.firstinspires.ftc.teamcode.lr1.logic;
 public class DipDetector {
     public double dropFrac = 0.03;
     public double windowS = 0.10;
-    public double rearmFrac = 0.985;
+    /** re-arm level: BELOW the ready band (1.5 % + one count), so a ball fed at the edge of "ready" is still seen */
+    public double rearmFrac = 0.98;
     public double kickWindowS = 0.20;
 
     private static final int N = 32;

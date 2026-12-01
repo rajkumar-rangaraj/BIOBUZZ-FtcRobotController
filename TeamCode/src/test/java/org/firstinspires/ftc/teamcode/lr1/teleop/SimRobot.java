@@ -26,7 +26,7 @@ class SimRobot {
 
     // turret
     boolean turretZeroed = true;
-    double turretDeg = TurretMath.MARK_DEG;
+    double turretDeg = TurretMath.MARK_DEG, turretRate = 0;
 
     // flywheel
     double rpm = 0, rpmTarget = 0;
@@ -83,6 +83,7 @@ class SimRobot {
         in.hasTurret = in.hasShooter = in.hasIndexer = in.hasRollers = in.hasKicker = in.hasBlocker = in.hasScoop = true;
         in.turretZeroed = turretZeroed;
         in.turretDeg = turretZeroed ? turretDeg : Double.NaN;
+        in.turretVelDegS = turretRate;
         in.shooterRpm = rpm;
         in.shooterTargetRpm = rpmTarget;
         in.shooterReady = ready;
@@ -123,6 +124,7 @@ class SimRobot {
 
         // turret
         double tp = TurretMath.limitPower(turretDeg, o.turretLimp ? 0 : o.turretPower, Double.NaN);
+        turretRate = turretZeroed ? tp * 949.0 : 0;
         if (turretZeroed) {
             turretDeg += tp * 949.0 * dt;
         }

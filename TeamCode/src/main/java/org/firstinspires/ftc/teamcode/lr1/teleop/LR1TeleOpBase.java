@@ -9,6 +9,8 @@ import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.localization.LR1Localizer;
+import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
+import org.firstinspires.ftc.teamcode.lr1.logic.HoldToConfirm;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShotTable;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.ProtectedMotor;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.Shooter;
@@ -62,33 +64,41 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         }
         telemetry.setMsTransmissionInterval(100);
 
-        boolean lastX = false, lastA = false;
+        // INIT holds (review 1 Dec): a button already held when INIT starts must be released first
+        HoldToConfirm zeroHold = new HoldToConfirm(1.0), poseHold = new HoldToConfirm(1.0);
         while (opModeInInit()) {
             hw.refresh();
             loc.update();
-            if (gamepad1.x && !lastX) {
+            double now = getRuntime();
+            boolean turretStill = Math.abs(turret.velDegS()) < cfg.zeroStillDegS;
+            // X: only when the turret has NO zero in this power cycle (AUTO's zero is carried) and it is still
+            if (zeroHold.update(now, gamepad1.x, !turret.zeroed() && turretStill)) {
                 turret.zeroOnMark();
-                gamepad1.rumble(200);
+                gamepad1.rumble(300);
             }
-            if (gamepad1.a && !lastA) {
+            if (poseHold.update(now, gamepad1.a, true)) {
                 if (loc instanceof PinpointOnlyLocalizer) {
                     ((PinpointOnlyLocalizer) loc).calibrateAtStart();
                 } else {
                     loc.resetToStart();
                 }
-                gamepad1.rumble(200);
+                PoseSession.markValid("start mark confirmed in TeleOp INIT");
+                gamepad1.rumble(300);
             }
-            lastX = gamepad1.x;
-            lastA = gamepad1.a;
             telemetry.addLine("LR1 TeleOp " + alliance() + "  - one driver, gamepad 1");
             for (String l : TeleOpLogic.gamepadDiagram()) {
                 telemetry.addLine(l);
             }
-            telemetry.addLine("INIT: X = turret ON THE MARK (zero)   A = robot STILL on the start mark (pose)");
-            telemetry.addData("Turret", turret.present() ? (turret.zeroed() ? "zeroed" : "NOT ZEROED - turn onto the "
-                    + "mark, press X") : "missing");
-            telemetry.addData("Pose", "%.1f, %.1f in  %.0f deg  %s", loc.xIn(), loc.yIn(),
-                    Math.toDegrees(loc.headingRad()), loc.isHealthy() ? "healthy" : "UNHEALTHY");
+            telemetry.addLine("INIT: HOLD X 1 s = turret ON THE MARK (zero, only if none)   HOLD A 1 s = robot STILL "
+                    + "on the start mark (pose)");
+            telemetry.addData("Turret", !turret.present() ? "missing" : turret.zeroCarried() ? "zero carried from "
+                    + "AUTO / earlier OpMode" : turret.zeroed() ? "zeroed" : "NOT ZEROED - turn onto the mark, HOLD X"
+                    + (turretStill ? "" : " (turret moving)"));
+            telemetry.addData("Pose", "%.1f, %.1f in  %.0f deg  %s  (%s)", loc.xIn(), loc.yIn(),
+                    Math.toDegrees(loc.headingRad()), loc.isHealthy() ? "healthy" : "UNHEALTHY", PoseSession.source());
+            if (!PoseSession.valid()) {
+                telemetry.addLine("!! POSE NOT SET: robot on the start mark, HOLD A (else robot-centric, no auto-aim)");
+            }
             telemetry.addData("Start mark", FieldConstants.start(alliance()).toString());
             telemetry.addData("Localizer", loc.status());
             telemetry.addData("Not configured", hw.missingText());
@@ -146,7 +156,8 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             in.heading = loc.headingRad();
             in.vx = loc.vxInPerS();
             in.vy = loc.vyInPerS();
-            in.poseHealthy = loc.isHealthy();
+            // a "healthy" pose that was never set in this power cycle is (0, 0, 0): not usable (review 1 Dec #7)
+            in.poseHealthy = loc.isHealthy() && PoseSession.valid();
             in.hasTurret = turret.present();
             in.hasShooter = shooter.present();
             in.hasIndexer = indexer.present();
@@ -156,6 +167,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             in.hasScoop = hw.scoop != null;
             in.turretZeroed = turret.zeroed();
             in.turretDeg = turret.deg();
+            in.turretVelDegS = turret.velDegS();
             in.turretFault = turret.guard().faulted() ? turret.guard().reason() : null;
             in.shooterRpm = shooter.rpm();
             in.shooterTargetRpm = shooter.targetRpm();
@@ -175,9 +187,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             // ---------- one-shot requests ----------
             if (out.resetPoseToStart) {
                 loc.resetToStart();
-            }
-            if (out.resetHeading && Double.isFinite(loc.xIn()) && Double.isFinite(loc.yIn())) {
-                loc.resetTo(loc.xIn(), loc.yIn(), out.resetHeadingRad);
+                PoseSession.markValid("pose reset on the start mark (L3 + R3)");
             }
             if (out.clearFaults) {
                 shooter.resetFault();
@@ -188,15 +198,13 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 turret.zeroOnMark();
             }
 
-            // ---------- turret (limp = FLOAT so it can be turned by hand onto the mark) ----------
+            // ---------- turret (limp = FLOAT so it can be turned by hand onto the mark; never powered then) ----------
             if (out.turretLimp != limp && turret.motor() != null) {
                 turret.motor().setZeroPowerBehavior(out.turretLimp ? DcMotor.ZeroPowerBehavior.FLOAT
                         : DcMotor.ZeroPowerBehavior.BRAKE);
             }
             limp = out.turretLimp;
-            if (limp && out.turretJog != 0) {
-                turret.driveBench(t, out.turretJog);        // <= 0.15, guard on; unzeroed: +-20 deg window only
-            } else if (limp) {
+            if (limp) {
                 turret.stop();
             } else {
                 turret.drive(t, out.turretPower, out.readTurretAmps);

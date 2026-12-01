@@ -9,7 +9,7 @@ class SimHarness {
     final TeleOpLogic logic;
     final TeleOpLogic.Inputs in = new TeleOpLogic.Inputs();
     TeleOpLogic.Outputs out;
-    int rumbles = 0, poseResets = 0, headingResets = 0, zeroes = 0;
+    int rumbles = 0, poseResets = 0, zeroes = 0;
 
     SimHarness(TeleOpConfig cfg, FieldConstants.Alliance alliance) {
         this.cfg = cfg;
@@ -33,10 +33,6 @@ class SimHarness {
             sim.x = s.x;
             sim.y = s.y;
             sim.h = s.headingRad;
-        }
-        if (out.resetHeading) {
-            headingResets++;
-            sim.h = out.resetHeadingRad;
         }
         if (out.zeroTurret) {
             zeroes++;

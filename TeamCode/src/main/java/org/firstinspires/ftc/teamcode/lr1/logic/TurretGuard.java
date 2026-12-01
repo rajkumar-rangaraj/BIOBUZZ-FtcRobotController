@@ -9,19 +9,26 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  *       the power came on): unplugged / wrong port. Every deliberate power is >= 0.10 (seek / test friction floor), so
  *       the slow zone (0.15), the component test and aim corrections are watched, but a turret held by friction at
  *       a smaller power (speed-cap reduction) is not a fault;</li>
- *   <li>CURRENT: inside the slow zone, current > 2.0 A for 0.1 s (something pulls - the harness);</li>
- *   <li>LIMIT: measured angle more than 5 deg past a soft limit (wrong zero / lost counts).</li>
+ *   <li>CURRENT: current > 2.0 A for 0.1 s inside the slow zone, for {@link #ampsFreeS} (0.25 s, acceleration
+ *       transients; VERIFY on the robot) anywhere else (review 1 Dec: something pulls - the harness - at every
+ *       angle, e.g. with a wrong zero);</li>
+ *   <li>LIMIT: measured angle more than 5 deg past a soft limit (wrong zero / lost counts);</li>
+ *   <li>JUMP: the encoder moved more than the turret can (400 deg/s x dt + 10 deg) between two updates - a hub /
+ *       encoder reset or a bad read; the angle (and the zero) can no longer be trusted.</li>
  * </ul>
  * A fault means power 0 + BRAKE + rumble; the caller shows {@link #reason()}. Pure Java.
  */
 public class TurretGuard {
-    public enum Fault { NONE, ENCODER, CURRENT, LIMIT }
+    public enum Fault { NONE, ENCODER, CURRENT, LIMIT, JUMP }
 
     public static final double OVERRUN_DEG = 5.0;
+    public static final double JUMP_DEG_S = 400.0, JUMP_MARGIN_DEG = 10.0;
+    /** the current rule outside the slow zone needs this long above the limit */
+    public double ampsFreeS = 0.25;
 
     private Fault fault = Fault.NONE;
     private double encSince = Double.NaN, ampSince = Double.NaN;
-    private double encStartTicks = 0;
+    private double encStartTicks = 0, lastT = Double.NaN, lastTicks = Double.NaN;
     private boolean encStartup = false;
 
     /**
@@ -36,6 +43,15 @@ public class TurretGuard {
         if (fault != Fault.NONE) {
             return 0;
         }
+        if (!Double.isNaN(lastTicks) && Double.isFinite(ticks) && t > lastT) {
+            double maxTicks = (JUMP_DEG_S * Math.min(0.5, t - lastT) + JUMP_MARGIN_DEG) * TurretMath.TICKS_PER_DEG;
+            if (Math.abs(ticks - lastTicks) > maxTicks) {
+                fault = Fault.JUMP;
+                return 0;
+            }
+        }
+        lastT = t;
+        lastTicks = ticks;
         if (deg > TurretMath.MAX_DEG + OVERRUN_DEG || deg < TurretMath.MIN_DEG - OVERRUN_DEG) {
             fault = Fault.LIMIT;
             return 0;
@@ -57,16 +73,20 @@ public class TurretGuard {
         } else {
             encSince = Double.NaN;
         }
-        boolean high = !Double.isNaN(amps) && amps > LR1Config.TURRET_LIMIT_AMPS && TurretMath.inSlowZone(deg);
-        if (high) {
-            if (Double.isNaN(ampSince)) {
-                ampSince = t;
-            } else if (t - ampSince >= LR1Config.TURRET_LIMIT_AMPS_S) {
-                fault = Fault.CURRENT;
-                return 0;
+        // NaN = not read this loop: keep the timer as it is (reads may be throttled)
+        if (!Double.isNaN(amps)) {
+            boolean high = amps > LR1Config.TURRET_LIMIT_AMPS;
+            double needS = TurretMath.inSlowZone(deg) ? LR1Config.TURRET_LIMIT_AMPS_S : ampsFreeS;
+            if (high) {
+                if (Double.isNaN(ampSince)) {
+                    ampSince = t;
+                } else if (t - ampSince >= needS) {
+                    fault = Fault.CURRENT;
+                    return 0;
+                }
+            } else {
+                ampSince = Double.NaN;
             }
-        } else {
-            ampSince = Double.NaN;
         }
         return power;
     }
@@ -81,9 +101,10 @@ public class TurretGuard {
 
     public String reason() {
         switch (fault) {
-            case ENCODER: return "TURRET ENC: power on but the encoder did not move - check E-TUR (CH enc 2)";
-            case CURRENT: return "TURRET LIMIT: > 2 A near a soft limit - harness pulling?";
+            case ENCODER: return "TURRET ENC: power on but the encoder did not move - check E-TUR (EH enc 2)";
+            case CURRENT: return "TURRET CURRENT: > 2 A - harness pulling / turret blocked?";
             case LIMIT: return "TURRET PAST LIMIT: re-zero on the alignment mark";
+            case JUMP: return "TURRET ENCODER JUMP: hub / encoder reset - the zero is lost, re-zero on the mark";
             default: return "ok";
         }
     }
@@ -92,5 +113,7 @@ public class TurretGuard {
         fault = Fault.NONE;
         encSince = Double.NaN;
         ampSince = Double.NaN;
+        lastT = Double.NaN;
+        lastTicks = Double.NaN;
     }
 }

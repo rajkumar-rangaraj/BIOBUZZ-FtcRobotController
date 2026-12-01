@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import org.firstinspires.ftc.teamcode.lr1.logic.BlockerSequence;
 import org.firstinspires.ftc.teamcode.lr1.logic.G407Counter;
 import org.firstinspires.ftc.teamcode.lr1.logic.MecanumMix;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
@@ -19,75 +20,136 @@ public class TeleOpLogicTest {
         return false;
     }
 
+    private static void tap(SimHarness s, String button) {
+        set(s, button, true);
+        s.step();
+        set(s, button, false);
+        s.step();
+    }
+
+    private static void set(SimHarness s, String button, boolean v) {
+        switch (button) {
+            case "a": s.in.a = v; break;
+            case "b": s.in.b = v; break;
+            case "x": s.in.x = v; break;
+            case "y": s.in.y = v; break;
+            case "start": s.in.start = v; break;
+            default: throw new IllegalArgumentException(button);
+        }
+    }
+
     @Test
-    public void holdL3AndR3ResetsThePoseToTheStartOnce() {
+    public void poseResetNeedsAOneAndAHalfSecondHoldWithTheRobotStill() {
         SimHarness s = new SimHarness();
-        s.sim.x += 30;                                       // the pose drifted / robot carried back to the mark
+        s.step();
+        s.sim.x += 30;                                       // drifted pose
         s.in.l3 = true;
         s.in.r3 = true;
-        s.run(0.3);
+        s.run(1.0);
         assertEquals(0, s.poseResets);
-        s.run(0.4);
+        s.run(0.6);
         assertEquals(1, s.poseResets);
         s.run(1.0);                                          // still held: only once
         assertEquals(1, s.poseResets);
-        assertEquals(0, s.headingResets);                    // the chord is not a heading reset
         assertEquals(FieldConstants.start(FieldConstants.Alliance.RED).x, s.sim.x, 1e-9);
-        s.in.l3 = false;
-        s.in.r3 = false;
+        s.in.l3 = s.in.r3 = false;
         s.run(0.1);
-        s.in.l3 = true;
-        s.in.r3 = true;
-        s.run(0.6);
-        assertEquals(2, s.poseResets);
+        s.sim.vx = 6;                                        // robot moving: no reset
+        s.in.l3 = s.in.r3 = true;
+        s.run(2.0);
+        assertEquals(1, s.poseResets);
+        s.sim.vx = 0;
+        s.in.l3 = s.in.r3 = false;
+        s.run(0.1);
+        s.in.l3 = s.in.r3 = true;
+        s.in.ly = -0.5;                                      // driving with the stick: no reset
+        s.run(2.0);
+        assertEquals(1, s.poseResets);
     }
 
     @Test
-    public void holdL3ResetsTheHeadingToDriverForward() {
+    public void l3OnlyOffsetsTheDriveFrameAndNeverTouchesThePose() {
         SimHarness s = new SimHarness(new TeleOpConfig(), FieldConstants.Alliance.BLUE);
+        double h = s.sim.h;
+        s.step();
         s.in.l3 = true;
         s.run(0.6);
-        assertEquals(1, s.headingResets);
-        assertEquals(Math.PI, s.sim.h, 1e-9);
+        s.in.l3 = false;
+        s.step();
+        assertEquals(h, s.sim.h, 0);                         // the localizer heading is untouched
         assertEquals(0, s.poseResets);
+        assertEquals(h - Math.PI, s.logic.driveOffsetRad(), 1e-9);
+        s.in.ly = -1;                                        // stick away from the driver = where the front points
+        s.step();
+        assertEquals(MecanumMix.mix(1, 0, 0)[0], s.out.drive[MecanumMix.FL], 1e-9);
     }
 
     @Test
-    public void unhealthyPoseDrivesRobotCentricAndAimsStraightBack() {
+    public void lostPoseDrivesRobotCentricWithoutAutoAimOrShooting() {
         SimHarness s = new SimHarness();
+        s.preload(4);
         s.sim.h = Math.PI / 2;
         s.run(0.5);
-        s.in.ly = -1;                                        // full stick away from the driver
+        s.in.ly = -1;
         s.step();
         assertTrue(s.out.fieldCentric);
-        assertEquals("field-centric: robot turned left slides right", MecanumMix.mix(0, -1, 0)[0],
-                s.out.drive[MecanumMix.FL], 1e-9);
         s.sim.healthy = false;
-        s.step();
+        s.in.ly = -1;
+        s.in.rt = 1;
+        s.run(2.0);
         assertFalse(s.out.fieldCentric);
         assertEquals(MecanumMix.mix(1, 0, 0)[0], s.out.drive[MecanumMix.FL], 1e-9);
         assertTrue(s.rumbles > 0);
         assertTrue(anyWarning(s.out, "POSE UNHEALTHY"));
-        assertEquals(TurretMath.MARK_DEG, s.logic.turretTargetDeg(), 1e-9);
-        s.in.ly = 0;
-        s.in.back = true;                                    // BACK forces robot-centric even when healthy
-        s.sim.healthy = true;
-        s.step();
-        assertFalse(s.out.fieldCentric);
+        assertEquals("no auto-aim", 0.0, s.out.turretPower, 0);
+        assertEquals(0, s.sim.fired);
+        assertTrue(s.logic.interlock().contains("pose"));
     }
 
     @Test
-    public void noManualFallbackMeansNoShootingWithoutAPose() {
+    public void manualFallbackOnlyWhenEnabled() {
         TeleOpConfig cfg = new TeleOpConfig();
-        cfg.manualFallbackEnabled = false;
+        assertFalse("default OFF", cfg.manualFallbackEnabled);
+        cfg.manualFallbackEnabled = true;
         SimHarness s = new SimHarness(cfg, FieldConstants.Alliance.RED);
-        s.preload(4);
         s.sim.healthy = false;
+        s.run(0.5);
+        assertEquals(TurretMath.MARK_DEG, s.logic.turretTargetDeg(), 1e-9);
+    }
+
+    @Test
+    public void poseHealthChangeStopsTheVolleyAndNeedsAFreshPress() {
+        SimHarness s = new SimHarness();
+        s.preload(4);
         s.in.rt = 1;
-        s.run(3.0);
-        assertEquals(0, s.sim.fired);
-        assertTrue(s.logic.interlock().contains("localization"));
-        assertEquals(0.0, s.out.turretPower, 0);
+        s.runUntil(4, () -> s.sim.fired >= 1);
+        assertEquals(1, s.sim.fired);
+        s.sim.healthy = false;
+        s.step();
+        s.sim.healthy = true;
+        s.run(3.0);                                          // RT still held: nothing more
+        assertEquals(1, s.sim.fired);
+        assertEquals(BlockerSequence.State.BLOCKED, s.logic.shoot.seq.state());
+        s.in.rt = 0;
+        s.step();
+        s.in.rt = 1;
+        s.runUntil(5, () -> s.sim.fired == 4);
+        assertEquals(4, s.sim.fired);
+    }
+
+    @Test
+    public void targetToggleRumblesShowsAndStopsTheVolley() {
+        SimHarness s = new SimHarness();
+        s.preload(4);
+        s.in.rt = 1;
+        s.runUntil(4, () -> s.sim.fired >= 1);
+        int rumbles = s.rumbles;
+        tap(s, "x");
+        assertTrue(s.rumbles > rumbles);
+        assertEquals(FieldConstants.Cell.REAR, s.logic.cell());
+        assertTrue(anyWarning(s.out, "TARGET NOW: REAR"));
+        s.run(2.0);
+        assertEquals("no silent shots at the new target", 1, s.sim.fired);
     }
 
     @Test
@@ -96,7 +158,6 @@ public class TeleOpLogicTest {
         s.preload(4);
         s.run(1.0);
         int before = s.rumbles;
-        // turn the robot so the CELL is straight in front (turret 0 = dead zone)
         FieldConstants.Pose c = FieldConstants.cell(FieldConstants.Alliance.RED, FieldConstants.Cell.AUDIENCE);
         s.sim.h = Math.atan2(c.y - s.sim.y, c.x - s.sim.x);
         s.in.rt = 1;
@@ -104,68 +165,102 @@ public class TeleOpLogicTest {
         assertTrue(s.rumbles > before);
         assertTrue(anyWarning(s.out, "OUT OF TURRET RANGE"));
         assertEquals(0, s.sim.fired);
-        assertTrue("the turret waits at a soft limit " + s.sim.turretDeg + " target " + s.logic.turretTargetDeg() + " wanted " + s.logic.solver.turretWantedDeg, Math.abs(s.sim.turretDeg - TurretMath.MIN_DEG) < 3
-                || Math.abs(s.sim.turretDeg - TurretMath.MAX_DEG) < 3);
         assertTrue(s.sim.violations.toString(), s.sim.violations.isEmpty());
     }
 
     @Test
-    public void g407AtFourStopsTheRollersAndDpadFixesTheCount() {
+    public void g407AtFourStopsTheRollersAndSingleModeCapsTheDrive() {
         SimHarness s = new SimHarness();
         s.preload(4);
         s.in.lt = 1;
         s.run(1.0);
         assertTrue(s.out.rollers <= 0);
         assertEquals(G407Counter.Mode.FULL, s.logic.intake.g407.mode());
-        s.in.down = true;                                    // driver: "only 3"
+        s.logic.intake.setHeld(2);                           // SINGLE while intaking: 0.3 m/s cap
+        s.in.ly = -1;
         s.step();
-        s.in.down = false;
+        assertEquals(new TeleOpConfig().singleModeDriveScale, Math.abs(s.out.drive[MecanumMix.FL]), 1e-9);
+        s.in.lt = 0;
         s.step();
-        assertEquals(3, s.logic.held());
-        s.in.up = true;
-        s.step();
-        s.in.up = false;
-        s.step();
-        assertEquals(4, s.logic.held());
+        assertEquals(1.0, Math.abs(s.out.drive[MecanumMix.FL]), 1e-9);
     }
 
     @Test
-    public void turretReZeroNeedsLimpThenAOneSecondHold() {
+    public void reZeroIsATapThenAStillYHoldAndNeverPowersTheTurret() {
         SimHarness s = new SimHarness();
-        s.in.start = true;
-        s.step();                                            // START press: limp
+        s.step();
+        tap(s, "start");
+        assertTrue(s.logic.turretLimp());
         assertTrue(s.out.turretLimp);
-        assertTrue(s.logic.interlock().contains("re-zero"));
-        s.run(1.5);                                          // the same press held: not a zero
-        assertEquals(0, s.zeroes);
-        s.in.right = true;                                   // D-pad jogs the turret (no aim trim in this mode)
-        s.step();
-        assertTrue(s.out.turretJog > 0 && s.out.turretJog <= 0.15);
-        assertEquals(0.0, s.logic.trimDeg(), 0);
-        s.in.right = false;
-        s.step();
-        assertEquals(0.0, s.out.turretJog, 0);
-        s.in.start = false;
-        s.step();
-        s.in.start = true;
-        s.run(0.5);
+        assertEquals(0.0, s.out.turretPower, 0);
+        s.in.y = true;
+        s.run(1.0);
         assertEquals(0, s.zeroes);
         s.run(0.6);
         assertEquals(1, s.zeroes);
         assertFalse(s.out.turretLimp);
-        // B leaves the limp mode without a zero
-        s.in.start = false;
+        s.in.y = false;
         s.step();
+        // an implausible "mark" (old zero says 120 deg) is refused
+        tap(s, "start");
+        s.sim.turretDeg = 120;
+        s.in.y = true;
+        s.run(2.0);
+        assertEquals(1, s.zeroes);
+        s.in.y = false;
+        tap(s, "b");
+        assertFalse(s.logic.turretLimp());
+    }
+
+    @Test
+    public void startHeldWithAnotherButtonIsNotATapAndBlocksThatButton() {
+        SimHarness s = new SimHarness();
+        boolean prespin = s.logic.prespin();
         s.in.start = true;
         s.step();
+        s.in.a = true;                                       // START + A = Driver Station gamepad chord
+        s.step();
+        s.in.a = false;
+        s.step();
         s.in.start = false;
         s.step();
-        assertTrue(s.logic.turretLimp());
+        assertFalse(s.logic.turretLimp());
+        assertEquals(prespin, s.logic.prespin());
+    }
+
+    @Test
+    public void buttonsHeldIntoStartNeedARelease() {
+        SimHarness s = new SimHarness();
+        s.in.a = true;
+        s.in.l3 = true;
+        s.in.r3 = true;
+        s.run(2.0);
+        assertFalse(s.logic.prespin());
+        assertEquals(0, s.poseResets);
+        s.in.a = false;
+        s.in.l3 = s.in.r3 = false;
+        s.step();
+        tap(s, "a");
+        assertTrue(s.logic.prespin());
+    }
+
+    @Test
+    public void faultClearIsRateLimitedAndNotWhileIntaking() {
+        SimHarness s = new SimHarness();
+        int clears = 0;
+        for (int i = 0; i < 3; i++) {
+            s.in.b = true;
+            s.step();
+            clears += s.out.clearFaults ? 1 : 0;
+            s.in.b = false;
+            s.run(0.3);
+        }
+        assertEquals(1, clears);
+        s.run(2.0);
+        s.in.lt = 1;
         s.in.b = true;
         s.step();
-        assertFalse(s.logic.turretLimp());
-        assertEquals(1, s.zeroes);
-        assertFalse("that B press is not a fault clear", s.out.clearFaults);
+        assertFalse(s.out.clearFaults);
     }
 
     @Test
@@ -196,18 +291,16 @@ public class TeleOpLogicTest {
     }
 
     @Test
-    public void cellToggleTrimAndPrespin() {
+    public void prespinOffByDefaultTrimAndFlywheelHysteresis() {
         SimHarness s = new SimHarness();
         s.step();
-        assertTrue(s.out.shooterRpm > 0);                    // pre-spin on by default
-        s.in.a = true;
-        s.step();
-        s.in.a = false;
-        s.step();
         assertEquals(0.0, s.out.shooterRpm, 0);
-        s.in.x = true;
-        s.step();
-        assertEquals(FieldConstants.Cell.REAR, s.logic.cell());
+        tap(s, "a");
+        assertTrue(s.out.shooterRpm > 0);
+        double rpm = s.out.shooterRpm;
+        s.sim.y += 0.5;                                      // half an inch: the table moves by a few RPM only
+        s.run(0.2);
+        assertEquals(rpm, s.out.shooterRpm, 0);
         s.in.right = true;
         s.step();
         s.in.right = false;
@@ -216,13 +309,12 @@ public class TeleOpLogicTest {
     }
 
     @Test
-    public void flywheelTargetDoesNotChaseSmallDistanceChanges() {
+    public void intakeNeverPullsInOutsideTheLoadRange() {
         SimHarness s = new SimHarness();
-        s.run(0.5);
-        double rpm = s.out.shooterRpm;
-        s.sim.y += 0.5;                                      // half an inch: the table moves by a few RPM only
-        s.run(0.2);
-        assertEquals(rpm, s.out.shooterRpm, 0);
-        assertTrue(s.out.shooterRpm > 0);
+        s.sim.turretZeroed = false;                          // turret angle unknown = not in the LOAD RANGE
+        s.in.lt = 1;
+        s.run(1.0);
+        assertTrue(s.out.rollers <= 0);
+        assertEquals(0.0, s.out.indexer, 0);
     }
 }

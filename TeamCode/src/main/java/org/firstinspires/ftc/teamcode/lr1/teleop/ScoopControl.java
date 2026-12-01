@@ -4,22 +4,25 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 
 /**
  * Scoop deploy / stow on a DOUBLE press (two presses within {@link TeleOpConfig#scoopDoublePressS}: a single bump
- * never swings the 170 deg scoop). Pure Java (unit tested).
+ * never swings the 170 deg scoop). Pure Java (unit tested). Review 1 Dec:
  * <ul>
- *   <li>DEPLOY only with held == 0 (SOFTWARE_PLAN FLOWER inhibit: the scoop lifts the whole stack) and not while
- *       shooting; the servo drives onto the deploy-stop screw for SCOOP_MOVE_S, then its PWM goes OFF (it rests
- *       on the stop, never pushes into the floor);</li>
- *   <li>STOW any time: the servo keeps HOLDING STOW (PWM on), as after the component test;</li>
- *   <li>start: assumed stowed, not driven (nothing moves until the driver asks).</li>
+ *   <li>any move only with the robot slow (sticks idle and, with a pose, < 2 in/s and < 10 deg/s), no roller grip
+ *       in the last 0.6 s and not shooting; while it moves ({@link #moving()}) the TeleOp does not feed;</li>
+ *   <li>start state UNKNOWN (it may be anywhere, PWM state unknown): the first command is always STOW (up, away from
+ *       the floor; a position servo cannot be slowed without knowing where it is, so the swing is the normal one);
+ *       deploy is refused until it has been stowed once;</li>
+ *   <li>DEPLOY only with held == 0 (SOFTWARE_PLAN FLOWER inhibit: the scoop lifts the whole stack); the servo drives
+ *       onto the deploy-stop screw for SCOOP_MOVE_S, then its PWM goes OFF (it rests on the stop);</li>
+ *   <li>STOW: the servo keeps HOLDING STOW (PWM on), as after the component test.</li>
  * </ul>
  */
 public class ScoopControl {
-    public enum State { STOWED_IDLE, DEPLOYING, DEPLOYED, STOWING, STOWED }
+    public enum State { UNKNOWN, DEPLOYING, DEPLOYED, STOWING, STOWED }
 
     public enum Cmd { NONE, DEPLOY, STOW, PWM_OFF }
 
     private final TeleOpConfig cfg;
-    private State state = State.STOWED_IDLE;
+    private State state = State.UNKNOWN;
     private double stateT = 0, lastPressT = -1e9;
     private String refused = "";
 
@@ -28,10 +31,13 @@ public class ScoopControl {
     }
 
     /**
-     * @param pressed  the scoop button was pressed this loop (edge)
+     * @param pressed    the scoop button was pressed this loop (edge)
+     * @param shooting   a volley runs / SHOOT is held
+     * @param robotSlow  sticks idle and the robot (nearly) still
+     * @param gripActive a roller grip was seen recently
      * @return what to do to the servo THIS loop (NONE = leave it)
      */
-    public Cmd update(double t, boolean pressed, int held, boolean shooting) {
+    public Cmd update(double t, boolean pressed, int held, boolean shooting, boolean robotSlow, boolean gripActive) {
         Cmd out = Cmd.NONE;
         if (state == State.DEPLOYING && t - stateT >= LR1Config.SCOOP_MOVE_S) {
             state = State.DEPLOYED;
@@ -49,8 +55,24 @@ public class ScoopControl {
             return out;
         }
         lastPressT = -1e9;
-        boolean down = state == State.DEPLOYING || state == State.DEPLOYED;
-        if (down) {
+        if (moving()) {
+            refused = "SCOOP: still moving";
+            return out;
+        }
+        if (shooting) {
+            refused = "SCOOP: not while shooting";
+            return out;
+        }
+        if (!robotSlow) {
+            refused = "SCOOP: stop the robot first (sticks idle)";
+            return out;
+        }
+        if (gripActive) {
+            refused = "SCOOP: a ball is in the rollers' grip";
+            return out;
+        }
+        boolean stow = state == State.UNKNOWN || state == State.DEPLOYED;
+        if (stow) {
             state = State.STOWING;
             stateT = t;
             refused = "";
@@ -60,14 +82,15 @@ public class ScoopControl {
             refused = "SCOOP: " + held + " held - only with 0 (G407: it lifts the stack)";
             return out;
         }
-        if (shooting) {
-            refused = "SCOOP: not while shooting";
-            return out;
-        }
         refused = "";
         state = State.DEPLOYING;
         stateT = t;
         return Cmd.DEPLOY;
+    }
+
+    /** the servo is swinging (no feed meanwhile) */
+    public boolean moving() {
+        return state == State.DEPLOYING || state == State.STOWING;
     }
 
     public State state() {

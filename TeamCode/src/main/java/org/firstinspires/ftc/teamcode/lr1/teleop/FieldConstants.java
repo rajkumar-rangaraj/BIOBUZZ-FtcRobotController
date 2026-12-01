@@ -58,13 +58,14 @@ public final class FieldConstants {
     public static final Pose RED_CELL_REAR = new Pose(CENTRE_IN - 12.5, CENTRE_IN + 16.5, Math.PI / 2);
 
     /**
-     * RED start mark: AutoField.START_CELL_WALL = intake bumper against the audience wall in front of the up CELL,
-     * centre frame (-12.7, -70.5 + 9.0), facing the audience (-90 deg; shooter + turret toward the CELL). Uses the
-     * 9 in half length of an 18 in robot. VERIFY the LR1 bumper-to-centre distance and the tape mark.
+     * RED start mark = lr1.localization.StartPoses (the ONE start-pose source, review 1 Dec: AUTO, the fused
+     * localizer's resetToStart and this TeleOp all use it): intake bumper against the audience wall in front of the up
+     * CELL, facing the audience, tracking centre 9.86 in (CAD 240 + 10.5 mm) off the wall. VERIFY on the tape mark.
      */
-    public static final double ROBOT_HALF_LENGTH_IN = 9.0;
-    public static final Pose RED_START = new Pose(CENTRE_IN - 12.7, CENTRE_IN - 70.5 + ROBOT_HALF_LENGTH_IN,
-            -Math.PI / 2);
+    public static final Pose RED_START = new Pose(
+            org.firstinspires.ftc.teamcode.lr1.localization.StartPoses.RED_X,
+            org.firstinspires.ftc.teamcode.lr1.localization.StartPoses.RED_Y,
+            org.firstinspires.ftc.teamcode.lr1.localization.StartPoses.RED_HEADING);
 
     /** the target CELL for an alliance; {@link Pose#headingRad} = the direction its opening faces (out of the CELL) */
     public static Pose cell(Alliance a, Cell c) {

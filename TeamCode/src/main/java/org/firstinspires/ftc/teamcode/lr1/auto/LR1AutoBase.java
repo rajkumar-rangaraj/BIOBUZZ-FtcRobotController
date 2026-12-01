@@ -12,9 +12,13 @@ import org.firstinspires.ftc.teamcode.auto.AutoField;
 import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+import org.firstinspires.ftc.teamcode.lr1.localization.LocalizationConfig;
+import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
+import org.firstinspires.ftc.teamcode.lr1.localization.StartPoses;
 import org.firstinspires.ftc.teamcode.lr1.logic.AimGate;
 import org.firstinspires.ftc.teamcode.lr1.logic.AutoFlow;
 import org.firstinspires.ftc.teamcode.lr1.logic.BlockerSequence;
+import org.firstinspires.ftc.teamcode.lr1.logic.HoldToConfirm;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShootInterlock;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShotTable;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
@@ -71,6 +75,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
     private final ShotTable table = ShotTable.lr1();
     private final ElapsedTime clock = new ElapsedTime();
     private double backOffStart = Double.NaN;
+    private boolean poseGoodAtEnd = false;
     private CsvLog log;
 
     @Override
@@ -84,6 +89,9 @@ public abstract class LR1AutoBase extends LinearOpMode {
             if (follower != null) {
                 follower.stop();
                 follower.drivetrain.stop();
+            }
+            if (poseGoodAtEnd) {
+                PoseSession.markValid("LR1 AUTO ended with a healthy pose (VERIFY Pedro leaves field coordinates)");
             }
             if (log != null) {
                 log.close();
@@ -106,7 +114,11 @@ public abstract class LR1AutoBase extends LinearOpMode {
             pedroProblem = "Pedro NOT TUNED (LR1PedroConstants.FORESIGHT_TUNED): AUTO does not drive; it shoots from "
                     + "the start pose only if the interlocks pass";
         }
-        AutoField.Pose start = AutoField.START_CELL_WALL.forAlliance(alliance());
+        // ONE start pose source (review 1 Dec #7): lr1.localization.StartPoses (CAD: tracking centre 9.86 in off the
+        // wall) - the same pose the TeleOp's resetToStart uses. VERIFY on the tape mark.
+        AutoField.Pose start = new AutoField.Pose(StartPoses.RED_X - LocalizationConfig.PEDRO_OFFSET_IN,
+                StartPoses.RED_Y - LocalizationConfig.PEDRO_OFFSET_IN, Math.toDegrees(StartPoses.RED_HEADING))
+                .forAlliance(alliance());
         AutoField.Pose park = AutoField.slot(AutoField.Slot.A).forAlliance(alliance());
         AutoField.Pose aim = CELL_AIM.forAlliance(alliance());
         if (hw.blocker != null) {
@@ -115,15 +127,19 @@ public abstract class LR1AutoBase extends LinearOpMode {
         log = new CsvLog("auto", "t", "step", "x", "y", "headingDeg", "turretDeg", "rpm", "targetRpm", "blocker",
                 "shots", "turretAmps", "indexerAmps", "noShootReason");
 
+        // X: a deliberate 1 s hold with the turret still (a button held from before must be released first)
+        HoldToConfirm zeroHold = new HoldToConfirm(1.0);
         while (opModeInInit()) {
             hw.refresh();
-            if (gamepad1.xWasPressed()) {
+            boolean still = Math.abs(turret.velDegS()) < 5.0;
+            if (zeroHold.update(getRuntime(), gamepad1.x, still)) {
                 turret.zeroOnMark();
-                gamepad1.rumble(200);
+                gamepad1.rumble(300);
             }
             telemetry.addLine("LR1 AUTO " + alliance() + " (SKELETON - see TODOs)");
-            telemetry.addLine("Place: CELL-wall start, facing the audience (BIOBUZZ placeholder pose)");
-            telemetry.addData("Turret", turret.zeroed() ? "zeroed on the mark" : "turn it onto the mark, press X");
+            telemetry.addLine("Place: CELL-wall start mark, facing the audience (StartPoses)");
+            telemetry.addData("Turret", turret.zeroCarried() ? "zero carried (check the lines; HOLD X 1 s to re-zero)"
+                    : turret.zeroed() ? "zeroed on the mark" : "turn it onto the mark, HOLD X 1 s");
             String why = interlock();
             if (why == null && follower == null) {
                 why = "NO SHOOTING: no localization (Pedro follower did not start)";
@@ -141,6 +157,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
         }
         clock.reset();
         boolean drive = follower != null && LR1PedroConstants.FORESIGHT_TUNED;
+        PoseSession.invalidate("AUTO running");
         if (follower != null) {
             follower.setPose(pedro(start));
         }
@@ -170,6 +187,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
                 stopDriving();
                 blocker.cancel();
             }
+            // the TeleOp may trust the Pinpoint pose only if AUTO ends with a healthy, never-faulted localization
+            poseGoodAtEnd = healthyNow && step != AutoFlow.Step.LOCALIZATION_FAULT;
             // unhealthy but not latched yet (debounce): hold still in the current step - no step change, no feed,
             // no driving; a path in progress is cancelled and restarted from the real pose once healthy again
             boolean locWait = AutoFlow.waitForLocalization(health, locFault);
