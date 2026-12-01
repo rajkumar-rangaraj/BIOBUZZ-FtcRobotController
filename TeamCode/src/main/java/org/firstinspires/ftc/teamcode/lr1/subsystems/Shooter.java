@@ -27,6 +27,7 @@ public class Shooter {
     public Shooter(DcMotorEx motor) {
         this.motor = motor;
         gate.tolFrac = LR1Config.SHOOTER_READY_TOL;
+        gate.tolAbs = LR1Config.SHOOTER_READY_TOL_ABS_RPM;
         gate.holdS = LR1Config.SHOOTER_READY_HOLD_S;
     }
 

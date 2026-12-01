@@ -167,7 +167,7 @@ public class IntakeControl {
             if (Double.isNaN(stallSince)) {
                 stallSince = t;
             } else if (t - stallSince >= cfg.packStallS) {
-                finish(t, reading(ticks, true));
+                finish(t, reading(ticks, true), true);
                 return;
             }
         } else {
@@ -176,7 +176,7 @@ public class IntakeControl {
         if (age >= cfg.packMaxRunS) {
             int n = reading(ticks, false);
             if (n >= 0) {
-                finish(t, n);
+                finish(t, n, false);
             } else {
                 abortRun(t, true);
                 status = "pack check: no stall - retrying";
@@ -211,9 +211,9 @@ public class IntakeControl {
         return (int) Math.max(1, Math.min(G407Counter.MAX_HELD + 1, k));
     }
 
-    private void finish(double t, int n) {
+    private void finish(double t, int n, boolean stalled) {
         lastReading = n;
-        g407.onPackReading(t, n);
+        g407.onPackReading(t, n, stalled);       // only a real stall may lower held (after a recheck)
         indexerPower = 0;
         run = Run.REST;
         restUntil = t + cfg.packRestS;

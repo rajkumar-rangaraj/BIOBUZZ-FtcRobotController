@@ -55,6 +55,7 @@ class SimRobot {
     SimRobot(TeleOpConfig cfg) {
         this.cfg = cfg;
         gate.tolFrac = LR1Config.SHOOTER_READY_TOL;
+        gate.tolAbs = LR1Config.SHOOTER_READY_TOL_ABS_RPM;
         gate.holdS = LR1Config.SHOOTER_READY_HOLD_S;
         idxGuard.stallPower = LR1Config.INDEXER_STALL_POWER;
         FieldConstants.Pose s = FieldConstants.start(FieldConstants.Alliance.RED);
@@ -83,6 +84,7 @@ class SimRobot {
         in.turretZeroed = turretZeroed;
         in.turretDeg = turretZeroed ? turretDeg : Double.NaN;
         in.shooterRpm = rpm;
+        in.shooterTargetRpm = rpmTarget;
         in.shooterReady = ready;
         in.idxTicks = idxTicks;
         in.idxVel = idxVel;

@@ -10,12 +10,13 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  *       0.5 s (LR1Config.BLOCKER_BACKOFF_TIMEOUT_S, measure) = FAULT (fail closed: the blocker never left BLOCK, the
  *       indexer holds);</li>
  *   <li>RETRACTING: blocker -> RETRACT; kick only when shooterReady AND >= 0.71 s since the RETRACT command;</li>
- *   <li>FEEDING: kicker runs (indexer only while the kicker runs). The FIRST ball must give a dip within 0.40 s of
- *       kicking; none -> kicker stop, RETRACT again, retry once; still none -> FAULT_CLOSING ("BLOCKER?"). A normal
- *       shot dip is NOT "not ready": the kicker only pauses when the flywheel is out of tolerance for more than
- *       0.25 s, counted from the later of the readiness loss and the last dip + 0.20 s (dip recovery). No dip for
- *       1.0 s after the last one (count wrong, stack empty) ends the volley. The turret AIM is a separate input with NO
- *       grace: aim lost = kicker and indexer stop in the same loop (FEEDING pauses, the blocker stays RETRACTED);</li>
+ *   <li>FEEDING: kicker runs (indexer only while the kicker runs) ONLY while shooterReady (for the current target)
+ *       AND aimOk - no grace (review 1 Dec): after every ball (dip) the feed pauses until the flywheel is ready
+ *       again, so the next ball never leaves on a sagging wheel. The FIRST ball must give a dip within 0.40 s of
+ *       KICKER-RUNNING time (paused time does not count); none -> kicker stop, RETRACT again, retry once; still
+ *       none -> FAULT_CLOSING ("BLOCKER?"). 1.0 s of kicker-running time without a dip (count wrong, stack empty)
+ *       ends the volley, as does ballsLeft 0 after a dip. Aim lost = kicker and indexer stop in the same loop
+ *       (FEEDING pauses, the blocker stays RETRACTED);</li>
  *   <li>CLOSING / FAULT_CLOSING: kicker and indexer stopped FIRST; wait until both are still for 0.30 s and no dip
  *       for 0.30 s, then BLOCK (-> BLOCKED / FAULT).</li>
  * </ol>
@@ -28,17 +29,16 @@ public class BlockerSequence {
     public enum IndexerCmd { HOLD, BACK_OFF, FEED }
 
     public double backOffTimeoutS = LR1Config.BLOCKER_BACKOFF_TIMEOUT_S;
-    public double dwellS = 0.71;
+    public double dwellS = LR1Config.BLOCKER_DWELL_S;
     public double firstDipS = 0.40;
     public double stillS = 0.30;
-    public double dipRecoveryS = 0.20;
-    public double notReadyGraceS = 0.25;
     public double noDipCloseS = 1.0;
     public int retries = 1;
 
     private State state = State.BLOCKED;
-    private double stateT = 0, retractT = Double.NaN, kickT = Double.NaN, lastMoveT = 0, lastDipT = -1e9;
-    private double notReadySince = Double.NaN;
+    private double stateT = 0, retractT = Double.NaN, lastMoveT = 0, lastDipT = -1e9, lastT = Double.NaN;
+    /** kicker-RUNNING time since the feed started / since the last dip (paused time does not count) */
+    private double kickRunS = 0, kickSinceDipS = 0;
     private boolean requested = false, cancelRequested = false, firstDipSeen = false;
     private int tries = 0, shots = 0;
     private String fault = "";
@@ -78,6 +78,12 @@ public class BlockerSequence {
      */
     public void update(double t, boolean shooterReady, boolean aimOk, boolean dip, boolean backOffDone,
                        boolean kickerStill, boolean indexerStill, int ballsLeft) {
+        double dt = Double.isNaN(lastT) ? 0 : Math.max(0, Math.min(0.1, t - lastT));
+        lastT = t;
+        if (state == State.FEEDING && kicker) {             // the kicker ran during the last loop
+            kickRunS += dt;
+            kickSinceDipS += dt;
+        }
         if (!kickerStill || !indexerStill) {
             lastMoveT = t;
         }
@@ -112,8 +118,8 @@ public class BlockerSequence {
                 if (cancelRequested) {
                     enter(State.CLOSING, t);
                 } else if (shooterReady && aimOk && t - retractT >= dwellS) {
-                    kickT = t;
-                    notReadySince = Double.NaN;
+                    kickRunS = 0;
+                    kickSinceDipS = 0;
                     enter(State.FEEDING, t);
                     feedOk = true;
                 }
@@ -122,10 +128,11 @@ public class BlockerSequence {
                 if (dip) {
                     shots++;
                     firstDipSeen = true;
+                    kickSinceDipS = 0;
                 }
                 if (cancelRequested || (firstDipSeen && ballsLeft <= 0)) {
                     enter(State.CLOSING, t);
-                } else if (!firstDipSeen && t - kickT >= firstDipS) {
+                } else if (!firstDipSeen && kickRunS >= firstDipS) {
                     tries++;
                     if (tries > retries) {
                         fault = "BLOCKER? no flywheel dip after " + tries + " tries";
@@ -134,12 +141,11 @@ public class BlockerSequence {
                         retractT = t;                       // RETRACT again, dwell again
                         enter(State.RETRACTING, t);
                     }
-                } else if (firstDipSeen && t - Math.max(lastDipT, kickT) >= noDipCloseS) {
-                    enter(State.CLOSING, t);                // no ball for 1 s: the count is wrong / empty
+                } else if (firstDipSeen && kickSinceDipS >= noDipCloseS) {
+                    enter(State.CLOSING, t);                // 1 s of kicking without a ball: count wrong / empty
                 } else {
-                    // evaluate the speed grace every loop (its timer must run even while the aim is lost)
-                    boolean speedOk = feedAllowed(t, shooterReady);
-                    feedOk = speedOk && aimOk;
+                    // no feed in the dip loop itself; afterwards only once the flywheel is ready again
+                    feedOk = shooterReady && aimOk && !dip;
                 }
                 break;
             case CLOSING:
@@ -173,19 +179,6 @@ public class BlockerSequence {
         } else {
             indexer = IndexerCmd.HOLD;
         }
-    }
-
-    /** SOFTWARE_PLAN: only a speed out of tolerance for > 0.25 s AFTER the 0.20 s dip recovery counts as not ready */
-    private boolean feedAllowed(double t, boolean shooterReady) {
-        if (shooterReady) {
-            notReadySince = Double.NaN;
-            return true;
-        }
-        if (Double.isNaN(notReadySince)) {
-            notReadySince = t;
-        }
-        double from = Math.max(notReadySince, lastDipT + dipRecoveryS);
-        return t - from < notReadyGraceS;
     }
 
     private void enter(State s, double t) {
@@ -233,6 +226,7 @@ public class BlockerSequence {
         indexer = IndexerCmd.HOLD;
         fault = "";
         tries = 0;
-        notReadySince = Double.NaN;
+        kickRunS = 0;
+        kickSinceDipS = 0;
     }
 }

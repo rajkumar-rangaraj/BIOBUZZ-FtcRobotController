@@ -13,8 +13,9 @@ public class FlywheelController {
 
     public double kV = 1.0 / 2800.0;   // power per tick/s at 12 V (6000 RPM motor: ~2800 ticks/s free at 12 V)
     public double kS = 0.02;           // static friction power
-    public double kP = 0.002;          // power per tick/s of error
-    public double kI = 0.002;          // power per (tick/s * s)
+    public double kP = 0.006;          // power per tick/s of error (sim 1 Dec: 0.002 -> 0.006; CONFIRM with the
+                                       // LR1BenchShooter step test: overshoot, settle time, no oscillation)
+    public double kI = 0.006;          // power per (tick/s * s) (sim 1 Dec: 0.002 -> 0.006; CONFIRM as kP)
     public double iMax = 0.25;         // |integral| limit (power)
 
     private double integ = 0, lastOut = 0;

@@ -194,6 +194,7 @@ public final class LR1Config {
     public static final double BLOCKER_BLOCK_POS = 0.30;      // START values: set both on the robot (BL1 OpMode)
     public static final double BLOCKER_RETRACT_POS = 0.75;
     public static final double BLOCKER_DWELL_S = 0.71;        // kick only >= 0.71 s after RETRACT
+    // TODO(robot tuning): the 1 Dec sim recommends a 0.30 s dwell - change only after BL1 shows the crank is out by then
     public static final double BLOCKER_CRANK_R_M = 0.0273;    // crank pin radius = BL0 string radius
     public static final double BLOCKER_BACKDRIVE_MAX_NM = 0.06;
 
@@ -206,8 +207,10 @@ public final class LR1Config {
      */
     public static final double[] SHOT_DIST_IN = org.firstinspires.ftc.teamcode.lr1.logic.ShotTableData.DISTANCE_IN;
     public static final double[] SHOT_RPM = org.firstinspires.ftc.teamcode.lr1.logic.ShotTableData.RPM;
-    /** readiness: within 1.5 % of the target for 60 ms (SOFTWARE_PLAN shooterReady) */
+    /** readiness: within 1.5 % of the target (+ one encoder count, sim 1 Dec) for 60 ms (SOFTWARE_PLAN shooterReady) */
     public static final double SHOOTER_READY_TOL = 0.015;
+    /** one encoder count per second of velocity = 60 / 28 RPM (the REV velocity resolution) */
+    public static final double SHOOTER_READY_TOL_ABS_RPM = 60.0 / 28.0;
     public static final double SHOOTER_READY_HOLD_S = 0.06;
     /** a ball leaving = flywheel speed dip of more than 3 % while the kicker runs (count OUT) */
     public static final double SHOOTER_DIP_FRAC = 0.03;
@@ -236,6 +239,7 @@ public final class LR1Config {
 
     // ---- indexer back-off before RETRACT (blocker sequence step 1): -3 mm of ball travel ~ 40 ticks ----
     public static final int INDEXER_BACKOFF_TICKS = 40;
+    // TODO(robot tuning): the 1 Dec sim recommends 12 ticks - measure the real back-off travel with 4 balls first
     public static final double INDEXER_BACKOFF_POWER = 0.2;
     /**
      * BlockerSequence BACK_OFF must reach INDEXER_BACKOFF_TICKS within this, else FAULT (blocker never opened).

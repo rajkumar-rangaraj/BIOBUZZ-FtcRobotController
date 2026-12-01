@@ -158,6 +158,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             in.turretDeg = turret.deg();
             in.turretFault = turret.guard().faulted() ? turret.guard().reason() : null;
             in.shooterRpm = shooter.rpm();
+            in.shooterTargetRpm = shooter.targetRpm();
             in.shooterReady = shooter.ready();
             in.shooterFault = shooter.faulted() ? shooter.faultReason() : null;
             in.idxTicks = indexer.ticks();

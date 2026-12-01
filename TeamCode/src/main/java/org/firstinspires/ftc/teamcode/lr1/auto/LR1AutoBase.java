@@ -65,10 +65,12 @@ public abstract class LR1AutoBase extends LinearOpMode {
     private Shooter shooter;
     private ProtectedMotor indexer;
     private final BlockerSequence blocker = new BlockerSequence();
+    private final org.firstinspires.ftc.teamcode.lr1.logic.DipDetector dips =
+            new org.firstinspires.ftc.teamcode.lr1.logic.DipDetector();
     private final AimGate aimGate = new AimGate();
     private final ShotTable table = ShotTable.lr1();
     private final ElapsedTime clock = new ElapsedTime();
-    private double lastRpm = 0, backOffStart = Double.NaN;
+    private double backOffStart = Double.NaN;
     private CsvLog log;
 
     @Override
@@ -342,9 +344,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
      */
     private void shoot(double t, int ballsLeft, boolean aimed) {
         double rpm = shooter.rpm();
-        double dipLevel = shooter.targetRpm() * (1 - LR1Config.SHOOTER_DIP_FRAC);
-        boolean dip = blocker.kicker() && rpm < dipLevel && lastRpm >= dipLevel;
-        lastRpm = rpm;
+        // a ball out = a credible dip (3 % below the best reading of the last 0.1 s, finite only) while kicking
+        boolean dip = dips.update(t, rpm, blocker.kicker());
         double idxTicks = indexer.present() ? indexer.ticks() : Double.NaN;
         // signed: the back-off turns the indexer the NEGATIVE way; a missing indexer never "backs off"
         boolean backOffDone = !Double.isNaN(backOffStart) && !Double.isNaN(idxTicks)

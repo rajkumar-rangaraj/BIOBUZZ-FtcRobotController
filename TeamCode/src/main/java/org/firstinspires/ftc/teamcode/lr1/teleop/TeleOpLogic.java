@@ -55,6 +55,8 @@ public class TeleOpLogic {
         public String turretFault;                  // null = ok
         // shooter
         public double shooterRpm = Double.NaN;
+        /** the target the Shooter's ready gate ran on (last loop) */
+        public double shooterTargetRpm = 0;
         public boolean shooterReady;
         public String shooterFault;
         // indexer / rollers
@@ -273,7 +275,10 @@ public class TeleOpLogic {
         o.shooterRpm = shooterRpmCmd;
 
         // ---------- shoot sequence (owns kicker, blocker and - while active - the indexer) ----------
-        shoot.update(t, trigger, interlockOk, in.shooterReady, aimOk, in.shooterRpm, shooterRpmCmd, in.idxTicks,
+        // readiness only counts for the target commanded NOW (Shooter's gate ran on last loop's target), finite RPM
+        boolean readyNow = in.shooterReady && in.shooterFault == null && Double.isFinite(in.shooterRpm)
+                && shooterRpmCmd > 0 && Math.abs(in.shooterTargetRpm - shooterRpmCmd) < 0.5;
+        shoot.update(t, trigger, interlockOk, readyNow, aimOk, in.shooterRpm, shooterRpmCmd, in.idxTicks,
                 in.idxVel, inLoadRange, intake.g407);
         if (shoot.takeFaultEvent()) {
             o.rumbleMs = Math.max(o.rumbleMs, 800);

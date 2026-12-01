@@ -36,6 +36,8 @@ public class G407Counter {
 
     private int held = 0;
     private int edges = 0, shots = 0;
+    /** a first LOW confirmed-stall reading waiting for its recheck (-1 = none) */
+    private int lowCandidate = -1;
     private double reverseUntil = -1, reversePower = 0;
     private double ejectUntil = -1;
     private final double[] grips = new double[8];
@@ -56,6 +58,7 @@ public class G407Counter {
         edges++;
         lastEdgeT = t;
         lastGripT = Double.NaN;
+        lowCandidate = -1;
         int before = held;
         held = Math.min(MAX_HELD, held + 1);
         packCheckWanted = true;
@@ -78,6 +81,7 @@ public class G407Counter {
             gripN++;
         }
         lastGripT = t;
+        lowCandidate = -1;
         packCheckWanted = true;
         packAgrees = false;
         if (gripWouldOverfill(t)) {
@@ -101,11 +105,22 @@ public class G407Counter {
     /**
      * the stack's stall position says {@code n} balls are touching (n may be 5 = a ball pressed into the nip). A reading
      * that leaves the count unconfirmed (eject, or fewer than held) asks for another pack check, so the rollers can
-     * never stay locked out with no check pending.
+     * never stay locked out with no check pending. Never lowers {@code held} (see the 3-argument form).
      */
     public void onPackReading(double t, int n) {
+        onPackReading(t, n, false);
+    }
+
+    /**
+     * @param confirmedStall the reading comes from a real stall of the stack (not a "free running = empty" guess). Only
+     *                       such a reading may LOWER held, and only when the NEXT stall check gives the same lower
+     *                       number (review 1 Dec: stop the rollers + recheck first) - balls do leave uncounted (a
+     *                       missed dip), and a count stuck too high would block the intake forever.
+     */
+    public void onPackReading(double t, int n, boolean confirmedStall) {
         packCheckWanted = false;
         if (n > MAX_HELD) {
+            lowCandidate = -1;
             ejectUntil = t + ejectS;
             reverse(t, rejectPower, ejectS);
             packAgrees = false;
@@ -114,6 +129,20 @@ public class G407Counter {
             held = MAX_HELD;
             return;
         }
+        if (confirmedStall && n >= 0 && n < held) {
+            if (lowCandidate == n) {
+                lowCandidate = -1;                         // the recheck says the same: believe the stack
+                held = n;
+                packAgrees = true;
+                return;
+            }
+            lowCandidate = n;                              // first low stall reading: rollers stay off, recheck
+            packAgrees = false;
+            packCheckWanted = true;
+            disagreeEvent = true;
+            return;
+        }
+        lowCandidate = -1;
         packAgrees = n == held;
         if (!packAgrees) {
             disagreeEvent = true;
@@ -134,12 +163,14 @@ public class G407Counter {
     public void onShot() {
         shots++;
         held = Math.max(0, held - 1);
+        lowCandidate = -1;
     }
 
-    /** driver button "held = N" */
+    /** driver button "held = N"; a pending pack check stays pending (the rollers do not come back IN by this) */
     public void setHeld(int n) {
         held = Math.max(0, Math.min(MAX_HELD, n));
-        packAgrees = true;
+        packAgrees = !packCheckWanted;
+        lowCandidate = -1;
     }
 
     /**
@@ -230,5 +261,6 @@ public class G407Counter {
         packCheckWanted = false;
         fullEvent = false;
         disagreeEvent = false;
+        lowCandidate = -1;
     }
 }

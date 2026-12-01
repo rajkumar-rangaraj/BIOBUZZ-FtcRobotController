@@ -115,15 +115,62 @@ public class ShootControlTest {
     }
 
     @Test
-    public void readyLossAfterTheDipGraceStopsTheKicker() {
+    public void afterEachBallTheFeedWaitsForTheFlywheel() {
         toFeeding();
         rpm = RPM * 0.95;
         loop(true, true, true, true);                        // dip
-        run(0.3, true, true, false, true);                   // within 0.20 s recovery + 0.25 s grace: keeps going
-        assertTrue(s.kickerPower() > 0);
-        run(0.3, true, true, false, true);                   // past the grace: paused
+        assertTrue(s.dip());
+        assertEquals(0.0, s.kickerPower(), 0);
+        run(0.3, true, true, false, true);                   // flywheel recovering: not ready -> no feed, no grace
         assertEquals(0.0, s.kickerPower(), 0);
         assertTrue(s.retract());
+        rpm = RPM;
+        loop(true, true, true, true);
+        assertTrue(s.kickerPower() > 0);
+    }
+
+    @Test
+    public void nanRpmNeverCountsAShotNorFeeds() {
+        toFeeding();
+        rpm = Double.NaN;                                    // a dropped velocity sample
+        loop(true, true, true, true);
+        assertFalse(s.dip());
+        assertEquals(3, g.held());
+        assertEquals(0.0, s.kickerPower(), 0);
+        rpm = RPM;
+        loop(true, true, true, true);
+        assertFalse("back to the old speed is not a dip either", s.dip());
+        assertTrue(s.kickerPower() > 0);
+    }
+
+    @Test
+    public void heldZeroAfterADipEndsTheVolley() {
+        g.setHeld(1);
+        toFeeding();
+        rpm = RPM * 0.95;
+        loop(true, true, true, true);
+        assertEquals(0, g.held());
+        assertEquals(BlockerSequence.State.CLOSING, s.seq.state());
+        assertEquals(0.0, s.kickerPower(), 0);
+    }
+
+    @Test
+    public void noVolleyOutsideTheLoadRange() {
+        s.update(t, true, true, true, true, rpm, RPM, ticks, 0, false, g);
+        assertEquals(BlockerSequence.State.BLOCKED, s.seq.state());
+    }
+
+    @Test
+    public void disarmStopsAndNeedsAFreshPress() {
+        toFeeding();
+        s.disarm();
+        loop(true, true, true, true);
+        assertEquals(0.0, s.kickerPower(), 0);
+        run(0.6, true, true, true, true);
+        assertEquals(BlockerSequence.State.BLOCKED, s.seq.state());
+        loop(false, true, true, true);
+        loop(true, true, true, true);
+        assertEquals(BlockerSequence.State.BACK_OFF, s.seq.state());
     }
 
     @Test

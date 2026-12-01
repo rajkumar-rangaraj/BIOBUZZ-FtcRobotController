@@ -2,29 +2,32 @@ package org.firstinspires.ftc.teamcode.lr1.teleop;
 
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.logic.BlockerSequence;
+import org.firstinspires.ftc.teamcode.lr1.logic.DipDetector;
 import org.firstinspires.ftc.teamcode.lr1.logic.G407Counter;
 
 /**
  * Hold-to-shoot on top of the v12.1 {@link BlockerSequence} (same use as LR1 AUTO). Pure Java (unit tested).
  * <ul>
- *   <li>Trigger PRESSED (rising edge) with the interlocks OK, at least one ball counted and the sequence BLOCKED:
- *       request a volley (back-off, RETRACT, dwell 0.71 s, then feed). 0 held: nothing (an empty robot would only
- *       end in "BLOCKER?" - fix the count with the D-pad);</li>
- *   <li>feeding (kicker + indexer) only while {@code shooterReady} (flywheel, with the sequence's dip grace) AND
- *       {@code aimOk} (turret aimed + every shot gate, NO grace: a loss stops the feed in the same loop);</li>
- *   <li>trigger RELEASED, interlock lost or a fault: cancel = kicker and indexer stop at once, the blocker stays
- *       RETRACTED until both are still for 0.30 s, then BLOCK;</li>
- *   <li>a flywheel dip while the kicker runs = one ball out ({@link G407Counter#onShot()});</li>
- *   <li>the indexer pushes a ball toward the turret only inside the LOAD RANGE (else it holds);</li>
- *   <li>a finished volley needs a new press (the trigger stays held: nothing happens until it is pressed again).</li>
+ *   <li>Trigger PRESSED (rising edge) with the interlocks OK, at least one ball counted, the turret inside the LOAD
+ *       RANGE (else only ball 1 could go) and the sequence BLOCKED: request a volley (back-off, RETRACT, dwell,
+ *       then feed). 0 held: nothing (fix the count with the D-pad);</li>
+ *   <li>feeding (kicker + indexer) only while {@code shooterReady} (for the CURRENT target, finite RPM; no grace:
+ *       after each ball it waits for the flywheel) AND {@code aimOk} (turret aimed + every shot gate);</li>
+ *   <li>trigger RELEASED, interlock lost, a fault or {@link #disarm()} (target / pose health changed): cancel =
+ *       kicker and indexer stop at once, the blocker stays RETRACTED until both are still for 0.30 s, then BLOCK;
+ *       a new volley needs the trigger released and pressed again;</li>
+ *   <li>a credible flywheel dip ({@link DipDetector}: 3 % below the best reading of the last 0.1 s, finite readings
+ *       only) while the kicker runs = one ball out ({@link G407Counter#onShot()}); held 0 after a dip ends it;</li>
+ *   <li>the indexer pushes a ball toward the turret only inside the LOAD RANGE (else it holds).</li>
  * </ul>
  * Outputs must be applied kicker + indexer FIRST, blocker LAST (the caller does that).
  */
 public class ShootControl {
     public final BlockerSequence seq = new BlockerSequence();
+    private final DipDetector dips = new DipDetector();
     private final TeleOpConfig cfg;
-    private boolean lastTrigger = false, faultEvent = false;
-    private double lastRpm = 0, backOffStart = Double.NaN;
+    private boolean lastTrigger = false, faultEvent = false, needRelease = false;
+    private double backOffStart = Double.NaN;
     private BlockerSequence.State lastState = BlockerSequence.State.BLOCKED;
 
     // outputs
@@ -52,16 +55,19 @@ public class ShootControl {
                        G407Counter g407) {
         boolean pressed = trigger && !lastTrigger;
         lastTrigger = trigger;
-        if (pressed && interlockOk && g407.held() > 0 && seq.state() == BlockerSequence.State.BLOCKED) {
+        if (!trigger) {
+            needRelease = false;
+        }
+        if (pressed && !needRelease && interlockOk && g407.held() > 0 && inLoadRange
+                && seq.state() == BlockerSequence.State.BLOCKED) {
             seq.request();
         }
-        if (!trigger || !interlockOk) {
+        if (!trigger || !interlockOk || needRelease) {
             seq.cancel();
         }
-        double dipLevel = targetRpm * (1 - LR1Config.SHOOTER_DIP_FRAC);
-        double r = Double.isFinite(rpm) ? rpm : 0;
-        dip = seq.kicker() && targetRpm > 0 && r < dipLevel && lastRpm >= dipLevel;
-        lastRpm = r;
+        boolean rpmOk = Double.isFinite(rpm) && targetRpm > 0;
+        // a ball out = a credible dip (3 % below the best reading of the last 0.1 s) while the kicker ran
+        dip = rpmOk && dips.update(t, rpm, kickerPower != 0);
         if (dip) {
             g407.onShot();
         }
@@ -69,9 +75,10 @@ public class ShootControl {
         boolean backOffDone = !Double.isNaN(backOffStart) && idxOk
                 && backOffStart - idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS;
         boolean indexerStill = !idxOk || !Double.isFinite(idxVel) || Math.abs(idxVel) < 20;
-        int ballsLeft = trigger ? Math.max(1, g407.held()) : 0;
-        seq.update(t, shooterReady, aimOk && interlockOk, dip, backOffDone, kickerPower == 0, indexerStill,
-                ballsLeft);
+        // the count is honoured: 0 left after a dip ends the volley (no "at least one more")
+        int ballsLeft = trigger ? g407.held() : 0;
+        seq.update(t, shooterReady && rpmOk, aimOk && interlockOk && rpmOk, dip, backOffDone, kickerPower == 0,
+                indexerStill, ballsLeft);
 
         kickerPower = seq.kicker() ? LR1Config.KICKER_FEED_POWER : 0;
         switch (seq.indexer()) {
@@ -104,6 +111,12 @@ public class ShootControl {
         if (seq.state() == BlockerSequence.State.FAULT) {
             seq.reset();
         }
+    }
+
+    /** the target or the pose health changed: stop this volley; the next needs a fresh trigger press */
+    public void disarm() {
+        seq.cancel();
+        needRelease = true;
     }
 
     /** the sequence owns the indexer, kicker and blocker (not BLOCKED / FAULT) */
