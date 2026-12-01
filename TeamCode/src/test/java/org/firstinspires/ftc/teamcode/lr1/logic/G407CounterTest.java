@@ -81,14 +81,26 @@ public class G407CounterTest {
     public void gripsThatWouldMakeFiveReverseAtOnce() {
         G407Counter c = new G407Counter();
         c.setHeld(3);
-        c.onGrip(5.0, 1);
-        assertEquals(-1.0, c.rollerPower(5.01, true), E);
+        c.onGrip(5.0, 1);                                             // the legal 4th ball: taken (pack check first)
+        assertEquals(0.0, c.rollerPower(5.01, true), E);
+        c.onGrip(5.1, 1);                                             // a second grip at held 3 would make 5
+        assertEquals(-1.0, c.rollerPower(5.11, true), E);
         G407Counter d = new G407Counter();
         d.setHeld(2);
         d.onGrip(5.0, 1);
         assertEquals(0.0, d.rollerPower(5.01, true), E);              // waits for the grip's pack check
-        d.onGrip(5.1, 1);                                             // 2 held + 2 grips in 0.3 s = 4
+        d.onGrip(5.1, 1);                                             // SINGLE: a 2nd grip in 0.3 s = one at a time
         assertEquals(-1.0, d.rollerPower(5.11, true), E);
+        G407Counter b = new G407Counter();
+        b.setHeld(1);
+        b.onGrip(5.0, 2);                                             // BURST: 1 held + 2 side by side = 3: ok
+        assertEquals(0.0, b.rollerPower(5.01, true), E);
+        b.onGrip(5.1, 1);                                             // 1 + 3 grips reaches 4: reverse
+        assertEquals(-1.0, b.rollerPower(5.11, true), E);
+        G407Counter f = new G407Counter();
+        f.setHeld(4);
+        f.onGrip(5.0, 1);                                             // FULL: any grip
+        assertEquals(-1.0, f.rollerPower(5.01, true), E);
     }
 
     @Test

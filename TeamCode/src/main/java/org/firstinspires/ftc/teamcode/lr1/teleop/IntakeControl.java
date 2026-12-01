@@ -18,8 +18,11 @@ import org.firstinspires.ftc.teamcode.lr1.logic.G407Counter;
  * <b>Pack reading</b> at the stall (all distances VERIFY, TEST_PLAN G407-S2): with a count edge during the run, the
  * travel from the edge to the stall says which ball it was: {@code k = 1 + round((nipToKicker - travel) / pitch)}
  * (1..5, 5 = a ball pressed into the nip with 4 held). Without an edge: travel < half a pitch = the count is
- * confirmed; more = one uncounted ball came in (held + 1). A run that never stalls and travelled past the whole
- * path without an edge = empty (0).
+ * confirmed; more = uncounted ball(s) came in: the larger of held + 1 and the ball number the travel gives. A run
+ * that never stalls and travelled past the whole path without an edge = empty (0). With 0 held nothing can stall:
+ * {@link TeleOpConfig#packEmptyS} of free running with no edge answers "0 for now" so the rollers go on (G407's
+ * 0.6 s grip-without-edge reject would fire first otherwise); the run continues and corrects upward at its stall.
+ * A "count edge" with a speed drop above {@link TeleOpConfig#edgeMaxDipFrac} is the stall itself and is ignored.
  * <b>Count edge</b> = indexer current step + speed dip while LOADING ({@link CurrentStepDetector}); <b>grip</b> =
  * roller current step while the rollers pull IN.
  */
@@ -34,6 +37,7 @@ public class IntakeControl {
     private Run run = Run.IDLE;
     private double runT = 0, restUntil = -1, stallSince = Double.NaN, startTicks = Double.NaN, edgeTicks = Double.NaN;
     private int lastReading = -1;
+    private boolean earlyDone = false;
     private String status = "idle";
 
     // outputs
@@ -115,6 +119,7 @@ public class IntakeControl {
                 startTicks = idxTicks;
                 edgeTicks = Double.NaN;
                 stallSince = Double.NaN;
+                earlyDone = false;
                 edgeDetector.reset();
             }
         }
@@ -143,11 +148,21 @@ public class IntakeControl {
         }
         indexerPower = cfg.indexerLoadPower;
         status = "loading (pack check)";
-        if (age >= cfg.packMinRunS && Double.isFinite(amps) && edgeDetector.update(t, amps, vel)) {
+        // a real ball entering the nip dips the speed by a few %; the stack stalling (speed ~0) is NOT a count edge
+        if (Double.isFinite(amps) && edgeDetector.update(t, amps, vel)
+                && edgeDetector.lastDip() < cfg.edgeMaxDipFrac && Math.abs(vel) >= cfg.packStallTicksPerS) {
             edgeTicks = ticks;
             g407.onCountEdge(t);
         }
         boolean still = Math.abs(vel) < cfg.packStallTicksPerS;
+        // held 0: nothing can stall. Free running with no edge for packEmptyS = "0 for now" (the rollers may go on);
+        // the run continues, so an uncounted ball still gives its stall reading later (the larger count wins)
+        if (!earlyDone && g407.held() == 0 && g407.packCheckWanted() && Double.isNaN(edgeTicks)
+                && age >= cfg.packEmptyS && !still) {
+            earlyDone = true;
+            lastReading = 0;
+            g407.onPackReading(t, 0);
+        }
         if (age >= cfg.packMinRunS && still) {
             if (Double.isNaN(stallSince)) {
                 stallSince = t;
@@ -178,13 +193,22 @@ public class IntakeControl {
             return empty ? 0 : -1;
         }
         if (!Double.isNaN(edgeTicks)) {
-            double travel = ticks - edgeTicks;
-            long k = 1 + Math.round((cfg.nipToKickerPitches * pitch - travel) / pitch);
-            return (int) Math.max(1, Math.min(G407Counter.MAX_HELD + 1, k));
+            return ballFromTravel(ticks - edgeTicks, pitch);
         }
+        // no edge seen (e.g. a ball waiting at the nip entered with the start-up transient): a stack that moved
+        // half a pitch or more took at least one uncounted ball; its travel says which one (the larger wins)
         double travel = ticks - startTicks;
         int held = g407.held();
-        return travel < pitch / 2 ? held : Math.min(G407Counter.MAX_HELD + 1, held + 1);
+        if (travel < pitch / 2) {
+            return held;
+        }
+        return Math.min(G407Counter.MAX_HELD + 1, Math.max(held + 1, ballFromTravel(travel, pitch)));
+    }
+
+    /** the k-th ball (1..5) rests nipToKicker - (k - 1) pitches above the nip */
+    private int ballFromTravel(double travel, double pitch) {
+        long k = 1 + Math.round((cfg.nipToKickerPitches * pitch - travel) / pitch);
+        return (int) Math.max(1, Math.min(G407Counter.MAX_HELD + 1, k));
     }
 
     private void finish(double t, int n) {

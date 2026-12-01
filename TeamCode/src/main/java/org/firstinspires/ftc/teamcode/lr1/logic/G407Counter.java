@@ -7,7 +7,8 @@ package org.firstinspires.ftc.teamcode.lr1.logic;
  * <ul>
  *   <li>held 0-1 BURST: rollers SWEEP (0.8); held 2-3 SINGLE: rollers LOAD (0.4); held 4 FULL: rollers -1.0 at once
  *       for 0.5 s, then stop (the braked shaft-0 nip holds ball 5 out);</li>
- *   <li>held + grips in the last 0.3 s >= 4: rollers -1.0 at once (0.3 s);</li>
+ *   <li>BURST: held + grips in the last 0.3 s >= 4: rollers -1.0 at once (0.3 s); SINGLE: a SECOND grip in 0.3 s
+ *       (one ball at a time; one grip at held 3 is the legal 4th ball); FULL: any grip;</li>
  *   <li>after EVERY count edge: reverse pulse -0.4 for 0.25 s (pushes a 2nd ball out of R1's grip); an edge while 4
  *       are already held = a 5th ball: -1.0 reject;</li>
  *   <li>grip with no count edge for 0.6 s: rollers -1.0 (0.3 s) and ask for a pack check;</li>
@@ -79,8 +80,21 @@ public class G407Counter {
         lastGripT = t;
         packCheckWanted = true;
         packAgrees = false;
-        if (held + gripsSince(t - gripWindowS) >= MAX_HELD) {
+        if (gripWouldOverfill(t)) {
             reverse(t, rejectPower, rejectS);
+        }
+    }
+
+    /**
+     * SOFTWARE_PLAN G407 rules 1 + 2: BURST (held 0-1): held + grips in the last 0.3 s reaches 4; SINGLE (held 2-3):
+     * a SECOND grip in 0.3 s (take ONE ball at a time - one grip at held 3 is the legal 4th ball); FULL: any grip.
+     */
+    private boolean gripWouldOverfill(double t) {
+        int g = gripsSince(t - gripWindowS);
+        switch (mode()) {
+            case BURST: return held + g >= MAX_HELD;
+            case SINGLE: return g >= 2;
+            default: return true;
         }
     }
 

@@ -71,9 +71,13 @@ public class TeleOpConfig {
     public double packStallTicksPerS = 20.0;
     public double packStallS = 0.10;
     /** a run must last this long before a stall counts (start-up) */
-    public double packMinRunS = 0.15;
+    public double packMinRunS = 0.10;
     /** a run that never stalls ends after this; rest between runs */
     public double packMaxRunS = 2.5, packRestS = 0.30;
+    /** held 0 (no stack to stall): free running this long with no count edge = pack reading 0 for now. VERIFY */
+    public double packEmptyS = 0.30;
+    /** a "count edge" with a bigger speed drop than this is the stack stalling, not a ball entering */
+    public double edgeMaxDipFrac = 0.5;
 
     // ---- current reads (each one is a hub command ~2 ms) ----
     /** turret current: every loop in the slow zone, else every Nth loop */
