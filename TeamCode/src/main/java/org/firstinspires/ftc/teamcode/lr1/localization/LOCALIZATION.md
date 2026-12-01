@@ -10,11 +10,13 @@ LR1Hardware hw = new LR1Hardware(hardwareMap);
 Turret turret = new Turret(hw.turret);                       // zeroed on the mark in INIT
 FusedLocalizer loc = new FusedLocalizer(hw, turret, alliance, true, false);   // camera on, no live view
 // INIT: loc.setAlliance(a); without an AUTO before: loc.resetToStart()  (the Pinpoint keeps the AUTO pose otherwise)
+//       or loc.calibrateAtStart() (robot still: IMU recalibration, start pose once READY again - the TeleOp's HOLD A)
 // loop: hw.refresh(); loc.update(); ... loc.xIn(), yIn(), headingRad(), vxInPerS(), isHealthy(), status()
 // end:  loc.close();
 ```
 
-Only `FusedLocalizer` calls `pinpoint.update()`. No webcam / camera error / turret not zeroed = Pinpoint only.
+Only `FusedLocalizer` calls `pinpoint.update()`. No webcam / camera error / turret not zeroed = Pinpoint only. The
+TeleOp wraps it in `FallbackLocalizer` (lr1.teleop): a constructor or run-time exception = `PinpointOnlyLocalizer`.
 
 ## How a fix is made
 

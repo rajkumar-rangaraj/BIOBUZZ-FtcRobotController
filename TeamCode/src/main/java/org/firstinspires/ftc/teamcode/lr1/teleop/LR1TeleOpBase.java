@@ -8,7 +8,6 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
-import org.firstinspires.ftc.teamcode.lr1.localization.FusedLocalizer;
 import org.firstinspires.ftc.teamcode.lr1.localization.LR1Localizer;
 import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
 import org.firstinspires.ftc.teamcode.lr1.logic.HoldToConfirm;
@@ -50,8 +49,8 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             if (turret != null) {
                 turret.settleAndRemember(hw::refresh, 0.3); // the zero for the next OpMode = a settled reading
             }
-            if (loc instanceof FusedLocalizer) {
-                ((FusedLocalizer) loc).close();             // the vision portal on every exit (review 1 Dec #9)
+            if (loc != null) {
+                loc.close();                                // the vision portal on every exit (review 1 Dec #9)
             }
             if (log != null) {
                 log.close();
@@ -86,12 +85,11 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 turret.zeroOnMark(hw::refresh);
                 gamepad1.rumble(300);
             }
-            if (poseHold.update(now, gamepad1.a, true)) {
-                if (loc instanceof PinpointOnlyLocalizer) {
-                    ((PinpointOnlyLocalizer) loc).calibrateAtStart();
-                } else {
-                    loc.resetToStart();
-                }
+            // A: robot STILL (measured speed when there is one) - IMU recalibration, then the start pose (review 4 #4)
+            double v = Math.hypot(loc.vxInPerS(), loc.vyInPerS());
+            boolean robotStill = !Double.isFinite(v) || v <= cfg.stillSpeedInPerS;
+            if (poseHold.update(now, gamepad1.a, robotStill)) {
+                loc.calibrateAtStart();
                 PoseSession.markValid("start mark confirmed in TeleOp INIT");
                 gamepad1.rumble(300);
             }
@@ -100,7 +98,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 telemetry.addLine(l);
             }
             telemetry.addLine("INIT: HOLD X 1 s = turret ON THE MARK (zero, only if none)   HOLD A 1 s = robot STILL "
-                    + "on the start mark (pose)");
+                    + "on the start mark (IMU calibration + start pose)");
             telemetry.addData("Turret", !turret.present() ? "missing" : turret.zeroCarried() ? String.format(
                     java.util.Locale.US, "zero carried from AUTO / earlier OpMode (encoder moved %.1f deg since)",
                     TurretZeroMemory.lastCarryDiffDeg()) : turret.zeroed() ? "zeroed" : "NOT ZEROED - turn onto the mark, HOLD X"

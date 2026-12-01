@@ -33,4 +33,16 @@ public interface LR1Localizer {
 
     /** driver button: the robot is back on its start mark -> pose = the configured start pose */
     void resetToStart();
+
+    /**
+     * INIT, robot STILL on the start mark: recalibrate the Pinpoint IMU, then (once it is READY again) set the start
+     * pose. Unhealthy until the pose is written. Default: just the start pose.
+     */
+    default void calibrateAtStart() {
+        resetToStart();
+    }
+
+    /** end of the OpMode: release the camera etc.; never throws */
+    default void close() {
+    }
 }

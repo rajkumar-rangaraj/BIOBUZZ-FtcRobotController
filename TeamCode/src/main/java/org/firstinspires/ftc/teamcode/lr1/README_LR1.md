@@ -12,7 +12,7 @@ Code for the new robot **LR1** (event 5 Dec 2026). Design reference: BioBuzzBot2
 | `lr1.bench` | bench OpModes from BENCH_TESTS.md (BL0, BL1, I6, S2, S-cal, servo PWM, wiring system check) |
 | `lr1.pedro` | `LR1PedroConstants`, AutoTune procedures `LR1PedroTuning`, Pedro localization / line tests - see [PEDRO_SETUP.md](PEDRO_SETUP.md) |
 | `lr1.auto` | `LR1 AUTO RED/BLUE (skeleton)` - compiles, shoots preloads only when the interlocks pass, parks; TODOs marked |
-| `lr1.teleop` | `LR1 TeleOp RED/BLUE` (competition TeleOp, below): pure `TeleOpLogic` (+ `ShotSolver`, `DriveMath`, `ShootControl`, `IntakeControl`, `ScoopControl`), `FieldConstants`, `TeleOpConfig`, `LocalizerProvider` / `PinpointOnlyLocalizer` |
+| `lr1.teleop` | `LR1 TeleOp RED/BLUE` (competition TeleOp, below): pure `TeleOpLogic` (+ `ShotSolver`, `DriveMath`, `ShootControl`, `IntakeControl`, `ScoopControl`), `FieldConstants`, `TeleOpConfig`, `LocalizerProvider` / `FallbackLocalizer` / `PinpointOnlyLocalizer` |
 | `lr1.localization` | `LR1Localizer` interface (the fused Pinpoint + AprilTag localizer is built on branch lr1-loc) |
 
 Shot table: ONE data class `lr1.logic.ShotTableData` (distance, RPM, time of flight, max moving-shot speed; may be
@@ -183,8 +183,9 @@ One driver, **gamepad 1 only**. Pick the OpMode of your alliance (HIVE, start ma
 
 * **HOLD X 1 s** = the turret is ON the alignment mark (zero) - only if it has no zero in this power cycle (after
   AUTO it is carried: check the lines) and only with the turret still.
-* **HOLD A 1 s** = the robot is STILL on the start mark: start pose (+ IMU calibration for the Pinpoint-only
-  fallback). The pose counts as "set" only after A, an L3 + R3 reset, or an LR1 AUTO of this power cycle that ended
+* **HOLD A 1 s** = the robot is STILL on the start mark (refused while the Pinpoint measures > 2 in/s): Pinpoint IMU
+  recalibration (goBILDA `resetPosAndIMU`), then - >= 0.3 s later and READY again - the start pose (`setPosition`);
+  the pose is unhealthy meanwhile (fused and Pinpoint-only localizer alike). The pose counts as "set" only after A, an L3 + R3 reset, or an LR1 AUTO of this power cycle that ended
   with a healthy localization (`PoseSession`); until then it is UNHEALTHY: robot-centric drive, no auto-aim, no shots.
 
 | Gamepad 1 | Does |
@@ -249,8 +250,9 @@ Behaviour:
   stop never pinches it), kicker + indexer before the blocker in every loop, Turret / Shooter / MotorGuard subsystems, no NaN command (unit tested), currents only when needed
   (turret every loop while powered or in the slow zone, indexer / rollers while running, shooter every 5th), battery
   every 10th, telemetry every 4th loop; loop time shown ("SLOW" > 40 ms). Log: `/sdcard/FIRST/lr1/teleop_*.csv`.
-* Localizer: `LocalizerProvider` = the fused Pinpoint + AprilTag localizer (fallback Pinpoint-only); a vision error
-  at run time drops to Pinpoint only.
+* Localizer: `LocalizerProvider` = the fused Pinpoint + AprilTag localizer inside a `FallbackLocalizer`: if it cannot
+  be built (INIT) or throws at run time it is closed and `PinpointOnlyLocalizer` takes over (the screen says so); a
+  vision error alone is handled inside the fused localizer (camera closed, Pinpoint only).
 
 TeleOp VERIFY on the robot / field:
 

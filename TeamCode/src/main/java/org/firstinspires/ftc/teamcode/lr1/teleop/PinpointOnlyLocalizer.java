@@ -5,13 +5,14 @@ import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
+import org.firstinspires.ftc.teamcode.lr1.localization.ImuCalibrationWait;
 import org.firstinspires.ftc.teamcode.lr1.localization.LR1Localizer;
 
 import java.util.Locale;
 
 /**
- * Stand-in {@link LR1Localizer} for the TeleOp until the fused localizer (branch lr1-loc) is integrated: the goBILDA
- * Pinpoint alone (configured by LR1Hardware.configurePinpoint, Pedro field frame in inches / radians), no AprilTags.
+ * The TeleOp's fallback {@link LR1Localizer} (LocalizerProvider: when the fused localizer fails at INIT or at run time):
+ * the goBILDA Pinpoint alone (configured by LR1Hardware.configurePinpoint, Pedro field frame in inches / radians), no AprilTags.
  * Healthy = Pinpoint configured, status READY, finite pose, no latched jump ({@link PoseGuard}). Velocities are the
  * filtered derivative of the accepted pose (field frame). The Pinpoint keeps its pose across OpModes; nothing here
  * resets it unless asked ({@link #resetToStart}, {@link #resetTo}, {@link #calibrateAtStart}).
@@ -23,7 +24,7 @@ public class PinpointOnlyLocalizer implements LR1Localizer {
     private final RateEstimator vx = new RateEstimator(0.06, false), vy = new RateEstimator(0.06, false);
     private boolean healthy = false, ready = false;
     private String why = "not updated yet";
-    private double pendingSetT = Double.NaN;
+    private final ImuCalibrationWait imuCal = new ImuCalibrationWait();
     private int sets = 0;
 
     public PinpointOnlyLocalizer(GoBildaPinpointDriver pinpoint, FieldConstants.Pose start) {
@@ -57,9 +58,13 @@ public class PinpointOnlyLocalizer implements LR1Localizer {
             return;
         }
         // after an IMU calibration the start pose is written once the device is READY again
-        if (!Double.isNaN(pendingSetT) && ready && t >= pendingSetT) {
-            pendingSetT = Double.NaN;
+        if (imuCal.update(t, ready)) {
             resetTo(start.x, start.y, start.headingRad);
+            return;
+        }
+        if (imuCal.pending()) {
+            healthy = false;
+            why = "IMU calibrating (robot still)";
             return;
         }
         if (!ready) {
@@ -72,7 +77,7 @@ public class PinpointOnlyLocalizer implements LR1Localizer {
             vx.update(t, x);
             vy.update(t, y);
         }
-        healthy = ok && !guard.latched() && Double.isNaN(pendingSetT) && insideField(guard.x(), guard.y());
+        healthy = ok && !guard.latched() && insideField(guard.x(), guard.y());
         why = guard.latched() ? "POSE JUMPED - reset on the start mark (L3 + R3)" : !ok ? "glitch rejected"
                 : !insideField(guard.x(), guard.y()) ? "pose outside the field (not set?)" : "ok";
     }
@@ -139,12 +144,13 @@ public class PinpointOnlyLocalizer implements LR1Localizer {
      * INIT, robot STILL on the start mark: recalibrate the IMU and zero the pods, then (once READY, >= 0.3 s later)
      * set the start pose. Unhealthy until then.
      */
+    @Override
     public void calibrateAtStart() {
         if (pinpoint == null) {
             return;
         }
         pinpoint.resetPosAndIMU();
-        pendingSetT = now() + 0.3;
+        imuCal.start(now());
         healthy = false;
     }
 }

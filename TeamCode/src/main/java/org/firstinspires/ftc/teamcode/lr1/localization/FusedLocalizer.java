@@ -48,6 +48,7 @@ public class FusedLocalizer implements LR1Localizer {
     private FusionCore.Decision lastDecision = null;
     private double lastDecisionT = Double.NaN;
     private int writes = 0;
+    private final ImuCalibrationWait imuCal = new ImuCalibrationWait();
 
     /**
      * @param turret    the TeleOp's Turret (null = no turret: no camera fixes)
@@ -98,6 +99,20 @@ public class FusedLocalizer implements LR1Localizer {
     public void update() {
         double t = now();
         if (pinpoint == null) {
+            return;
+        }
+        if (imuCal.pending()) {
+            // HOLD A: IMU calibrating - no pose, no fixes until the start pose is written on a READY device
+            boolean ready;
+            try {
+                pinpoint.update();
+                ready = pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY;
+            } catch (RuntimeException e) {
+                ready = false;
+            }
+            if (imuCal.update(t, ready)) {
+                resetToStart();
+            }
             return;
         }
         try {
@@ -176,12 +191,13 @@ public class FusedLocalizer implements LR1Localizer {
 
     @Override
     public boolean isHealthy() {
-        return pinpoint != null && core.healthy();
+        return pinpoint != null && !imuCal.pending() && core.healthy();
     }
 
     @Override
     public String status() {
-        String pp = pinpoint == null ? "NO PINPOINT" : isHealthy() ? "PP ok" : "PP BAD: " + core.healthReason();
+        String pp = pinpoint == null ? "NO PINPOINT" : imuCal.pending() ? "PP IMU CALIBRATING (robot still)"
+                : isHealthy() ? "PP ok" : "PP BAD: " + core.healthReason();
         if (camera == null) {
             return pp + " | " + cameraNote;
         }
@@ -209,7 +225,21 @@ public class FusedLocalizer implements LR1Localizer {
         resetTo(p[0], p[1], p[2]);
     }
 
+    /**
+     * INIT HOLD A, robot STILL on the start mark: goBILDA resetPosAndIMU (pods zeroed + IMU recalibrated, ~0.25 s),
+     * then - at least 0.3 s later and with the device READY again - setPosition(start pose) ({@link #update}).
+     */
+    @Override
+    public void calibrateAtStart() {
+        if (pinpoint == null) {
+            return;
+        }
+        pinpoint.resetPosAndIMU();
+        imuCal.start(now());
+    }
+
     /** stop the camera (end of the OpMode, or a vision error); never throws */
+    @Override
     public void close() {
         if (camera != null) {
             TurretCamera c = camera;
