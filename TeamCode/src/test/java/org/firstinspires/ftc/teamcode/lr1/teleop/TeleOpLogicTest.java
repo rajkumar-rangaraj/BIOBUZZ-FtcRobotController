@@ -138,6 +138,13 @@ public class TeleOpLogicTest {
         assertTrue(s.logic.interlock().contains("re-zero"));
         s.run(1.5);                                          // the same press held: not a zero
         assertEquals(0, s.zeroes);
+        s.in.right = true;                                   // D-pad jogs the turret (no aim trim in this mode)
+        s.step();
+        assertTrue(s.out.turretJog > 0 && s.out.turretJog <= 0.15);
+        assertEquals(0.0, s.logic.trimDeg(), 0);
+        s.in.right = false;
+        s.step();
+        assertEquals(0.0, s.out.turretJog, 0);
         s.in.start = false;
         s.step();
         s.in.start = true;

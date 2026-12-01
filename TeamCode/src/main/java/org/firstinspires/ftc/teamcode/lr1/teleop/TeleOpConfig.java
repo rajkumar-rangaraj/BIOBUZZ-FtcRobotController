@@ -23,6 +23,8 @@ public class TeleOpConfig {
     public double turretLeadS = 0.06;
     /** aim trim step per D-pad left / right press (deg) and its limit */
     public double trimStepDeg = 1.0, trimMaxDeg = 10.0;
+    /** turret re-zero mode: D-pad jog power (<= Turret.UNZEROED_POWER 0.15; >= TURRET_MIN_POWER so it moves) */
+    public double turretJogPower = 0.12;
     /** while a pack check / intake load runs, the aim is clamped this far INSIDE the LOAD RANGE (90 .. 270) */
     public double loadRangeMarginDeg = 5.0;
 

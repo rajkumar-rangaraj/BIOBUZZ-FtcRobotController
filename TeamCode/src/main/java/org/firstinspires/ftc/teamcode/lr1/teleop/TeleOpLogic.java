@@ -33,8 +33,8 @@ import java.util.Locale;
  * BACK                                field-centric / robot-centric
  * L3 (hold 0.5 s)                     heading reset: robot FRONT points away from the driver
  * L3 + R3 (hold 0.5 s)                RESET POSE: robot is on the start mark
- * START                               turret re-zero mode (turret limp, turn it onto the mark by hand),
- *                                     then hold START 1 s = zero there
+ * START                               turret re-zero mode (turret limp; D-pad left / right jog it, or turn it
+ *                                     by hand), onto the mark, then hold START 1 s = zero there
  * </pre>
  */
 public class TeleOpLogic {
@@ -69,6 +69,8 @@ public class TeleOpLogic {
         public double turretPower;
         /** turret re-zero mode: power 0 and FLOAT so it can be turned by hand */
         public boolean turretLimp;
+        /** turret re-zero mode: jog power (D-pad left / right) for Turret.driveBench; 0 = none */
+        public double turretJog;
         public double shooterRpm;
         public double kicker, indexer, rollers;
         public boolean blockerRetract;
@@ -137,10 +139,10 @@ public class TeleOpLogic {
         if (pressed(in.back, last.back)) {
             forceRobotCentric = !forceRobotCentric;
         }
-        if (pressed(in.left, last.left)) {
+        if (pressed(in.left, last.left) && !turretLimp) {
             trimDeg = Math.max(-cfg.trimMaxDeg, trimDeg - cfg.trimStepDeg);
         }
-        if (pressed(in.right, last.right)) {
+        if (pressed(in.right, last.right) && !turretLimp) {
             trimDeg = Math.min(cfg.trimMaxDeg, trimDeg + cfg.trimStepDeg);
         }
         if (pressed(in.up, last.up)) {
@@ -226,6 +228,8 @@ public class TeleOpLogic {
             }
         }
         o.turretLimp = turretLimp;
+        // re-zero mode: D-pad left / right jog it onto the mark (nobody may touch the robot in a match)
+        o.turretJog = !turretLimp ? 0 : in.left == in.right ? 0 : in.left ? -cfg.turretJogPower : cfg.turretJogPower;
         if (!turretOk || !Double.isFinite(turretTargetDeg)) {
             o.turretPower = 0;
         } else {
@@ -389,7 +393,7 @@ public class TeleOpLogic {
                     : "POSE UNHEALTHY: robot-centric, no shooting");
         }
         if (turretLimp) {
-            w.add("TURRET RE-ZERO: turn it onto the mark by hand, then HOLD START 1 s (B = cancel)");
+            w.add("TURRET RE-ZERO: D-pad left / right jog it onto the mark (or by hand), then HOLD START 1 s (B = cancel)");
         } else if (in.hasTurret && !in.turretZeroed) {
             w.add("TURRET NOT ZEROED: it does not move - START, turn onto the mark, hold START");
         }
@@ -515,7 +519,7 @@ public class TeleOpLogic {
                 "  [L stick] drive        (Y) YY scoop",
                 "   L3 hold: heading    (X) CELL  (B) clear faults",
                 "   L3+R3: POSE RESET      (A) pre-spin",
-                "  D-pad up/dn held +/-1   left/right aim trim",
+                "  D-pad up/dn held +/-1   left/right aim trim (re-zero: jog)",
                 "               [R stick X] turn"
         };
     }
