@@ -51,4 +51,6 @@ the audience wall (CAD) - the ONE start-pose source (AUTO, TeleOp, `resetToStart
 - [ ] CELL straight behind (turret 180): bearing ~0, height ~51 in, residual < 2 in. Wrong side -> `CAM_ROLL_DEG = -90`.
 - [ ] Turret 150 / 210 / 10 / 350 at the same spot: the tag pose must not move (> 2 in = `TURRET_SIGN`, lens offset).
 - [ ] Camera fps and loop ms with / without the camera; exposure readable under the venue lights.
+- [ ] Velocity frame: no tag in view, push sideways at a fixed heading (twice, headings 90 deg apart): "Pinpoint vel"
+      says FIELD frame OK (getVelX/Y = d(pos)/dt, `locvel_*.csv`) - else `vxInPerS` must be rotated by the heading.
 - [ ] Tape-measure the CELL places + start pose; push 1 m with fixes on: no saw-tooth in the CSV.
