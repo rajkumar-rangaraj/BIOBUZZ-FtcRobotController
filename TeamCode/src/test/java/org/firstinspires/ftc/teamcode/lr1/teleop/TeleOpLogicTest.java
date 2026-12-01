@@ -317,4 +317,48 @@ public class TeleOpLogicTest {
         assertTrue(s.out.rollers <= 0);
         assertEquals(0.0, s.out.indexer, 0);
     }
+
+    @Test
+    public void aBigGripStepAtHeldThreeIsTwoBallsAndRejected() {
+        TeleOpConfig cfg = new TeleOpConfig();
+        IntakeControl ic = new IntakeControl(cfg);
+        ic.setHeld(3);
+        double t = 0;
+        // rollers IN (held 3 = SINGLE, 0.4), then a 1.0 A step with a 15 % speed dip = two balls side by side
+        for (int i = 0; i < 10; i++, t += 0.02) {
+            ic.update(t, true, false, true, true, 0, 0, Double.NaN, 0, 0.5, 1100);
+        }
+        assertTrue(ic.rollerPower() > 0);
+        for (int i = 0; i < 6; i++, t += 0.02) {
+            ic.update(t, true, false, true, true, 0, 0, Double.NaN, 0, 1.5, 900);
+        }
+        assertEquals(-1.0, ic.rollerPower(), 1e-9);
+        assertTrue(ic.gripActive(t));
+    }
+
+    @Test
+    public void noFeedWhileTheScoopMoves() {
+        SimHarness s = new SimHarness();
+        s.preload(0);
+        s.step();
+        tap(s, "y");
+        s.in.y = true;                                       // double press: UNKNOWN -> STOW
+        s.step();
+        s.in.y = false;
+        s.step();
+        assertTrue(s.logic.scoop.moving());
+        assertTrue(s.logic.interlock(), s.logic.interlock().contains("scoop"));
+    }
+
+    @Test
+    public void intakeShowsThatTheTurretIsHeldOffTheHive() {
+        SimHarness s = new SimHarness();
+        s.step();
+        // turn the robot so the CELL is at turret ~60 deg: outside the LOAD RANGE (90..270)
+        FieldConstants.Pose c = FieldConstants.cell(FieldConstants.Alliance.RED, FieldConstants.Cell.AUDIENCE);
+        s.sim.h = Math.atan2(c.y - s.sim.y, c.x - s.sim.x) - Math.toRadians(60);
+        s.in.lt = 1;
+        s.run(0.5);
+        assertTrue(anyWarning(s.out, "NOT on the HIVE"));
+    }
 }

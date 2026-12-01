@@ -37,7 +37,8 @@ public class IntakeControl {
     private Run run = Run.IDLE;
     private double runT = 0, restUntil = -1, stallSince = Double.NaN, startTicks = Double.NaN, edgeTicks = Double.NaN;
     private int lastReading = -1;
-    private double lastGripT = -1e9;
+    private double lastGripT = -1e9, twoBallWatchUntil = -1, lastUpdateT = Double.NaN;
+    private boolean twoBallCounted = false;
     private boolean earlyDone = false;
     private String status = "idle";
 
@@ -68,11 +69,24 @@ public class IntakeControl {
                        double rollerVel) {
         boolean idxOk = Double.isFinite(idxTicks) && Double.isFinite(idxVel);
         status = g407.held() >= G407Counter.MAX_HELD ? "FULL (4 held)" : wantIntake ? "intake" : "idle";
-        // grip events only while the rollers pull IN; a bigger step = two balls side by side (G407: 2 grips)
-        if (rollerPower > 0 && Double.isFinite(rollerAmps) && gripDetector.update(t, rollerAmps, rollerVel)) {
-            g407.onGrip(t, gripDetector.lastStep() >= cfg.gripTwoBallA ? 2 : 1);
-            lastGripT = t;
+        // grip events only while the rollers pull IN; the step keeps growing for one detector window after the edge:
+        // if it reaches gripTwoBallA it was two balls side by side = a second grip (G407 rejects it at held 2-3)
+        boolean watching = t <= twoBallWatchUntil;
+        if ((rollerPower > 0 || watching) && Double.isFinite(rollerAmps)) {
+            boolean edge = gripDetector.update(t, rollerAmps, rollerVel);
+            if (edge && rollerPower > 0) {
+                g407.onGrip(t, 1);
+                lastGripT = t;
+                twoBallWatchUntil = t + 2 * gripDetector.windowS;
+                twoBallCounted = false;
+            } else if (watching && !twoBallCounted && Double.isFinite(gripDetector.step())
+                    && gripDetector.step() >= cfg.gripTwoBallA) {
+                twoBallCounted = true;
+                g407.onGrip(t, 1);
+                lastGripT = t;
+            }
         }
+        lastUpdateT = t;
         if (!indexerFree) {
             abortRun(t, false);
             rollerPower = 0;
@@ -262,7 +276,7 @@ public class IntakeControl {
 
     /** the caller reads the roller current only while the rollers pull IN (grips) */
     public boolean wantsRollerAmps() {
-        return rollerPower > 0;
+        return rollerPower > 0 || twoBallWatchUntil >= lastUpdateT;
     }
 
     /** a pack check is wanted / running: the turret should stay inside the LOAD RANGE */
