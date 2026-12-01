@@ -196,4 +196,12 @@ public class ShootControlTest {
         assertTrue(s.kickerPower() > 0);
         assertEquals(0.0, s.indexerPower(), 0);
     }
-}
+
+    @Test
+    public void staleReadyFlagButThisSampleOutOfTheBandDoesNotFeed() {
+        toFeeding();
+        rpm = RPM * 0.96;                                    // the ready flag (last loop) still says ready
+        s.update(t, true, true, true, true, rpm, RPM, ticks, 0, true, g);
+        assertEquals(0.0, s.kickerPower(), 0);
+        assertEquals(0.0, s.indexerPower(), 0);
+    }}

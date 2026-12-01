@@ -364,14 +364,17 @@ public abstract class LR1AutoBase extends LinearOpMode {
     private void shoot(double t, int ballsLeft, boolean aimed) {
         double rpm = shooter.rpm();
         // a ball out = a credible dip (3 % below the best reading of the last 0.1 s, finite only) while kicking
-        boolean dip = dips.update(t, rpm, blocker.kicker());
+        boolean dip = dips.update(t, rpm, blocker.kicker(), shooter.targetRpm());
         double idxTicks = indexer.present() ? indexer.ticks() : Double.NaN;
         // signed: the back-off turns the indexer the NEGATIVE way; a missing indexer never "backs off"
         boolean backOffDone = !Double.isNaN(backOffStart) && !Double.isNaN(idxTicks)
                 && backOffStart - idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS;
         boolean indexerStill = !indexer.present() || Math.abs(indexer.vel()) < 20;
         // flywheel readiness (with the dip grace) and the turret aim (no grace) are separate inputs
-        blocker.update(t, shooter.ready(), aimed, dip, backOffDone, !blocker.kicker(), indexerStill, ballsLeft);
+        // the ready flag is from the last shooter update: THIS sample must be in the band too (review 2 #4)
+        boolean bandNow = org.firstinspires.ftc.teamcode.lr1.logic.ReadyGate.shooterInBand(rpm, shooter.targetRpm());
+        blocker.update(t, shooter.ready() && bandNow, aimed && bandNow, dip, backOffDone, !blocker.kicker(),
+                indexerStill, ballsLeft);
 
         if (hw.kicker != null) {
             hw.kicker.setPower(blocker.kicker() ? LR1Config.KICKER_FEED_POWER : 0);

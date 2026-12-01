@@ -209,8 +209,13 @@ public final class LR1Config {
     public static final double[] SHOT_RPM = org.firstinspires.ftc.teamcode.lr1.logic.ShotTableData.RPM;
     /** readiness: within 1.5 % of the target (+ one encoder count, sim 1 Dec) for 60 ms (SOFTWARE_PLAN shooterReady) */
     public static final double SHOOTER_READY_TOL = 0.015;
-    /** one encoder count per second of velocity = 60 / 28 RPM (the REV velocity resolution) */
-    public static final double SHOOTER_READY_TOL_ABS_RPM = 60.0 / 28.0;
+    /**
+     * one encoder count of the hub's velocity measurement: 28 counts / rev over a ~50 ms window = 20 counts/s =
+     * 42.9 RPM (BioBuzzBot2 BALL_TIMELINE.md "Ready rule", SHOT_SIM.md). A band below this would reject a steady
+     * flywheel. BENCH-MEASURE: log getVelocity at a steady 2600 RPM (LR1BenchShooter) and set this to the real jitter
+     * (smaller if the hub averages longer).
+     */
+    public static final double SHOOTER_READY_TOL_ABS_RPM = 20.0 * 60.0 / 28.0;
     public static final double SHOOTER_READY_HOLD_S = 0.06;
     /** a ball leaving = flywheel speed dip of more than 3 % while the kicker runs (count OUT) */
     public static final double SHOOTER_DIP_FRAC = 0.03;

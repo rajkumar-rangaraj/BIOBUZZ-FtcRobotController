@@ -4,6 +4,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.logic.BlockerSequence;
 import org.firstinspires.ftc.teamcode.lr1.logic.DipDetector;
 import org.firstinspires.ftc.teamcode.lr1.logic.G407Counter;
+import org.firstinspires.ftc.teamcode.lr1.logic.ReadyGate;
 
 /**
  * Hold-to-shoot on top of the v12.1 {@link BlockerSequence} (same use as LR1 AUTO). Pure Java (unit tested).
@@ -66,19 +67,21 @@ public class ShootControl {
             seq.cancel();
         }
         boolean rpmOk = Double.isFinite(rpm) && targetRpm > 0;
-        // a ball out = a credible dip (3 % below the best reading of the last 0.1 s) while the kicker ran
-        dip = rpmOk && dips.update(t, rpm, kickerPower != 0);
+        // a ball out = a credible dip (3 % below the settled best reading of the last 0.1 s) while the kicker ran
+        dip = rpmOk && dips.update(t, rpm, kickerPower != 0, targetRpm);
         if (dip) {
             g407.onShot();
         }
+        // the ready flag is from the shooter's last update: THIS sample must be in the band too (review 2 #4)
+        boolean bandNow = ReadyGate.shooterInBand(rpm, targetRpm);
         boolean idxOk = Double.isFinite(idxTicks);
         boolean backOffDone = !Double.isNaN(backOffStart) && idxOk
                 && backOffStart - idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS;
         boolean indexerStill = !idxOk || !Double.isFinite(idxVel) || Math.abs(idxVel) < 20;
         // the count is honoured: 0 left after a dip ends the volley (no "at least one more")
         int ballsLeft = trigger ? g407.held() : 0;
-        seq.update(t, shooterReady && rpmOk, aimOk && interlockOk && rpmOk, dip, backOffDone, kickerPower == 0,
-                indexerStill, ballsLeft);
+        seq.update(t, shooterReady && rpmOk && bandNow, aimOk && interlockOk && rpmOk && bandNow, dip, backOffDone,
+                kickerPower == 0, indexerStill, ballsLeft);
 
         kickerPower = seq.kicker() ? LR1Config.KICKER_FEED_POWER : 0;
         switch (seq.indexer()) {

@@ -14,8 +14,7 @@ public class ReadyGate {
     private double inSince = Double.NaN;
 
     public boolean update(double t, double measured, double target) {
-        if (!Double.isFinite(measured) || !Double.isFinite(target) || target <= 0
-                || !(Math.abs(measured - target) <= tolFrac * target + tolAbs)) {
+        if (!inBand(measured, target, tolFrac, tolAbs)) {
             inSince = Double.NaN;
             return false;
         }
@@ -27,5 +26,17 @@ public class ReadyGate {
 
     public void reset() {
         inSince = Double.NaN;
+    }
+
+    /** this ONE sample is inside the band (finite, target > 0) */
+    public static boolean inBand(double measured, double target, double tolFrac, double tolAbs) {
+        return Double.isFinite(measured) && Double.isFinite(target) && target > 0
+                && Math.abs(measured - target) <= tolFrac * target + tolAbs;
+    }
+
+    /** the LR1 shooter band (LR1Config.SHOOTER_READY_TOL + SHOOTER_READY_TOL_ABS_RPM) for this sample */
+    public static boolean shooterInBand(double rpm, double targetRpm) {
+        return inBand(rpm, targetRpm, org.firstinspires.ftc.teamcode.lr1.hw.LR1Config.SHOOTER_READY_TOL,
+                org.firstinspires.ftc.teamcode.lr1.hw.LR1Config.SHOOTER_READY_TOL_ABS_RPM);
     }
 }
