@@ -12,8 +12,9 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  *       than {@link #retargetFrac} (0.5 %) clears the history (2680 -> 2600 is not a ball);</li>
  *   <li><b>depth</b>: at least max({@link #dropFrac} 3 %, {@link #dropCounts} 2.5 encoder counts = 107 RPM) below the
  *       baseline - one count of jitter either way (+-43 RPM) can never reach it;</li>
- *   <li><b>persistence</b>: the NEXT reading must still be at least max(1.5 %, 1.5 counts) below the same baseline
- *       (a single bad sample is no ball); the dip is reported on that second reading;</li>
+ *   <li><b>persistence</b>: the NEXT valid reading, at most {@link #maxConfirmGapS} later and with no invalid reading
+ *       in between, must still be at least max(1.5 %, 1.5 counts) below the same baseline (a single bad sample is no
+ *       ball); the dip is reported on that second reading;</li>
  *   <li>the first low reading must come while the kicker runs or within {@link #kickWindowS} after it stopped;</li>
  *   <li>one dip per ball: re-armed when the speed is back above {@link #rearmFrac} of the baseline or a new kick starts;</li>
  *   <li>NaN / infinite readings are never stored and never a dip.</li>
@@ -39,7 +40,9 @@ public class DipDetector {
     private int n = 0, head = 0;
     private boolean armed = true, lastKicking = false;
     private double refAtDip = Double.NaN, lastKickT = Double.NEGATIVE_INFINITY, lastTarget = Double.NaN;
-    private double candidateBase = Double.NaN;
+    private double candidateBase = Double.NaN, candidateT = Double.NaN;
+    /** the confirming reading must follow the first low one within this (s); 50 ms loops + jitter */
+    public double maxConfirmGapS = 0.065;
 
     /** without a target (no settled / retarget rules) */
     public boolean update(double t, double rpm, boolean kicking) {
@@ -67,7 +70,11 @@ public class DipDetector {
             lastTarget = targetRpm;
         }
         if (!Double.isFinite(rpm) || !Double.isFinite(t)) {
+            candidateBase = Double.NaN;                     // an invalid reading breaks a pending confirmation
             return false;
+        }
+        if (!Double.isNaN(candidateBase) && !(t - candidateT <= maxConfirmGapS)) {
+            candidateBase = Double.NaN;                     // the confirming reading came too late: stale
         }
         double base = baseline(t, haveTarget ? targetRpm : Double.NaN);
         boolean dip = false;
@@ -84,6 +91,7 @@ public class DipDetector {
             double drop = Math.max(dropFrac * base, dropCounts * countRpm);
             if (rpm < base - drop) {
                 candidateBase = base;                       // first low reading: wait for the next one
+                candidateT = t;
             }
         }
         if (!armed && !dip && rpm >= rearmFrac * refAtDip) {
@@ -116,7 +124,8 @@ public class DipDetector {
             sum += vs[k];
             m++;
             if (ts[k] <= oldest) {
-                boundary = true;                            // the reading that crosses the window boundary
+                // the reading that crosses the window boundary - but not one from long ago (a gap in the samples)
+                boundary = ts[k] >= oldest - maxConfirmGapS;
                 break;
             }
         }

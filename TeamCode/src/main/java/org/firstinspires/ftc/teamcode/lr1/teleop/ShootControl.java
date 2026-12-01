@@ -68,7 +68,9 @@ public class ShootControl {
         }
         boolean rpmOk = Double.isFinite(rpm) && targetRpm > 0;
         // a ball out = a credible dip (3 % below the settled best reading of the last 0.1 s) while the kicker ran
-        dip = rpmOk && dips.update(t, rpm, kickerPower != 0, targetRpm);
+        // every sample goes to the detector, an invalid one too (it clears a pending dip confirmation)
+        boolean detected = dips.update(t, rpm, kickerPower != 0, targetRpm);
+        dip = rpmOk && detected;
         if (dip) {
             g407.onShot();
         }

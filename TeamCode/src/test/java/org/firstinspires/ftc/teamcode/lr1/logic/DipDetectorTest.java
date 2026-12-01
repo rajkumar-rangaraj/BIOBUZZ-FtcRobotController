@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.lr1.logic;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -110,6 +111,46 @@ public class DipDetectorTest {
         }
         assertFalse(n.update(t, Double.NaN, true, TARGET));
         assertFalse(n.update(t + 0.02, Double.NaN, true, TARGET));
+    }
+
+    @Test
+    public void anInvalidReadingBetweenTheTwoLowOnesIsNoBall() {
+        DipDetector d = settled(0.02);
+        double t = 0.30;
+        assertFalse(d.update(t, 2450, true, TARGET));
+        assertFalse(d.update(t + 0.02, Double.NaN, true, TARGET));
+        assertFalse("the NaN broke the confirmation", d.update(t + 0.04, 2450, true, TARGET));
+    }
+
+    @Test
+    public void aConfirmationLongAfterTheFirstLowReadingIsStale() {
+        DipDetector d = settled(0.02);
+        assertFalse(d.update(0.24, 2450, true, TARGET));
+        assertFalse(d.update(1.00, Double.NaN, true, TARGET));
+        assertFalse("1.76 s later is not the same ball", d.update(2.00, 2450, true, TARGET));
+        assertFalse("and the 1.8 s old readings are no baseline", d.update(2.02, 2450, true, TARGET));
+        DipDetector g = settled(0.02);
+        assertFalse(g.update(0.24, 2450, true, TARGET));
+        assertFalse("gap 0.1 s without any reading", g.update(0.34, 2450, true, TARGET));
+    }
+
+    @Test
+    public void aNormalConfirmationCountsAtEveryCadence() {
+        for (double cadence : new double[]{0.010, 0.020, 0.035, 0.050}) {
+            DipDetector d = settled(cadence);
+            double t = cadence * Math.ceil(0.30 / cadence) + cadence;
+            assertFalse(d.update(t, 2450, true, TARGET));
+            assertTrue("cadence " + cadence, d.update(t + cadence, 2470, true, TARGET));
+        }
+    }
+
+    /** 0.3 s of a steady flywheel at the given cadence */
+    private static DipDetector settled(double cadence) {
+        DipDetector d = new DipDetector();
+        for (double t = 0; t <= 0.30 + 1e-9; t += cadence) {
+            d.update(t, TARGET, true, TARGET);
+        }
+        return d;
     }
 
     @Test

@@ -208,4 +208,17 @@ public class ShootControlTest {
         s.update(t, true, true, true, true, rpm, RPM, ticks, 0, true, g);
         assertEquals(0.0, s.kickerPower(), 0);
         assertEquals(0.0, s.indexerPower(), 0);
+    }
+
+    @Test
+    public void anInvalidRpmSampleReachesTheDetectorAndBreaksAPendingDip() {
+        toFeeding();
+        rpm = RPM * 0.95;
+        loop(true, true, true, true);                        // first low reading
+        rpm = Double.NaN;
+        loop(true, true, true, true);                        // dropped sample: forwarded, clears the candidate
+        rpm = RPM * 0.95;
+        loop(true, true, true, true);
+        assertFalse("no shot from two low readings around a NaN", s.dip());
+        assertEquals(3, g.held());
     }}
