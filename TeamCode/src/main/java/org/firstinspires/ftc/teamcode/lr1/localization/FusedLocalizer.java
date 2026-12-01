@@ -100,26 +100,40 @@ public class FusedLocalizer implements LR1Localizer {
         if (pinpoint == null) {
             return;
         }
-        pinpoint.update();
-        boolean ready = pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY;
-        double tDeg = turret == null ? Double.NaN : turret.deg();
-        double tVel = turret == null ? Double.NaN : turret.velDegS();
-        core.onPinpoint(t, pinpoint.getPosX(DistanceUnit.INCH), pinpoint.getPosY(DistanceUnit.INCH),
-                pinpoint.getHeading(AngleUnit.RADIANS), pinpoint.getVelX(DistanceUnit.INCH),
-                pinpoint.getVelY(DistanceUnit.INCH), pinpoint.getHeadingVelocity(UnnormalizedAngleUnit.RADIANS), ready,
-                tDeg, tVel);
+        try {
+            pinpoint.update();
+            boolean ready = pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY;
+            double tDeg = turret == null ? Double.NaN : turret.deg();
+            double tVel = turret == null ? Double.NaN : turret.velDegS();
+            core.onPinpoint(t, pinpoint.getPosX(DistanceUnit.INCH), pinpoint.getPosY(DistanceUnit.INCH),
+                    pinpoint.getHeading(AngleUnit.RADIANS), pinpoint.getVelX(DistanceUnit.INCH),
+                    pinpoint.getVelY(DistanceUnit.INCH), pinpoint.getHeadingVelocity(UnnormalizedAngleUnit.RADIANS),
+                    ready, tDeg, tVel);
+        } catch (RuntimeException e) {
+            // an I2C failure must not end the OpMode: this sample is "not a number" = unhealthy
+            core.onPinpoint(t, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN, false,
+                    Double.NaN, Double.NaN);
+            return;
+        }
         if (camera == null) {
             return;
         }
-        List<Sighting> seen = camera.fresh(t);
-        for (Sighting s : seen) {
-            FusionCore.Decision d = core.onSighting(s, t);
-            lastSighting = s;
-            lastDecision = d;
-            lastDecisionT = t;
-            if (d.moves()) {
-                writePinpoint();
+        try {
+            List<Sighting> seen = camera.fresh(t);
+            for (Sighting s : seen) {
+                FusionCore.Decision d = core.onSighting(s, t);
+                lastSighting = s;
+                lastDecision = d;
+                lastDecisionT = t;
+                if (d.moves()) {
+                    writePinpoint();
+                }
             }
+        } catch (RuntimeException e) {
+            // review 1 Dec #9: a vision failure at run time drops to Pinpoint only, never stops the TeleOp
+            cameraNote = "camera error (" + e.getClass().getSimpleName() + "): Pinpoint only";
+            close();
+            cameraNote = "camera error (" + e.getClass().getSimpleName() + "): Pinpoint only";
         }
     }
 
@@ -195,12 +209,17 @@ public class FusedLocalizer implements LR1Localizer {
         resetTo(p[0], p[1], p[2]);
     }
 
-    /** stop the camera (end of the OpMode) */
+    /** stop the camera (end of the OpMode, or a vision error); never throws */
     public void close() {
         if (camera != null) {
-            camera.close();
+            TurretCamera c = camera;
             camera = null;
             cameraNote = "camera closed";
+            try {
+                c.close();
+            } catch (RuntimeException ignored) {
+                // closing a broken portal may throw: the camera is dropped anyway
+            }
         }
     }
 

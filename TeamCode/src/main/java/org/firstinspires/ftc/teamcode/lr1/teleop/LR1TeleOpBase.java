@@ -8,6 +8,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+import org.firstinspires.ftc.teamcode.lr1.localization.FusedLocalizer;
 import org.firstinspires.ftc.teamcode.lr1.localization.LR1Localizer;
 import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
 import org.firstinspires.ftc.teamcode.lr1.logic.HoldToConfirm;
@@ -34,6 +35,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
     protected abstract FieldConstants.Alliance alliance();
 
     private LR1Hardware hw;
+    private LR1Localizer loc;
     private CsvLog log;
 
     @Override
@@ -43,6 +45,9 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             runTeleOp();
         } finally {
             hw.stopAll();                                   // feed first, motors, blocker to BLOCK, scoop safe
+            if (loc instanceof FusedLocalizer) {
+                ((FusedLocalizer) loc).close();             // the vision portal on every exit (review 1 Dec #9)
+            }
             if (log != null) {
                 log.close();
             }
@@ -56,7 +61,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         ProtectedMotor indexer = new ProtectedMotor(LR1Config.INDEXER, hw.indexer);
         indexer.guard.stallPower = LR1Config.INDEXER_STALL_POWER;
         ProtectedMotor rollers = new ProtectedMotor(LR1Config.ROLLERS, hw.rollers);
-        LR1Localizer loc = LocalizerProvider.create(hw, turret, alliance());
+        loc = LocalizerProvider.create(hw, turret, alliance());
         TeleOpLogic logic = new TeleOpLogic(alliance(), cfg, ShotTable.lr1());
         TeleOpLogic.Inputs in = new TeleOpLogic.Inputs();
         if (hw.blocker != null) {

@@ -238,21 +238,30 @@ public class LR1Hardware {
      * Safe stop (end of every OpMode, B, faults): feed first (kicker, indexer), then every motor, then the blocker to
      * BLOCK - the pin never moves while the kicker or indexer is still commanded to push a ball. The scoop keeps its
      * PWM only when it was commanded to STOW and has had time to get there (resting); anywhere else (mid-swing,
-     * deployed, unknown) its PWM goes OFF so it never keeps driving after a stop or a crash.
+     * deployed, unknown) its PWM goes OFF so it never keeps driving after a stop or a crash. Best effort per device
+     * (review 1 Dec #9): one command that throws (a disconnected hub) never skips the others.
      */
     public void stopAll() {
         if (kicker != null) {
-            kicker.setPower(0);
+            safely(() -> kicker.setPower(0));
         }
-        power(indexer, 0);
+        safely(() -> power(indexer, 0));
         for (DcMotorEx m : new DcMotorEx[]{fl, bl, fr, br, turret, shooter, rollers}) {
-            power(m, 0);
+            safely(() -> power(m, 0));
         }
         if (blocker != null) {
-            blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
+            safely(() -> blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS));
         }
         if (scoop != null && !scoopRestingAtStow()) {
-            servoOff(scoop);
+            safely(() -> servoOff(scoop));
+        }
+    }
+
+    private static void safely(Runnable r) {
+        try {
+            r.run();
+        } catch (RuntimeException ignored) {
+            // keep stopping the rest
         }
     }
 

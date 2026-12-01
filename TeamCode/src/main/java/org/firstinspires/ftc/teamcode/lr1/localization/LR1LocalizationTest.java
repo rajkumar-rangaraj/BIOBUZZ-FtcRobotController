@@ -31,9 +31,22 @@ public class LR1LocalizationTest extends LinearOpMode {
     @Override
     public void runOpMode() {
         LR1Hardware hw = new LR1Hardware(hardwareMap);
-        Turret turret = new Turret(hw.turret);
+        FusedLocalizer loc = null;
+        try {
+            Turret turret = new Turret(hw.turret);
+            loc = new FusedLocalizer(hw, turret, AutoField.Alliance.RED, true, true);   // camera opens during INIT
+            runTest(hw, turret, loc);
+        } finally {
+            // review 1 Dec #9: the vision portal is closed and every device stopped on EVERY exit (also a crash)
+            if (loc != null) {
+                loc.close();
+            }
+            hw.stopAll();
+        }
+    }
+
+    private void runTest(LR1Hardware hw, Turret turret, FusedLocalizer loc) {
         AutoField.Alliance alliance = AutoField.Alliance.RED;
-        FusedLocalizer loc = new FusedLocalizer(hw, turret, alliance, true, true);   // camera opens during INIT
         while (opModeInInit()) {
             hw.refresh();
             loc.update();
@@ -55,7 +68,6 @@ public class LR1LocalizationTest extends LinearOpMode {
             telemetry.update();
         }
         if (isStopRequested()) {
-            loc.close();
             return;
         }
 
@@ -119,9 +131,7 @@ public class LR1LocalizationTest extends LinearOpMode {
             }
         }
         turret.stop();
-        loc.close();
         log.close();
-        hw.stopAll();
     }
 
     private void show(FusedLocalizer loc, Turret turret, double turretTarget, boolean seek, double loopMs, String msg,
