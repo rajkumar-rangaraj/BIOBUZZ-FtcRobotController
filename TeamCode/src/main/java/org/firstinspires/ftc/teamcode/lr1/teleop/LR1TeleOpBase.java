@@ -205,8 +205,8 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 indexer.guard.reset();
                 rollers.guard.reset();
             }
-            if (out.clearTurretFault) {
-                turret.clearCurrentFault();                 // CURRENT only, zero trusted (TurretFaultClear)
+            if (out.clearTurretFault && !turret.clearCurrentFault()) {
+                logic.turretClearFailed();                  // round 2 N4: count only a clear that happened
             }
             if (out.zeroTurret) {
                 turret.zeroOnMark(hw::refresh);

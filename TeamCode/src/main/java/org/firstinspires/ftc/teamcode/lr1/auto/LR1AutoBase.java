@@ -55,6 +55,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
     public static final double SHOOT_MAX_S = 8.0;
     /** AUTO period length and the turret hold-still time at its end (zero carry-over, review 2 #6) */
     public static final double AUTO_LENGTH_S = 30.0, TURRET_SETTLE_S = 0.5;
+    private boolean turretSettling = false;
     public static final double PARK_SPEED = 0.6;          // fraction of top speed
     public static final double TURRET_KP = 0.01;          // power per deg, TUNE
     /** untuned Pedro: shooting only while the pose is within this of the known start pose */
@@ -221,6 +222,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
                 aimed = aimGate.update(t, turretDeg, turretDeg + TurretMath.wrap180(turretTarget - turretDeg));
             }
 
+            // round 2 N3: in the settle window the switch sends the turret nothing; turret.stop() below is the only command
+            turretSettling = t >= AUTO_LENGTH_S - TURRET_SETTLE_S;
             switch (step) {
                 case SPIN_UP:
                     if (why != null) {
@@ -230,7 +233,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
                         break;
                     }
                     if (locWait) {
-                        turret.drive(t, 0, true);          // wait in place for recovery or the latch
+                        turretIdle(t);                     // wait in place for recovery or the latch
                         break;
                     }
                     shooter.setTargetRpm(solver.rpm);      // 0 without a valid solution
@@ -243,7 +246,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
                     break;
                 case SHOOT:
                     if (locWait) {
-                        turret.drive(t, 0, true);
+                        turretIdle(t);
                     } else {
                         seekCell(t, turretTarget);
                     }
@@ -261,7 +264,9 @@ public abstract class LR1AutoBase extends LinearOpMode {
                     }
                     break;
                 case PARK:
-                    turret.seek(t, TurretMath.MARK_DEG, TURRET_KP, true);
+                    if (!turretSettling) {
+                        turret.seek(t, TurretMath.MARK_DEG, TURRET_KP, true);
+                    }
                     shoot(t, 0, false);                            // finishes CLOSING -> BLOCKED
                     shooter.setTargetRpm(0);
                     // the path starts (or restarts) only in a loop where the localization is healthy right now
@@ -304,7 +309,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
             }
             // review 2 #6: the last 0.5 s of AUTO the turret holds still (power 0, BRAKE) and its reading is remembered
             // every loop, so the zero carried into the TeleOp is a settled one
-            if (t >= AUTO_LENGTH_S - TURRET_SETTLE_S) {
+            if (turretSettling) {
                 turret.stop();
             }
             log.row(t, step.toString(), here.x, here.y, here.headingDeg, turret.deg(), shooter.rpm(),
@@ -329,9 +334,19 @@ public abstract class LR1AutoBase extends LinearOpMode {
 
     /** turret toward the wanted CELL angle; a NaN target (no solution) = power 0, never a seek to a soft limit */
     private void seekCell(double t, double targetDeg) {
+        if (turretSettling) {
+            return;
+        }
         if (Double.isFinite(targetDeg)) {
             turret.seek(t, targetDeg, TURRET_KP, true);
         } else {
+            turret.drive(t, 0, true);
+        }
+    }
+
+    /** turret power 0 with the guard watching - nothing in the end-of-AUTO settle window */
+    private void turretIdle(double t) {
+        if (!turretSettling) {
             turret.drive(t, 0, true);
         }
     }

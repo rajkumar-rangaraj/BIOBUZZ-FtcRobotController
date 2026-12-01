@@ -282,6 +282,31 @@ public class TeleOpLogicTest {
     }
 
     @Test
+    public void reZeroAfterAnEncoderFaultSkipsThePlausibilityCheck() {
+        SimHarness s = new SimHarness();
+        s.step();
+        tap(s, "start");
+        s.sim.turretFault = TurretGuard.Fault.ENCODER;       // round 2 N1: it may have turned without counting
+        s.sim.turretDeg = 120;
+        s.in.y = true;
+        s.step();
+        assertFalse(anyWarning(s.out, "RE-ZERO REFUSED"));
+        s.run(1.6);
+        assertEquals(1, s.zeroes);
+    }
+
+    @Test
+    public void aTurretClearTheOpModeRefusedIsNotCounted() {
+        SimHarness s = new SimHarness();
+        s.step();
+        s.sim.turretFault = TurretGuard.Fault.CURRENT;
+        tap(s, "b");
+        assertEquals(1, s.logic.turretClear.remaining());
+        s.logic.turretClearFailed();
+        assertEquals(2, s.logic.turretClear.remaining());
+    }
+
+    @Test
     public void startHeldWithAnotherButtonIsNotATapAndBlocksThatButton() {
         SimHarness s = new SimHarness();
         boolean prespin = s.logic.prespin();

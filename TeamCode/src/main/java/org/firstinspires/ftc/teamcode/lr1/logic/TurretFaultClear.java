@@ -37,6 +37,11 @@ public class TurretFaultClear {
         used++;
     }
 
+    /** round 2 N4: the turret refused the clear after all - give the clear back */
+    public void refund() {
+        used = Math.max(0, used - 1);
+    }
+
     public int remaining() {
         return Math.max(0, MAX_CLEARS - used);
     }

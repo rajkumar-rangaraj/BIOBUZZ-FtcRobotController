@@ -89,7 +89,9 @@ the next OpMode of the same power cycle (`TurretZeroMemory`) - so the TeleOp aft
 touching the robot. The chain breaks (= "not zeroed", the turret does not move) after a power cycle / app restart,
 when the encoder no longer reads where it was last seen (> 5 deg: encoder reset, turned while unpowered - the benches
 that reset encoders invalidate it), and on a
-turret LIMIT or encoder JUMP fault. AUTO holds the turret still for its last 0.5 s and every OpMode remembers the
+turret LIMIT, encoder JUMP or ENCODER fault (an ENCODER fault means the turret may have turned without counting, so the
+START + HOLD Y re-zero then skips the 20 deg plausibility check - round 2 N1). While a CURRENT / ENCODER fault is
+latched the guard still watches for JUMP / LIMIT and upgrades the fault (round 2 N2). AUTO holds the turret still for its last 0.5 s and every OpMode remembers the
 settled reading after its stop (the TeleOp INIT screen shows how far the encoder moved since). Not zeroed = no powered turret motion at all in AUTO / TeleOp (System Check: only
 with the LB + RB bench chord, +-20 deg). A zero clears the bulk cache at once and the rest of that loop sends the
 turret power 0 only (`Turret.zeroOnMark(hw::refresh)`): a stale pre-reset encoder read would otherwise look like a
@@ -279,9 +281,14 @@ and `lr1.teleop`; `SimMatchTest` is a fast software sim of the TeleOp from intak
 
 ## Still to verify on the robot
 
-* `TURRET_MIN_POWER` 0.10 starts the turret from rest everywhere in its range (else the watchdog can latch a false
-  TURRET ENC; raise it, keeping it < 0.15). Seek deadband 1.5 deg: check it does not hunt. TEST_PLAN T4: overshoot at
+* `TURRET_MIN_POWER` 0.10 starts the turret from rest everywhere in its range, including near 10 / 350 deg where the
+  harness pulls and with a cold gearbox (else the watchdog latches TURRET ENC - pit only, and it ends turret use until
+  a re-zero; raise it, keeping it < 0.15). Seek deadband 1.5 deg: check it does not hunt. TEST_PLAN T4: overshoot at
   the soft limits with the speed cap (power 0 above the cap).
+* ENCODER fault on purpose (bench: unplug E-TUR, drive the turret): the next OpMode must show NOT ZEROED and
+  START + HOLD Y must accept the re-zero (round 2 N1).
+* First TeleOp aim test: a CELL well off 180 deg (e.g. 120 and 240 deg) - catches a wrong `TURRET_SIGN` / motor
+  direction, which AUTO (aims at ~180 deg) cannot.
 * Indexer stall rule at 0.15: no false JAM during back-off / feeding (MotorGuard, 20 ticks/s for 0.3 s). Back-off
   time with 4 balls (timeout 0.5 s).
 * Shooter guard: no false trip on a cold spin-up (0.5 s / 1.5 s start-up allowances, 8 A current limit).

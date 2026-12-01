@@ -244,7 +244,8 @@ public class TeleOpLogic {
         // the guard says the encoder / zero is untrusted (JUMP: counts lost; LIMIT: wrong zero), then the old angle
         // means nothing (review 4 #2)
         boolean encoderUntrusted = in.turretFaultKind == TurretGuard.Fault.JUMP
-                || in.turretFaultKind == TurretGuard.Fault.LIMIT;
+                || in.turretFaultKind == TurretGuard.Fault.LIMIT
+                || in.turretFaultKind == TurretGuard.Fault.ENCODER;   // round 2 N1: moved without counting
         boolean plausible = !in.turretZeroed || !Double.isFinite(in.turretDeg) || encoderUntrusted
                 || Math.abs(in.turretDeg - TurretMath.MARK_DEG) <= cfg.rezeroMaxCorrectionDeg;
         rezeroRefused = null;
@@ -580,6 +581,12 @@ public class TeleOpLogic {
 
     public boolean turretLimp() {
         return turretLimp;
+    }
+
+    /** the OpMode's Turret refused the clear this loop asked for (round 2 N4): no clear is counted */
+    public void turretClearFailed() {
+        turretClear.refund();
+        turretClearNote = "B: TURRET clear failed - pit only (START re-zero)";
     }
 
     public String interlock() {

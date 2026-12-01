@@ -96,6 +96,18 @@ public class TurretZeroTest {
     }
 
     @Test
+    public void anEncoderFaultInvalidatesTheZeroForTheNextOpMode() {
+        FakeEncoderMotor f = new FakeEncoderMotor(0);
+        Turret turret = new Turret(f.motor());
+        turret.zeroOnMark(f::refresh);
+        turret.drive(0.0, 0.12, true);
+        loops(turret, f, 0.0, 40);                        // power on, the count never moves (E-TUR unplugged)
+        assertEquals(TurretGuard.Fault.ENCODER, turret.guard().fault());
+        assertFalse(TurretZeroMemory.valid());
+        assertFalse(TurretZeroMemory.carryOver(f.cache));
+    }
+
+    @Test
     public void zeroClearsTheBulkCache() {
         FakeEncoderMotor f = new FakeEncoderMotor(1000);
         Turret turret = new Turret(f.motor());

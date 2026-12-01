@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.lr1.logic;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
@@ -290,5 +291,18 @@ public class TurretMathTest {
         TurretGuard g = new TurretGuard();
         assertEquals(0.0, g.update(0, 0.0, 0, 0, 356), E);
         assertEquals(TurretGuard.Fault.LIMIT, g.fault());
+    }
+
+    @Test
+    public void aCountResetDuringALatchedCurrentFaultBecomesJumpAndBMayNotClearIt() {
+        TurretGuard g = new TurretGuard();
+        double tpd = TurretMath.TICKS_PER_DEG;
+        for (int i = 0; i < 20; i++) {
+            g.update(i * 0.02, 0.2, (120 + i * 0.01) * tpd, 3.0, 120);   // stall at 120 deg
+        }
+        assertEquals(TurretGuard.Fault.CURRENT, g.fault());
+        assertEquals(0.0, g.update(0.42, 0.2, 0, 0.3, 0), E);           // hub reset: count back to 0
+        assertEquals(TurretGuard.Fault.JUMP, g.fault());
+        assertNotNull(new TurretFaultClear().refusal(g.fault(), true));
     }
 }

@@ -131,8 +131,10 @@ public class Turret {
         double p = TurretMath.limitPower(deg, wanted, velDegS());
         double ticks = motor.getCurrentPosition();
         p = guard.update(t, p, ticks, lastAmps, deg);
-        if (guard.fault() == TurretGuard.Fault.JUMP || guard.fault() == TurretGuard.Fault.LIMIT) {
-            TurretZeroMemory.invalidate();                  // the next OpMode must not trust this zero
+        TurretGuard.Fault f = guard.fault();
+        if (f == TurretGuard.Fault.JUMP || f == TurretGuard.Fault.LIMIT || f == TurretGuard.Fault.ENCODER) {
+            // the next OpMode must not trust this zero (ENCODER: the turret may have moved without counting)
+            TurretZeroMemory.invalidate();
         } else {
             TurretZeroMemory.remember(ticks);
         }

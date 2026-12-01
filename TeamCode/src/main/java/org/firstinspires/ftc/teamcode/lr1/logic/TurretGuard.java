@@ -33,16 +33,18 @@ public class TurretGuard {
 
     /**
      * @param t      time (s)
-     * @param power  power commanded last loop (after {@link TurretMath#limitPower})
+     * @param power  power wanted this loop (after {@link TurretMath#limitPower})
      * @param ticks  encoder position
      * @param amps   motor current (NaN = not read)
      * @param deg    angle from the ticks
      * @return the power that may be sent (0 once faulted)
      */
     public double update(double t, double power, double ticks, double amps, double deg) {
-        if (fault != Fault.NONE) {
+        if (fault == Fault.JUMP || fault == Fault.LIMIT) {
             return 0;
         }
+        // round 2 N2: JUMP / LIMIT stay watched while CURRENT / ENCODER is latched, and upgrade the fault - a count
+        // reset during a stall must never become a "trusted" zero that B can clear
         if (!Double.isNaN(lastTicks) && Double.isFinite(ticks) && t > lastT) {
             double maxTicks = (JUMP_DEG_S * Math.min(0.5, t - lastT) + JUMP_MARGIN_DEG) * TurretMath.TICKS_PER_DEG;
             if (Math.abs(ticks - lastTicks) > maxTicks) {
@@ -54,6 +56,9 @@ public class TurretGuard {
         lastTicks = ticks;
         if (deg > TurretMath.MAX_DEG + OVERRUN_DEG || deg < TurretMath.MIN_DEG - OVERRUN_DEG) {
             fault = Fault.LIMIT;
+            return 0;
+        }
+        if (fault != Fault.NONE) {
             return 0;
         }
         if (Math.abs(power) >= LR1Config.TURRET_ENC_FAULT_POWER) {
