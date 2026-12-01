@@ -39,6 +39,11 @@ public class TeleOpConfig {
     public int leadIterations = 3;
     /** shoot-on-move lead on / off (off = aim at the real CELL) */
     public boolean leadEnabled = true;
+    /**
+     * the flywheel target only moves when the table RPM changed by at least this (RPM): every new target restarts the
+     * 60 ms ready gate, so small distance changes while driving must not move it (1.5 % tolerance = ~39 RPM)
+     */
+    public double rpmUpdateStep = 25.0;
     /** flywheel spins at the table RPM while not shooting (A toggles) */
     public boolean prespinDefault = true;
 
