@@ -83,10 +83,13 @@ B aborts the running check (same safe stop as above). Unplugged devices are SKIP
 
 ### Turret zero (every OpMode)
 
-INIT resets every encoder, the turret's too (`LR1Hardware`): the turret angle never carries over from one OpMode to
-the next (AUTO -> TeleOp included). Every OpMode that moves the turret needs it turned by hand onto the alignment
-mark and **X** in INIT; until then it does not move (System Check: only with the LB + RB bench chord, +-20 deg).
-
+The turret encoder is **not** reset at INIT any more (review 1 Dec; every other encoder is). A zero made on the
+alignment mark (AUTO INIT: turret turned by hand onto the mark, **HOLD X 1 s** with the turret still) is carried to
+the next OpMode of the same power cycle (`TurretZeroMemory`) - so the TeleOp after AUTO is zeroed without anybody
+touching the robot. The chain breaks (= "not zeroed", the turret does not move) after a power cycle / app restart,
+when the encoder no longer reads where it was last seen (> 3 deg: encoder reset, turned while unpowered), and on a
+turret LIMIT or encoder JUMP fault. Not zeroed = no powered turret motion at all in AUTO / TeleOp (System Check: only
+with the LB + RB bench chord, +-20 deg).
 ### LR1 Pinpoint Test - pushes by hand
 
 X = reset + IMU calibration (robot still). D-pad left/right picks FORWARD 1 m / LEFT 1 m / ROTATE 360; A starts at a
@@ -130,15 +133,16 @@ is small when nothing is jammed. Wrong direction = flip it in `LR1Hardware` / `L
 
 ## LR1 AUTO (skeleton)
 
-INIT: turn the turret onto the alignment mark, press X. AUTO only shoots when every interlock passes (screen
+INIT: turn the turret onto the alignment mark, HOLD X 1 s (turret still; the zero then carries into the TeleOp). The
+start pose is `StartPoses` (CAD, VERIFY). AUTO only shoots when every interlock passes (screen
 "Shooting: OK"): blocker, kicker, indexer, shooter and turret configured, turret zeroed, no turret / shooter / indexer
 fault. Otherwise it skips to PARK and shows why. A fault during the volley (turret guard, shooter guard, indexer
 JAM / stall - the stall rule watches powers >= 0.15, so the 0.19 / 0.20 indexer powers are covered) stops the feed,
 keeps the blocker RETRACTED until kicker and indexer are still for 0.30 s, then BLOCKs, and parks. Turret current is
 read every loop (harness limit in the slow zone), indexer current while it is commanded, battery every 10 loops.
 Feeding also waits for the turret aim (within 2 deg of the WANTED direction for 0.2 s; a CELL inside the 10 deg dead
-zone around forward is never "aimed"); losing the aim stops kicker + indexer in the same loop (only the flywheel speed
-gets the dip grace). Shooting needs a healthy localization: Pedro follower started, Pinpoint READY, finite pose. This is
+zone around forward is never "aimed"); losing the aim stops kicker + indexer in the same loop, and so does the
+flywheel leaving its ready band (no grace since 1 Dec: after each ball the feed waits for the flywheel). Shooting needs a healthy localization: Pedro follower started, Pinpoint READY, finite pose. This is
 checked every loop in every step: a loss for 0.1 s latches LOCALIZATION_FAULT - the follower is stopped, the drive
 motors get 0, the feed stops and the blocker closes on stillness; AUTO does NOT park (or drive at all) after that.
 During the 0.1 s debounce the robot already holds still in its current step (no step change, no feed, no path start;
@@ -148,9 +152,10 @@ shoots only from the known start pose (pose within 2 in of it - placed exactly t
 acceptable for testing only - then "parks" in place once the blocker is closed.
 
 Blocker sequence (`BlockerSequence`): a back-off that does not reach -40 ticks in 0.5 s
-(`BLOCKER_BACKOFF_TIMEOUT_S`, measure with 4 balls) = FAULT with the blocker never opened; a normal shot dip does not
-pause the kicker (only a speed out of tolerance for > 0.25 s after the 0.20 s dip recovery does); no dip for 1.0 s
-after a shot ends the volley; every close waits for 0.30 s of stillness.
+(`BLOCKER_BACKOFF_TIMEOUT_S`, measure with 4 balls) = FAULT with the blocker never opened; the kicker runs only while the flywheel is ready (it pauses after every ball
+until the speed is back); 0.40 s of KICKER-RUNNING time without the first dip = retry / BLOCKER?; 1.0 s of kicking
+without a dip after a shot ends the volley; every close waits for 0.30 s of stillness. A ball out = `DipDetector`
+(3 % below the best reading of the last 0.1 s). A healthy end of AUTO marks the pose as set for the TeleOp.
 
 Ball count (`G407Counter`, owned by the TeleOp's `IntakeControl`): every grip / count edge stops the rollers IN until
 a pack check confirms the count. Whoever owns the intake (TeleOp now, AUTO later) MUST run the pack check at once
@@ -162,68 +167,83 @@ ball - was rejected, so the robot could never fill to 4).
 ## LR1 TeleOp RED / BLUE (group "LR1") - competition TeleOp
 
 One driver, **gamepad 1 only**. Pick the OpMode of your alliance (HIVE, start mark and "forward" come from
-`teleop/FieldConstants`).
+`teleop/FieldConstants`; the start mark is `localization/StartPoses` - the ONE start-pose source, also used by AUTO).
 
-**INIT:** the gamepad diagram is on the screen. **X** = turret is ON the alignment mark (zero; AUTO parks it there -
-check the lines). **A** = robot STILL on the start mark: Pinpoint IMU calibration + start pose (without A the
-Pinpoint keeps the pose it has, e.g. from AUTO - VERIFY that Pedro leaves field coordinates in it).
+**INIT** (gamepad diagram on the screen; a button already held when INIT / START begins must be released first):
+
+* **HOLD X 1 s** = the turret is ON the alignment mark (zero) - only if it has no zero in this power cycle (after
+  AUTO it is carried: check the lines) and only with the turret still.
+* **HOLD A 1 s** = the robot is STILL on the start mark: start pose (+ IMU calibration for the Pinpoint-only
+  fallback). The pose counts as "set" only after A, an L3 + R3 reset, or an LR1 AUTO of this power cycle that ended
+  with a healthy localization (`PoseSession`); until then it is UNHEALTHY: robot-centric drive, no auto-aim, no shots.
 
 | Gamepad 1 | Does |
 |---|---|
-| left stick | drive, **field-centric** (stick away from you = robot goes away from you); robot-centric automatically while the pose is unhealthy |
+| left stick | drive, **field-centric** (stick away from you = robot goes away from you); robot-centric automatically while the pose is unhealthy / not set |
 | right stick X | turn |
 | RB (hold) | slow drive (35 %) |
-| **RT (hold)** | **SHOOT**: flywheel to the table RPM for the (virtual-goal) distance; feeds only while flywheel ready AND turret aimed AND every shot gate passes; release = feed stops at once, blocker BLOCKs when still |
-| **LT (hold)** | **INTAKE** with the G407 4-ball limit (rollers reverse at 4, pack checks run by themselves) |
+| **RT (hold)** | **SHOOT**: flywheel to the table RPM for the (virtual-goal) distance; a volley starts on a PRESS with >= 1 ball counted and the turret in the LOAD RANGE; each ball feeds only while the flywheel is ready for the CURRENT target AND the turret is aimed AND every gate passes; release = feed stops at once, blocker BLOCKs when still |
+| **LT (hold)** | **INTAKE** with the G407 4-ball limit (rollers reverse at 4, pack checks run by themselves; drive capped to ~0.3 m/s at held 2-3) |
 | LB (hold) | eject: rollers out |
-| A | flywheel pre-spin on / off (default ON) |
-| B | clear shooter / indexer / roller / blocker faults (not while shooting) |
-| X | target CELL: AUDIENCE / REAR (after a TIP the other one is up) |
-| Y Y (double press) | scoop deploy (only with 0 held, not while shooting; PWM off on the deploy stop) / stow (holds STOW) |
-| D-pad up / down | held count +1 / -1 (fix the G407 count) |
+| A | flywheel pre-spin on / off (default OFF) |
+| B | clear shooter / indexer / roller / blocker faults (not while shooting / intaking / ejecting, at most every 2 s) |
+| X | target CELL: AUDIENCE / REAR (after a TIP) - rumbles, shows "TARGET NOW", stops a running volley (press RT again) |
+| Y Y (double press) | scoop: first command from the unknown start state = STOW; then deploy (only with 0 held) / stow. Only with the robot still (sticks idle), no roller grip, not shooting; no feed while it swings |
+| D-pad up / down | held count +1 / -1 (fix the G407 count; a pending pack check stays pending) |
 | D-pad left / right | aim trim -1 / +1 deg (max 10) |
 | BACK | field-centric <-> robot-centric |
-| L3 (hold 0.5 s) | heading reset: robot FRONT (intake) points away from you |
-| L3 + R3 (hold 0.5 s) | **RESET POSE**: the robot is on the start mark (`LR1Localizer.resetToStart()`) |
-| START | turret re-zero mode: turret limp (FLOAT), D-pad left / right jog it (<= 0.15 power, guard on) or turn it by hand onto the mark, then **hold START 1 s** = zero; B = leave without zeroing |
+| L3 (hold 0.5 s) | driver "forward" = where the robot FRONT points now (drive frame only; the pose is NOT changed) |
+| L3 + R3 (hold 1.5 s, robot still) | **RESET POSE**: the robot is on the start mark (`LR1Localizer.resetToStart()`) |
+| START (tap, no other button) | turret re-zero mode (pit only): turret limp (FLOAT, never powered), turn it BY HAND onto the mark, **HOLD Y 1.5 s** with the turret still (and, with an old zero, within 20 deg of 180) = zero; START tap / B = leave |
+
+While START is held nothing else reacts (START + A / B are the Driver Station's gamepad-assignment chords).
 
 Behaviour:
 
 * **Turret auto-aims at the target CELL all the time** (soft limits 10..350, slow zone, guard, no move before the
   zero). Target in the 20 deg dead zone around forward = "TARGET OUT OF TURRET RANGE" + rumble (again every 1 s
   while SHOOT is held); the turret waits at the soft limit on its own side; nothing feeds. While a pack check / intake
-  load runs the aim is clamped into the LOAD RANGE (95..265) so the indexer may move.
-* **Shoot-on-move:** aim and RPM for the virtual goal `CELL - v_robot x tof(distance)` (3 iterations,
-  `ShotTableData.TIME_OF_FLIGHT_S`), turret rate feedforward for the robot yaw rate and translation, 60 ms look-ahead.
-  Gates (all must pass, a loss stops the feed in the same loop): robot speed < `maxShotSpeedInPerS` (default =
-  `ShotTableData.MAX_MOVING_SHOT_SPEED_IN_PER_S`, 12 in/s), yaw rate < 60 deg/s, distance inside the table +- 3 in,
-  <= 35 deg off the CELL axis, turret aimed (AimGate 2 deg / 0.2 s vs the WANTED angle), localization healthy.
-* **Flywheel target** only moves when the table RPM changed by >= 25 RPM (a new target restarts the 60 ms ready gate).
-* **Shoot sequence** = `BlockerSequence` (back-off, RETRACT, 0.71 s dwell, first-dip check, close on stillness); a
-  finished volley needs a new press; 0 balls counted = no volley (warning). Dips count the balls OUT.
+  load runs the aim is clamped into the LOAD RANGE (95..265) - shown as "turret held in the LOAD RANGE - NOT on the
+  HIVE"; the rollers never pull in while the turret is outside the LOAD RANGE.
+* **Shot geometry** (`ShotSolver`): from the TURRET AXIS (31.5 mm behind the tracking centre) at the predicted RELEASE
+  pose (+0.1 s); table distance = axis distance - 42 mm (ShotTableData's definition); virtual goal
+  `CELL - v_robot x tof(distance)` iterated to 0.05 in (cap 10); turret rate feedforward. Gates (a loss stops the
+  feed in the same loop): speed < `ShotTableData.MAX_MOVING_SHOT_SPEED_IN_PER_S`, yaw < 60 deg/s, (virtual) distance
+  INSIDE the table (no clamped RPM for a shot), <= 35 deg off the CELL axis, turret aimed (AimGate 2 deg / 0.2 s vs
+  the WANTED angle), pose healthy.
+* **Flywheel**: software controller kP / kI 0.006 (sim 1 Dec - CONFIRM with the LR1BenchShooter step test); ready =
+  within 1.5 % + one encoder count for 60 ms; the target only moves when the table RPM changed by >= 25 RPM.
+* **Shoot sequence** = `BlockerSequence`: back-off, RETRACT, dwell, then feed; NO grace any more - after every ball
+  the feed waits until the flywheel is ready again; the 0.40 s first-dip and the 1.0 s no-dip timers count only
+  kicker-RUNNING time. A ball out = a credible dip (`DipDetector`: 3 % below the best reading of the last 0.1 s,
+  NaN never counts); held 0 after a dip ends the volley. Target change or pose-health change = the volley stops and
+  needs a fresh RT press. TODO (robot tuning): the sim recommends dwell 0.30 s and back-off 12 ticks.
 * **Intake / pack check** (`IntakeControl`): the indexer runs at LOAD power until the stack stalls on the kicker
   (|v| < 20 t/s for 0.10 s - inside MotorGuard's 0.3 s stall rule), rests 0.3 s, runs again while intaking; the stall
-  position gives the pack reading (72 mm per ball). Count edges = indexer current step + speed dip (a stall is not an
-  edge); grips = roller current step. With 0 held, 0.3 s of free running = "0 for now".
-* **Pose unhealthy:** robot-centric drive, rumble, MANUAL AIM fallback (turret straight back, fixed 2600 RPM, aim with
-  the robot; `TeleOpConfig.manualFallbackEnabled = false` = no shooting).
-* Safety as everywhere: `stopAll` in finally, kicker + indexer before the blocker, Turret / Shooter / MotorGuard
-  subsystems, no NaN command (unit tested), currents only when needed (turret every 5th loop or in the slow zone,
-  indexer / rollers while running, shooter every 5th), battery every 10th, telemetry every 4th loop; loop time shown
-  ("SLOW" > 40 ms). Log: `/sdcard/FIRST/lr1/teleop_*.csv`.
-* Localizer: `LocalizerProvider` returns `PinpointOnlyLocalizer` (Pinpoint alone, jump filter, filtered velocity);
-  integration swaps it for the fused localizer from lr1-loc - nothing else changes.
+  position gives the pack reading (72 mm per ball). A confirmed LOWER stall reading lowers held only when the recheck
+  agrees. Count edges = indexer current step + speed dip (a stall is not an edge); grips = roller current step; a
+  step that grows past 0.8 A = two balls (rejected at held 2-3). With 0 held, 0.3 s of free running = "0 for now".
+* **Pose unhealthy / not set:** robot-centric drive, rumble, no auto-aim, no shooting (the old "manual aim" fallback
+  is `TeleOpConfig.manualFallbackEnabled`, default OFF).
+* Safety as everywhere: `stopAll` (best effort per device) + vision portal close in finally, kicker + indexer before
+  the blocker, Turret / Shooter / MotorGuard subsystems, no NaN command (unit tested), currents only when needed
+  (turret every loop while powered or in the slow zone, indexer / rollers while running, shooter every 5th), battery
+  every 10th, telemetry every 4th loop; loop time shown ("SLOW" > 40 ms). Log: `/sdcard/FIRST/lr1/teleop_*.csv`.
+* Localizer: `LocalizerProvider` = the fused Pinpoint + AprilTag localizer (fallback Pinpoint-only); a vision error
+  at run time drops to Pinpoint only.
 
 TeleOp VERIFY on the robot / field:
 
-* `FieldConstants`: CELL openings (old robot's logs), start mark (18 in robot, AutoField), driver "forward" per
-  alliance, Pedro = field centre + 72 (as AUTO).
-* `ShotTableData`: RPM (sim) and TIME OF FLIGHT (estimate d / 119 in/s + 24 ms), moving-shot speed limit 12 in/s.
-* `TeleOpConfig`: turret kP / kV / look-ahead, pack check (2.93 ticks/mm, 3.6 pitches nip -> kicker, stall 20 t/s for
-  0.10 s, empty after 0.3 s), count-edge / grip thresholds (G407-S2), off-axis 35 deg, yaw gate 60 deg/s, manual RPM.
+* `FieldConstants` / `StartPoses`: CELL openings (old robot's logs), start mark (CAD 9.86 in), driver "forward" per
+  alliance, Pedro = field centre + 72.
+* `ShotTableData` (sim): RPM, time of flight, moving-shot limit; `TeleOpConfig`: release lead 0.1 s, turret axis
+  offset, turret kP / kV, pack check (2.93 ticks/mm, 3.6 pitches nip -> kicker, stall 20 t/s for 0.10 s, empty after
+  0.3 s), count-edge / grip / two-ball thresholds (G407-S2), SINGLE drive scale 0.13 (does the robot still move?),
+  off-axis 35 deg, yaw gate 60 deg/s.
+* Flywheel kP / kI 0.006 (bench step test); turret current rule outside the slow zone (2 A for 0.25 s - no false
+  trips while accelerating?).
 * Scoop positions (`SCOOP_*_POS`, servo tester) - the scoop parts are being printed.
-* That Pedro leaves field coordinates in the Pinpoint after AUTO (else press A in INIT on the start mark).
-
+* That Pedro leaves field coordinates in the Pinpoint after AUTO (else HOLD A in INIT on the start mark).
 ## Unit tests
 
 `.\gradlew.bat :TeamCode:testDebugUnitTest --tests "org.firstinspires.ftc.teamcode.lr1.*"` (pure logic in `lr1.logic`

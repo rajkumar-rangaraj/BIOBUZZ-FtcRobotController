@@ -29,14 +29,19 @@ Only `FusedLocalizer` calls `pinpoint.update()`. No webcam / camera error / turr
    height 51.4 in; BLUE = point mirror. A sighting is matched to whichever place of its HIVE fits the pose (the
    practice HIVE had the names swapped vs the manual). Position only: heading always from the Pinpoint IMU.
 4. Gates (`LocalizationConfig`): Pinpoint healthy, finite, frame <= 0.25 s old, >= 0.1 s after the last write,
-   >= 1 tag, range 12-72 in, robot <= 45 in/s and <= 90 deg/s, turret <= 60 deg/s, camera yaw <= 90 deg/s, CELL
+   >= 1 tag (decision margin = the weakest single tag of the frame), range 12-72 in, robot <= 45 in/s and <= 90 deg/s
+   now AND at the frame's capture time (pose history), turret <= 60 deg/s (unknown = reject), camera yaw <= 90 deg/s, CELL
    height 51.4 +- 4.5 in (DOWN CELLs out), other place >= 8 in worse.
-5. Residual <= 12 in: blend 0.35 (2+ tags) / 0.15 (1 tag), step <= 3 in. Further: outlier; 4 in a row that agree
-   within 4 in -> snap (also clears a Pinpoint JUMP). Accepted -> `setPosX/setPosY` on the Pinpoint (heading untouched).
-6. Health: Pinpoint READY, no NaN, no raw jump > 90 in/s x dt + 4 in (latched until reset / snap).
+5. Residual <= 12 in: blend 0.35 (2+ tags) / 0.15 (1 tag), step <= 3 in. Further: outlier; 4 CONSECUTIVE outliers
+   (no rejected sighting between them, each a NEWER frame, each <= 0.5 s after the previous) that agree within 4 in ->
+   snap (clears a Pinpoint XY JUMP only, never a heading jump). Accepted -> `setPosX/setPosY` (heading untouched).
+6. Health: Pinpoint READY, no NaN pose or VELOCITY (NaN velocity is not 'standing still'), pose inside the field
+   (+- 2 in), no raw XY jump > 90 in/s x dt + 4 in (latched until reset / snap) and no heading jump (latched until a
+   reset). A vision exception at run time closes the camera: Pinpoint only. `close()` in finally, never throws.
 
 `StartPoses`: RED (59.3, 11.36, -90 deg), BLUE (84.7, 132.64, +90 deg) = CELL-wall start, tracking centre 9.86 in off
-the audience wall (CAD). VERIFY with a tape measure (AUTO still uses AutoField's 9 in).
+the audience wall (CAD) - the ONE start-pose source (AUTO, TeleOp, `resetToStart`). VERIFY with a tape measure.
+`PoseSession`: the TeleOp trusts the pose only after the start mark was confirmed (INIT A / L3 + R3) or a healthy AUTO end.
 
 ## On the robot (LR1 Localization + AprilTag Test, group LR1 Test)
 
