@@ -1,0 +1,86 @@
+package org.firstinspires.ftc.teamcode.lr1.teleop;
+
+/**
+ * Field places for the LR1 TeleOp in PEDRO coordinates: inches, origin in the field corner, (72, 72) = field centre,
+ * same axes as the field-centre frame of teamcode.auto.AutoField / fieldtour.FieldMap (+x toward the BLUE alliance
+ * wall, +y = LEFT seen from the RED alliance station, heading CCW from +x in radians) - exactly the conversion LR1 AUTO
+ * uses (Pedro = centre frame + 72). Everything is written for RED; BLUE = RED turned 180 deg about the field centre
+ * ({@link #forAlliance}). Pure Java.
+ *
+ * Sources: AutoField (official field CAD, 7 Nov 2026) and the old robot's PpConstants CELL_A / CELL_B (Pedro AUTO logs,
+ * 13-14 Nov). VERIFY = not measured for LR1 yet.
+ */
+public final class FieldConstants {
+    private FieldConstants() {
+    }
+
+    public enum Alliance { RED, BLUE }
+
+    /** which CELL of our HIVE is the target (the HIVE tips: after a TIP the other one is up) */
+    public enum Cell { AUDIENCE, REAR }
+
+    public static final double FIELD_IN = 144.0;
+    public static final double CENTRE_IN = 72.0;
+
+    /** a field point / pose in Pedro inches (heading radians) */
+    public static final class Pose {
+        public final double x, y, headingRad;
+
+        public Pose(double x, double y, double headingRad) {
+            this.x = x;
+            this.y = y;
+            this.headingRad = headingRad;
+        }
+
+        /** the same place for the other alliance: 180 deg about the field centre */
+        public Pose mirror() {
+            return new Pose(FIELD_IN - x, FIELD_IN - y, headingRad + Math.PI);
+        }
+
+        @Override
+        public String toString() {
+            return String.format(java.util.Locale.US, "(%.1f, %.1f in, %.0f deg)", x, y, Math.toDegrees(headingRad));
+        }
+    }
+
+    public static Pose forAlliance(Pose red, Alliance a) {
+        return a == Alliance.RED ? red : red.mirror();
+    }
+
+    // ---- RED HIVE (centre frame: the RED HIVE hangs at x -12.7, y +2.6; FieldMap.Place.RED_HIVE) ----
+
+    /**
+     * RED AUDIENCE CELL opening centre (the CELL that is UP at the start; its opening faces the AUDIENCE wall, -y).
+     * Centre frame (-12.5, -17.0) from the old robot's AUTO logs (PpConstants.CELL_A). VERIFY on the practice HIVE.
+     */
+    public static final Pose RED_CELL_AUDIENCE = new Pose(CENTRE_IN - 12.5, CENTRE_IN - 17.0, -Math.PI / 2);
+    /** RED REAR CELL opening centre, opening faces the REAR wall (+y). Centre (-12.5, +16.5) (PpConstants.CELL_B). VERIFY */
+    public static final Pose RED_CELL_REAR = new Pose(CENTRE_IN - 12.5, CENTRE_IN + 16.5, Math.PI / 2);
+
+    /**
+     * RED start mark: AutoField.START_CELL_WALL = intake bumper against the audience wall in front of the up CELL,
+     * centre frame (-12.7, -70.5 + 9.0), facing the audience (-90 deg; shooter + turret toward the CELL). Uses the
+     * 9 in half length of an 18 in robot. VERIFY the LR1 bumper-to-centre distance and the tape mark.
+     */
+    public static final double ROBOT_HALF_LENGTH_IN = 9.0;
+    public static final Pose RED_START = new Pose(CENTRE_IN - 12.7, CENTRE_IN - 70.5 + ROBOT_HALF_LENGTH_IN,
+            -Math.PI / 2);
+
+    /** the target CELL for an alliance; {@link Pose#headingRad} = the direction its opening faces (out of the CELL) */
+    public static Pose cell(Alliance a, Cell c) {
+        return forAlliance(c == Cell.AUDIENCE ? RED_CELL_AUDIENCE : RED_CELL_REAR, a);
+    }
+
+    public static Pose start(Alliance a) {
+        return forAlliance(RED_START, a);
+    }
+
+    /**
+     * Field heading the driver calls "forward" (pushing the left stick away from them): RED stands at the RED wall
+     * (-x) and looks toward +x (0 rad); BLUE looks toward -x (pi). The heading-reset button sets this heading.
+     * VERIFY at the event: which wall the drive team really stands at.
+     */
+    public static double driverForwardRad(Alliance a) {
+        return a == Alliance.RED ? 0.0 : Math.PI;
+    }
+}
