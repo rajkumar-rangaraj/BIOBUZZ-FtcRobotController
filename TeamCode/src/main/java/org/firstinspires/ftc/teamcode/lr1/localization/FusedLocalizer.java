@@ -40,7 +40,7 @@ public class FusedLocalizer implements LR1Localizer {
 
     private final GoBildaPinpointDriver pinpoint;
     private final TurretAngle turret;
-    private final AutoField.Alliance alliance;
+    private AutoField.Alliance alliance;
     private final FusionCore core;
     private TurretCamera camera;
     private String cameraNote;
@@ -233,6 +233,13 @@ public class FusedLocalizer implements LR1Localizer {
 
     public int pinpointWrites() {
         return writes;
+    }
+
+    /** the start pose {@link #resetToStart()} uses (chosen in INIT) */
+    public void setAlliance(AutoField.Alliance a) {
+        if (a != null) {
+            alliance = a;
+        }
     }
 
     public AutoField.Alliance alliance() {
