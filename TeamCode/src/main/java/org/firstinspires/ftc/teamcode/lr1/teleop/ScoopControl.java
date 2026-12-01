@@ -24,7 +24,10 @@ public class ScoopControl {
     private final TeleOpConfig cfg;
     private State state = State.UNKNOWN;
     private double stateT = 0, lastPressT = -1e9;
+    /** a refusal message is shown this long (s), then cleared (review 4 #5) */
+    public static final double REFUSED_SHOW_S = 2.0;
     private String refused = "";
+    private double refusedT = -1e9;
 
     public ScoopControl(TeleOpConfig cfg) {
         this.cfg = cfg;
@@ -39,6 +42,9 @@ public class ScoopControl {
      */
     public Cmd update(double t, boolean pressed, int held, boolean shooting, boolean robotSlow, boolean gripActive) {
         Cmd out = Cmd.NONE;
+        if (!refused.isEmpty() && t - refusedT >= REFUSED_SHOW_S) {
+            refused = "";
+        }
         if (state == State.DEPLOYING && t - stateT >= LR1Config.SCOOP_MOVE_S) {
             state = State.DEPLOYED;
             stateT = t;
@@ -56,19 +62,19 @@ public class ScoopControl {
         }
         lastPressT = -1e9;
         if (moving()) {
-            refused = "SCOOP: still moving";
+            refuse(t, "SCOOP: still moving");
             return out;
         }
         if (shooting) {
-            refused = "SCOOP: not while shooting";
+            refuse(t, "SCOOP: not while shooting");
             return out;
         }
         if (!robotSlow) {
-            refused = "SCOOP: stop the robot first (sticks idle)";
+            refuse(t, "SCOOP: stop the robot first (sticks idle)");
             return out;
         }
         if (gripActive) {
-            refused = "SCOOP: a ball is in the rollers' grip";
+            refuse(t, "SCOOP: a ball is in the rollers' grip");
             return out;
         }
         boolean stow = state == State.UNKNOWN || state == State.DEPLOYED;
@@ -79,13 +85,18 @@ public class ScoopControl {
             return Cmd.STOW;
         }
         if (held > 0) {
-            refused = "SCOOP: " + held + " held - only with 0 (G407: it lifts the stack)";
+            refuse(t, "SCOOP: " + held + " held - only with 0 (G407: it lifts the stack)");
             return out;
         }
         refused = "";
         state = State.DEPLOYING;
         stateT = t;
         return Cmd.DEPLOY;
+    }
+
+    private void refuse(double t, String why) {
+        refused = why;
+        refusedT = t;
     }
 
     /** the servo is swinging (no feed meanwhile) */
@@ -97,7 +108,7 @@ public class ScoopControl {
         return state;
     }
 
-    /** last refused request (empty = none) */
+    /** last refused request, for {@link #REFUSED_SHOW_S} (empty = none) */
     public String refused() {
         return refused;
     }

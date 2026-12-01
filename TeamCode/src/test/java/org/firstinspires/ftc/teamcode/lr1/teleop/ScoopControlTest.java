@@ -52,4 +52,14 @@ public class ScoopControlTest {
         assertTrue(s.refused().contains("held"));
         assertEquals(ScoopControl.State.STOWED, s.state());
     }
+
+    @Test
+    public void aRefusalIsClearedTwoSecondsLater() {
+        assertEquals(ScoopControl.Cmd.NONE, dbl(1.0, 0, false, false, false));   // refused at 1.1
+        assertTrue(s.refused().contains("stop the robot"));
+        s.update(3.0, false, 0, false, true, false);
+        assertFalse(s.refused().isEmpty());
+        s.update(3.11, false, 0, false, true, false);
+        assertTrue(s.refused().isEmpty());
+    }
 }
