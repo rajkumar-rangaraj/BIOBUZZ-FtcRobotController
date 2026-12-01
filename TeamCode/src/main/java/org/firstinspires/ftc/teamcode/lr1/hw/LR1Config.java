@@ -216,6 +216,9 @@ public final class LR1Config {
      * (smaller if the hub averages longer).
      */
     public static final double SHOOTER_READY_TOL_ABS_RPM = 20.0 * 60.0 / 28.0;
+    // TODO(bench, review 3 #4): readiness from a 0.1 s MEAN speed would tighten the band to ~+-2.3 %, but the mean lags
+    // ~50 ms (the limit the review allowed) - decide with the S-cal 50 Hz log whether the jitter really needs the
+    // 43 RPM allowance before changing it.
     public static final double SHOOTER_READY_HOLD_S = 0.06;
     /** a ball leaving = flywheel speed dip of more than 3 % while the kicker runs (count OUT) */
     public static final double SHOOTER_DIP_FRAC = 0.03;

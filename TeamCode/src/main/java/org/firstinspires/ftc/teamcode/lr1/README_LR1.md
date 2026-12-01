@@ -189,7 +189,7 @@ One driver, **gamepad 1 only**. Pick the OpMode of your alliance (HIVE, start ma
 | LB (hold) | eject: rollers out |
 | A | flywheel pre-spin on / off (default OFF) |
 | B | clear shooter / indexer / roller / blocker faults (not while shooting / intaking / ejecting, at most every 2 s) |
-| X | target CELL: AUDIENCE / REAR (after a TIP) - rumbles, shows "TARGET NOW", stops a running volley (press RT again) |
+| X | target CELL: AUDIENCE / REAR - **the DRIVER selects the UP CELL** (the robot does not sense which CELL is up: switch after every TIP); rumbles, shows "TARGET NOW", stops a running volley (press RT again) |
 | Y Y (double press) | scoop: first command from the unknown start state = STOW; then deploy (only with 0 held) / stow. Only with the robot still (sticks idle), no roller grip, not shooting; no feed while it swings |
 | D-pad up / down | held count +1 / -1 (fix the G407 count; a pending pack check stays pending) |
 | D-pad left / right | aim trim -1 / +1 deg (max 10) |
@@ -197,6 +197,10 @@ One driver, **gamepad 1 only**. Pick the OpMode of your alliance (HIVE, start ma
 | L3 (hold 0.5 s) | driver "forward" = where the robot FRONT points now (drive frame only; the pose is NOT changed) |
 | L3 + R3 (hold 1.5 s, robot still) | **RESET POSE**: the robot is on the start mark (`LR1Localizer.resetToStart()`) |
 | START (tap, no other button) | turret re-zero mode (pit only): turret limp (FLOAT, never powered), turn it BY HAND onto the mark, **HOLD Y 1.5 s** with the turret still (and, with an old zero, within 20 deg of 180) = zero; START tap / B = leave |
+
+**Driver card:** (1) INIT: HOLD X (turret on the mark, if not carried), HOLD A (robot on the start mark). (2) After
+every TIP press X so the target is the CELL that is UP now - the game state is NOT sensed. (3) SHOOT = press and hold RT;
+release to stop. (4) Never drive into anything with the scoop out.
 
 While START is held nothing else reacts (START + A / B are the Driver Station's gamepad-assignment chords). RT / LT held
 into START must be released before they arm. "Robot still" (scoop, pose reset) = the measured Pinpoint speed when there
@@ -221,7 +225,9 @@ Behaviour:
 * **Shoot sequence** = `BlockerSequence`: back-off, RETRACT, dwell, then feed; NO grace any more - after every ball
   the feed waits until the flywheel is ready again; the 0.40 s first-dip and the 1.0 s no-dip timers count only
   kicker-RUNNING time. A ball out = a credible dip (`DipDetector`: 3 % below the MEAN of a full, settled 0.1 s window -
-  cleared on a retarget, one count of jitter is no dip, NaN never counts); held 0 after a dip ends the volley. Target change or pose-health change = the volley stops and
+  cleared on ANY retarget > 0.5 %, the newest 50 ms left out of the baseline, at least max(3 %, 2.5 counts = 107 RPM)
+  deep and still low on the next reading - one count of jitter is no dip, NaN never counts, works at 10-50 ms loops;
+  VERIFY real dips at 2600 RPM are deeper than 4.1 % - a 5 % dip is caught at <= 35 ms loops, 6 % at 50 ms); held 0 after a dip ends the volley. Target change or pose-health change = the volley stops and
   needs a fresh RT press. TODO (robot tuning): the sim recommends dwell 0.30 s and back-off 12 ticks.
 * **Intake / pack check** (`IntakeControl`): the indexer runs at LOAD power until the stack stalls on the kicker
   (|v| < 20 t/s for 0.10 s - inside MotorGuard's 0.3 s stall rule), rests 0.3 s, runs again while intaking; the stall
@@ -250,6 +256,8 @@ TeleOp VERIFY on the robot / field:
   trips while accelerating?).
 * Scoop positions (`SCOOP_*_POS`, servo tester) - the scoop parts are being printed.
 * That Pedro leaves field coordinates in the Pinpoint after AUTO (else HOLD A in INIT on the start mark).
+* STOP with a ball in flight (bench): the blocker closes right after the feed stops - it must never pinch a ball.
+* Ready band: log getVelocity at a steady 2600 RPM; TODO decide on a 0.1 s mean speed (LR1Config).
 ## Unit tests
 
 `.\gradlew.bat :TeamCode:testDebugUnitTest --tests "org.firstinspires.ftc.teamcode.lr1.*"` (pure logic in `lr1.logic`
