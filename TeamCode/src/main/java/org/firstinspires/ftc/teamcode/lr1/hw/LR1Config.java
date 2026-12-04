@@ -20,7 +20,7 @@ public final class LR1Config {
     public static final String ROLLERS = "rollers";  // EH m3, 1150 RPM
 
     // ---- servos (one per 2 A port pair: the other port of the pair stays EMPTY) ----
-    public static final String KICKER = "kicker";    // CH s0, 25-4 in CONTINUOUS mode -> "Continuous Rotation Servo"
+    public static final String KICKER = "kicker";    // CH s5 (3 Dec: s0 hard to reach), goBILDA Super Speed in CONTINUOUS mode -> "Continuous Rotation Servo"
     public static final String SCOOP = "scoop";      // CH s2, 25-2 position mode -> "Servo"
     public static final String BLOCKER = "blocker";  // EH s0, 25-2 position mode -> "Servo"
 
@@ -61,7 +61,7 @@ public final class LR1Config {
             case BR: return "EH m1";
             case INDEXER: return "CH m2";
             case ROLLERS: return "EH m3";
-            case KICKER: return "CH s0";
+            case KICKER: return "CH s5";
             case SCOOP: return "CH s2";
             case BLOCKER: return "EH s0";
             case PINPOINT: return "CH I2C 0";

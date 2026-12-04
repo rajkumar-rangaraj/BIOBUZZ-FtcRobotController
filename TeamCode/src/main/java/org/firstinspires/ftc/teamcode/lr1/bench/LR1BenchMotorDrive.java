@@ -19,7 +19,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  *   Drive (mecanum, max 50 %, hold LB = 25 %): left stick = forward/back + slide left/right, right stick X = turn.
  *     D-pad: forward / back / slide left / slide right at 30 % (to check each direction on its own).
  *   Collector rollers: hold A = IN, hold B = OUT (60 %).
- *   Indexer: hold X = UP the ramp, hold Y = DOWN (40 %).
+ *   Indexer: hold X = UP the ramp, hold Y = DOWN (80 %).
  *   Turret: left trigger = turn one way, right trigger = the other (max 25 %), only +-90 deg from where it was at INIT
  *     (point the shooter to the BACK before INIT).
  *   Shooter: RB = on / off (60 %, coasts down, auto-off after 60 s). Kicker: hold the RIGHT stick button.
@@ -28,7 +28,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 @TeleOp(name = "LR1 Motor + Drive Test (all motors)", group = "LR1 Bench")
 public class LR1BenchMotorDrive extends LinearOpMode {
     static final double DRIVE_MAX = 0.5, DRIVE_SLOW = 0.25, DPAD = 0.3;
-    static final double ROLLERS_P = 0.6, INDEXER_P = 0.4, TURRET_MAX = 0.25, SHOOTER_P = 0.6;
+    static final double ROLLERS_P = 0.6, INDEXER_P = 0.8, TURRET_MAX = 0.25, SHOOTER_P = 0.6;
     static final double TURRET_TICKS_PER_DEG = LR1Config.TICKS_435 * 2.75 / 360.0;   // goBILDA turret kit 176T / 64T
     static final double TURRET_LIMIT_DEG = 90.0, SHOOTER_MAX_S = 60.0;
 

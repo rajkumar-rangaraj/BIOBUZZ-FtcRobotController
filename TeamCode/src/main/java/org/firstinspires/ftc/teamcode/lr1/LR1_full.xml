@@ -13,7 +13,7 @@
             <goBILDA5202SeriesMotor name="bl" port="1" />
             <goBILDA5202SeriesMotor name="indexer" port="2" />
             <goBILDA5202SeriesMotor name="shooter" port="3" />
-            <ContinuousRotationServo name="kicker" port="0" />
+            <ContinuousRotationServo name="kicker" port="5" />
             <Servo name="scoop" port="2" />
             <ControlHubImuBHI260AP name="imu" port="0" bus="0" />
             <goBILDAPinpoint name="pinpoint" port="1" bus="0" />

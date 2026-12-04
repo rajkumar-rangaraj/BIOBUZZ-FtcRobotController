@@ -32,7 +32,7 @@ Configure exactly these names (Driver Station -> Configure Robot). Expansion Hub
 | `br` | Expansion Hub motor 1 | goBILDA 5202/3/4 series motor | 435 RPM, reversed in code |
 | `indexer` | Control Hub motor 2 | goBILDA 5202/3/4 series motor | 1150 RPM, BRAKE |
 | `rollers` | Expansion Hub motor 3 | goBILDA 5202/3/4 series motor | 1150 RPM |
-| `kicker` | Control Hub servo 0 | **Continuous Rotation Servo** | 25-4 at 5 V; servo port 1 stays EMPTY |
+| `kicker` | Control Hub servo **5** (3 Dec: was 0, hard to reach) | **Continuous Rotation Servo** | goBILDA Super Speed servo (3 Dec, was 25-4) - must be programmed to CONTINUOUS mode (Servo Programmer); servo port 4 stays EMPTY (pair 4-5) |
 | `scoop` | Control Hub servo 2 | Servo | 25-2; servo port 3 stays EMPTY |
 | `blocker` | Expansion Hub servo 0 | Servo | 25-2 + springs; servo port 1 stays EMPTY |
 | `pinpoint` | Control Hub I2C bus 0 | goBILDA Pinpoint Odometry Computer | 2 x 4-bar pods |
@@ -135,7 +135,7 @@ that are not configured / plugged in show MISSING and are skipped. Robot ON BLOC
 | Left stick / right stick X | drive forward-back + slide left-right / turn (max 50 %, hold LB = 25 %) |
 | D-pad up / down / left / right | forward / back / slide left / slide right on its own (30 %) |
 | hold A / B | collector rollers IN / OUT (60 %) |
-| hold X / Y | indexer UP / DOWN (40 %) |
+| hold X / Y | indexer UP / DOWN (80 %) |
 | LT / RT | turret one way / the other (max 25 %, only +-90 deg from INIT) |
 | RB | shooter on / off (60 %, coasts, auto-off after 60 s) |
 | BACK | stop everything |
