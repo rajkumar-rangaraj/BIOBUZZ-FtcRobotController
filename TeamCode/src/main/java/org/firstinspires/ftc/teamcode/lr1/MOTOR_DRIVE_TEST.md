@@ -37,10 +37,10 @@ the **same number** on the **same hub**.
 | Right stick left / right | turn |
 | D-pad up / down / left / right | forward / back / slide left / slide right on its own (30 %) |
 | hold A / B | collector rollers IN / OUT (60 %) |
-| hold X / Y | indexer UP / DOWN (80 %) |
+| hold X / Y | indexer UP / DOWN (80 %); **X also runs the kicker** (one button feeds a ball into the flywheel) |
 | LT / RT | turret one way / the other (max 25 %, +-90 deg from INIT) |
 | RB | shooter on / off (60 %, auto-off after 60 s) |
-| hold RIGHT stick button (press it in) | kicker servo runs |
+| hold RIGHT stick button (press it in) | kicker servo runs alone |
 | LEFT stick button (press it in) | blocker toggles BLOCK / RETRACT |
 | BACK | stop everything |
 

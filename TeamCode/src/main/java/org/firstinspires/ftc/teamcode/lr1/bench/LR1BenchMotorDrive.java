@@ -19,10 +19,10 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  *   Drive (mecanum, max 50 %, hold LB = 25 %): left stick = forward/back + slide left/right, right stick X = turn.
  *     D-pad: forward / back / slide left / slide right at 30 % (to check each direction on its own).
  *   Collector rollers: hold A = IN, hold B = OUT (60 %).
- *   Indexer: hold X = UP the ramp, hold Y = DOWN (80 %).
+ *   Indexer: hold X = UP the ramp (the kicker runs with it: one button feeds a ball into the flywheel), hold Y = DOWN (80 %).
  *   Turret: left trigger = turn one way, right trigger = the other (max 25 %), only +-90 deg from where it was at INIT
  *     (point the shooter to the BACK before INIT).
- *   Shooter: RB = on / off (60 %, coasts down, auto-off after 60 s). Kicker: hold the RIGHT stick button.
+ *   Shooter: RB = on / off (60 %, coasts down, auto-off after 60 s). Kicker: runs with X, or hold the RIGHT stick button alone.
  *   Blocker: LEFT stick button toggles BLOCK / RETRACT (closes on BACK / STOP). BACK = stop everything.
  */
 @TeleOp(name = "LR1 Motor + Drive Test (all motors)", group = "LR1 Bench")
@@ -121,7 +121,8 @@ public class LR1BenchMotorDrive extends LinearOpMode {
                 set(shooter, shooterOn ? SHOOTER_P : 0);
 
                 // ---- kicker (hold right stick button) + blocker (left stick button toggles BLOCK / RETRACT)
-                if (kicker != null) kicker.setPower(gamepad1.right_stick_button && !gamepad1.back ? 1.0 : 0.0);
+                boolean kick = (gamepad1.right_stick_button || gamepad1.x) && !gamepad1.back;   // 3 Dec: kicker runs with indexer UP
+                if (kicker != null) kicker.setPower(kick ? 1.0 : 0.0);
                 if (gamepad1.left_stick_button && !lastLsb) blockOpen = !blockOpen;
                 lastLsb = gamepad1.left_stick_button;
                 if (gamepad1.back) blockOpen = false;
@@ -143,10 +144,10 @@ public class LR1BenchMotorDrive extends LinearOpMode {
                                 m.getVelocity(), amps[i]);
                     }
                 }
-                telemetry.addData("Kicker", kicker == null ? "MISSING" : (gamepad1.right_stick_button ? "RUNNING" : "off"));
+                telemetry.addData("Kicker", kicker == null ? "MISSING" : (gamepad1.right_stick_button || gamepad1.x ? "RUNNING" : "off"));
                 telemetry.addData("Blocker", blocker == null ? "MISSING" : (blockOpen ? "RETRACT (open)" : "BLOCK (closed)"));
                 telemetry.addData("Battery", "%.2f V", battery.getVoltage());
-                telemetry.addLine("Drive | A/B rollers | X/Y indexer | LT/RT turret | RB shooter | R-stick btn kicker | L-stick btn blocker | BACK stop");
+                telemetry.addLine("Drive | A/B rollers | X indexer UP + kicker, Y indexer DOWN | LT/RT turret | RB shooter | R-stick btn kicker only | L-stick btn blocker | BACK stop");
                 telemetry.update();
             }
         } finally {
