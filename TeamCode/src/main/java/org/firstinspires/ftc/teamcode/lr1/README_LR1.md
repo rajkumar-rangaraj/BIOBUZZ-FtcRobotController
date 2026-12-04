@@ -176,6 +176,22 @@ intake stays stopped. Grip reject (SOFTWARE_PLAN rules 1 + 2, fixed 1 Dec): BURS
 reaches 4; SINGLE (held 2-3) a SECOND grip in 0.3 s; FULL any grip (before, one grip at held 3 - the legal 4th
 ball - was rejected, so the robot could never fill to 4).
 
+## LR1 TeleOp MANUAL (backup) (group "LR1")
+
+For testing and as a match fallback when the main TeleOp cannot be used (turret not zeroed, Pinpoint / camera / pose
+problem). **No pre-checks**: INIT (shooter pointing to the BACK), PLAY, drive. The main TeleOp is unchanged.
+
+| Gamepad 1 | Does |
+|---|---|
+| left stick / right stick X | drive / turn, robot-centric; hold RB = slow |
+| hold LT / hold LB | collect / eject |
+| A | flywheel on / off; D-pad up / down = NEAR 2600 / MID 2750 / FAR 2880 RPM (speed control) |
+| hold RT | SHOOT: indexer backs off, blocker opens, indexer + kicker feed while the flywheel is at speed; release = stop, blocker closes 0.3 s later (`ManualFeed`) |
+| hold R3 / L3 (stick buttons) | turret right / left (0.25 power), only +-120 deg from where it was at INIT; > 2 A for 0.25 s = trip (B clears); moving it cancels the carried turret zero |
+| hold Y / hold X | indexer pack / reverse (unjam), when not shooting |
+| B | clear shooter / indexer / roller / turret-trip faults |
+| BACK | stop everything (blocker BLOCK) while held |
+
 ## LR1 TeleOp RED / BLUE (group "LR1") - competition TeleOp
 
 One driver, **gamepad 1 only**. Pick the OpMode of your alliance (HIVE, start mark and "forward" come from
