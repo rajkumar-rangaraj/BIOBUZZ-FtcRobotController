@@ -282,6 +282,9 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 }
                 telemetry.addData("Localizer", loc.status());
                 telemetry.addData("Loop", "%.0f ms%s  battery %.1f V", loopMs, loopMs > 40 ? " SLOW" : "", volts);
+                telemetry.addData("Drive dbg", "stick ly %.2f lx %.2f rx %.2f -> FL %.2f FR %.2f BL %.2f BR %.2f",
+                        gamepad1.left_stick_y, gamepad1.left_stick_x, gamepad1.right_stick_x,
+                        out.drive[0], out.drive[1], out.drive[2], out.drive[3]);
                 telemetry.update();
             }
         }

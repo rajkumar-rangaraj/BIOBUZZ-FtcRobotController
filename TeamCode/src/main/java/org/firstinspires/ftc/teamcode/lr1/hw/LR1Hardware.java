@@ -55,9 +55,9 @@ public class LR1Hardware {
         }
         battery = v;
 
-        fl = motor(hw, LR1Config.FL, DcMotorSimple.Direction.REVERSE, DcMotor.ZeroPowerBehavior.BRAKE);
+        fl = motor(hw, LR1Config.FL, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.BRAKE);   // 3 Dec: fronts flipped (front vs back fought)
         bl = motor(hw, LR1Config.BL, DcMotorSimple.Direction.REVERSE, DcMotor.ZeroPowerBehavior.BRAKE);
-        fr = motor(hw, LR1Config.FR, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.BRAKE);
+        fr = motor(hw, LR1Config.FR, DcMotorSimple.Direction.REVERSE, DcMotor.ZeroPowerBehavior.BRAKE);
         br = motor(hw, LR1Config.BR, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.BRAKE);
         turret = motor(hw, LR1Config.TURRET, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.BRAKE);
         shooter = motor(hw, LR1Config.SHOOTER, DcMotorSimple.Direction.FORWARD, DcMotor.ZeroPowerBehavior.FLOAT);
