@@ -43,10 +43,10 @@ public final class LR1PedroConstants {
         c.backLeftName.set(LR1Config.BL);
         c.frontRightName.set(LR1Config.FR);
         c.backRightName.set(LR1Config.BR);
-        c.frontLeftDirection.set(DcMotorSimple.Direction.FORWARD);    // 30 Nov robot test: all four were backwards
-        c.backLeftDirection.set(DcMotorSimple.Direction.FORWARD);
-        c.frontRightDirection.set(DcMotorSimple.Direction.REVERSE);
-        c.backRightDirection.set(DcMotorSimple.Direction.REVERSE);
+        c.frontLeftDirection.set(DcMotorSimple.Direction.REVERSE);    // 3 Dec: 30 Nov flip undone (that was a wiring fault)
+        c.backLeftDirection.set(DcMotorSimple.Direction.REVERSE);
+        c.frontRightDirection.set(DcMotorSimple.Direction.FORWARD);
+        c.backRightDirection.set(DcMotorSimple.Direction.FORWARD);
         c.manualBrakeMode.set(true);
     });
 

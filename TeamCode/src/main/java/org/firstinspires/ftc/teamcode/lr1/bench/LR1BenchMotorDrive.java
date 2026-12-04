@@ -60,8 +60,8 @@ public class LR1BenchMotorDrive extends LinearOpMode {
             m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
             m.setPower(0);
         }
-        if (fr != null) fr.setDirection(DcMotorSimple.Direction.REVERSE);   // 30 Nov robot test: right side reversed
-        if (br != null) br.setDirection(DcMotorSimple.Direction.REVERSE);
+        if (fl != null) fl.setDirection(DcMotorSimple.Direction.REVERSE);   // LR1Config: fl / bl reversed (3 Dec: 30 Nov flip undone)
+        if (bl != null) bl.setDirection(DcMotorSimple.Direction.REVERSE);
         CRServo kicker;
         Servo blocker;
         try { kicker = hardwareMap.get(CRServo.class, LR1Config.KICKER); } catch (Exception e) { kicker = null; }
