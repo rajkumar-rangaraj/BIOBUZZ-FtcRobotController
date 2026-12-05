@@ -25,7 +25,7 @@ import org.firstinspires.ftc.teamcode.lr1.logic.TunableParams;
  * <= 5800 for at most 20 s), ShooterGuard stops it when it gets power but does not turn, and the flywheel switches
  * itself off after 120 s ON (Y = on again).
  *
- * Every loop is logged (/sdcard/FIRST/lr1/shooter_*.csv, typically 150-300 Hz); every shot is a row in shots_*.csv.
+ * Every loop is logged (/sdcard/lr1/shooter_*.csv, typically 150-300 Hz); every shot is a row in shots_*.csv.
  */
 @TeleOp(name = "LR1 S-cal Shooter Speed + Scatter", group = "LR1 Bench")
 public class LR1BenchShooter extends LR1BenchBase {

@@ -24,7 +24,7 @@ import org.firstinspires.ftc.teamcode.lr1.logic.TunableParams;
  *   BACK         reset all counts (new run)
  *   D-pad        detector thresholds (live)
  *
- * Every loop (as fast as the hub answers) is logged: /sdcard/FIRST/lr1/s2count_*.csv. docs/bench/bench_analyze.py
+ * Every loop (as fast as the hub answers) is logged: /sdcard/lr1/s2count_*.csv. docs/bench/bench_analyze.py
  * replays any threshold on that file afterwards.
  */
 @TeleOp(name = "LR1 S2 Ball Count (indexer current)", group = "LR1 Bench")

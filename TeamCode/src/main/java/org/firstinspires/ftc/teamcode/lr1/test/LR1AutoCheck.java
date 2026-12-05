@@ -14,7 +14,7 @@ import java.util.List;
  * (else the turret is skipped). Right before the scoop it asks for the LB + RB + A chord, which must stay held for the
  * whole swing (release = scoop stops, PWM off). Unplugged devices are skipped (SKIP).
  * B aborts the running check (motors 0, kicker 0, blocker BLOCK, scoop PWM off). At the end: PASS / WARN / FAIL / SKIP
- * table on the screen and in /sdcard/FIRST/lr1/autocheck_*.csv.
+ * table on the screen and in /sdcard/lr1/autocheck_*.csv.
  */
 @TeleOp(name = "LR1 Auto Check", group = "LR1 Test")
 public class LR1AutoCheck extends LR1CheckBase {

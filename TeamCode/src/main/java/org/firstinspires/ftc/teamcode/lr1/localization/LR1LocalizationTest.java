@@ -24,7 +24,7 @@ import java.util.Locale;
  *
  * Shows: Pinpoint pose + velocity + health, turret angle, camera (state, fps, solve time), the last CELL sighting and
  * the robot pose it gives, the fusion verdict (BLENDED / SNAPPED / OUTLIER / REJECTED + why) and the counts, loop time.
- * CSV /sdcard/FIRST/lr1/loctest_*.csv: one row per sighting; locvel_*.csv: one row per loop with the Pinpoint's raw
+ * CSV /sdcard/lr1/loctest_*.csv: one row per sighting; locvel_*.csv: one row per loop with the Pinpoint's raw
  * getVelX / getVelY, heading and the derivative of getPosX / getPosY (field frame by definition) - review 4 #7: drive
  * SIDEWAYS at a fixed heading (and again at another heading): if getVelX/Y are FIELD-frame they match d(pos)/dt at every
  * heading (the shot lead assumes that); if they are ROBOT-frame they differ by the heading.

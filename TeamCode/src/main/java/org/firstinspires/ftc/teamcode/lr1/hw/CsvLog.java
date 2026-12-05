@@ -11,8 +11,8 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * Writes test data to /sdcard/FIRST/lr1/&lt;name&gt;_&lt;date&gt;.csv on the Control Hub (copied from biobuzz.CsvLog).
- * Copy logs to a laptop with:  adb pull /sdcard/FIRST/lr1
+ * Writes test data to /sdcard/lr1/&lt;name&gt;_&lt;date&gt;.csv on the Control Hub (copied from biobuzz.CsvLog).
+ * Copy logs to a laptop with:  adb pull /sdcard/lr1
  * A logging failure never stops the OpMode; it only disables the log.
  */
 public class CsvLog {
@@ -77,7 +77,7 @@ public class CsvLog {
     }
 
     public String status() {
-        return out == null ? "NOT LOGGING (storage error)" : "/sdcard/FIRST/lr1/" + fileName + " (" + rows + " rows)";
+        return out == null ? "NOT LOGGING (storage error)" : "/sdcard/lr1/" + fileName + " (" + rows + " rows)";
     }
 
     public void close() {

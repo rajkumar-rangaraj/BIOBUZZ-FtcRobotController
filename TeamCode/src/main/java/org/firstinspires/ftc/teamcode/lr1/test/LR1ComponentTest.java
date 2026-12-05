@@ -19,7 +19,7 @@ import java.util.List;
  *   LB + RB + A       scoop only: the confirmation chord, HELD for the whole swing (release = scoop stops, PWM off)
  *   Y / RB            servos and kicker have no sensor: after a run, Y = I saw it move right (PASS),
  *                     RB = it did not (FAIL)
- * Drive checks ask once "robot on blocks?". Every result also goes to /sdcard/FIRST/lr1/componenttest_*.csv.
+ * Drive checks ask once "robot on blocks?". Every result also goes to /sdcard/lr1/componenttest_*.csv.
  */
 @TeleOp(name = "LR1 Component Test", group = "LR1 Test")
 public class LR1ComponentTest extends LR1CheckBase {

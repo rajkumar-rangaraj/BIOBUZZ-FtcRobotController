@@ -83,7 +83,7 @@ public class LR1BenchMotorDrive extends LinearOpMode {
         ElapsedTime shooterT = new ElapsedTime();
         double[] amps = new double[all.length];
         int loops = 0;
-        // 4 Dec: drive diagnostics for the laptop (adb pull /sdcard/FIRST/lr1): every loop, wheels fl bl fr br
+        // 4 Dec: drive diagnostics for the laptop (adb pull /sdcard/lr1): every loop, wheels fl bl fr br
         org.firstinspires.ftc.teamcode.lr1.hw.CsvLog log = new org.firstinspires.ftc.teamcode.lr1.hw.CsvLog("drivediag",
                 "t", "mode", "sy", "sx", "sr", "pFL", "pBL", "pFR", "pBR", "eFL", "eBL", "eFR", "eBR",
                 "vFL", "vBL", "vFR", "vBR", "aFL", "aBL", "aFR", "aBR", "volts");

@@ -270,6 +270,6 @@ public final class LR1Config {
     // ---- robot ----
     public static final double ROBOT_MASS_KG = 15.3;          // CAD v13 estimate; weigh it (TEST_PLAN M1)
 
-    /** CSV logs go to /sdcard/FIRST/lr1 (adb pull /sdcard/FIRST/lr1) */
+    /** CSV logs go to /sdcard/lr1 (adb pull /sdcard/lr1) */
     public static final String LOG_DIR = "lr1";
 }

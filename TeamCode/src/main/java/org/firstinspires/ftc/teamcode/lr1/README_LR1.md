@@ -43,7 +43,7 @@ Every test runs with only part of this configured: missing names are listed and 
 
 ## Tests (group "LR1 Test")
 
-Logs: `/sdcard/FIRST/lr1/*.csv` -> `adb pull /sdcard/FIRST/lr1`.
+Logs: `/sdcard/lr1/*.csv` -> `adb pull /sdcard/lr1`.
 
 ### LR1 Component Test - one component at a time
 
@@ -267,7 +267,7 @@ Behaviour:
   vision portal close in finally (VERIFY on the bench with a ball in flight that the immediate BLOCK after the feed
   stop never pinches it), kicker + indexer before the blocker in every loop, Turret / Shooter / MotorGuard subsystems, no NaN command (unit tested), currents only when needed
   (turret every loop while powered or in the slow zone, indexer / rollers while running, shooter every 5th), battery
-  every 10th, telemetry every 4th loop; loop time shown ("SLOW" > 40 ms). Log: `/sdcard/FIRST/lr1/teleop_*.csv`.
+  every 10th, telemetry every 4th loop; loop time shown ("SLOW" > 40 ms). Log: `/sdcard/lr1/teleop_*.csv`.
 * Localizer: `LocalizerProvider` = the fused Pinpoint + AprilTag localizer inside a `FallbackLocalizer`: if it cannot
   be built (INIT) or throws at run time it is closed and `PinpointOnlyLocalizer` takes over (the screen says so); a
   vision error alone is handled inside the fused localizer (camera closed, Pinpoint only).
