@@ -83,6 +83,11 @@ public class LR1BenchMotorDrive extends LinearOpMode {
         ElapsedTime shooterT = new ElapsedTime();
         double[] amps = new double[all.length];
         int loops = 0;
+        // 4 Dec: drive diagnostics for the laptop (adb pull /sdcard/FIRST/lr1): every loop, wheels fl bl fr br
+        org.firstinspires.ftc.teamcode.lr1.hw.CsvLog log = new org.firstinspires.ftc.teamcode.lr1.hw.CsvLog("drivediag",
+                "t", "mode", "sy", "sx", "sr", "pFL", "pBL", "pFR", "pBR", "eFL", "eBL", "eFR", "eBR",
+                "vFL", "vBL", "vFR", "vBR", "aFL", "aBL", "aFR", "aBR", "volts");
+        ElapsedTime logT = new ElapsedTime();
         try {
             while (opModeIsActive()) {
                 // ---- drive
@@ -135,6 +140,21 @@ public class LR1BenchMotorDrive extends LinearOpMode {
                 if (loops++ % 5 == 0) {
                     for (int i = 0; i < all.length; i++) amps[i] = all[i] == null ? 0 : all[i].getCurrent(CurrentUnit.AMPS);
                 }
+                DcMotorEx[] w = {fl, bl, fr, br};
+                Object[] row = new Object[22];
+                row[0] = logT.seconds();
+                row[1] = driveMode;
+                row[2] = y;
+                row[3] = x;
+                row[4] = r;
+                for (int i = 0; i < 4; i++) {
+                    row[5 + i] = w[i] == null ? 0 : w[i].getPower();
+                    row[9 + i] = w[i] == null ? 0 : w[i].getCurrentPosition();
+                    row[13 + i] = w[i] == null ? 0 : w[i].getVelocity();
+                    row[17 + i] = amps[i];                        // all[] order starts fl, bl, fr, br
+                }
+                row[21] = battery.getVoltage();
+                log.row(row);
                 telemetry.addData("Drive", "%s  (max %.2f)", driveMode, max);
                 telemetry.addData("Turret", "%.0f deg from INIT (limit +-%.0f)", tdeg, TURRET_LIMIT_DEG);
                 telemetry.addData("Shooter", shooterOn ? "ON %.0f s" : "off", shooterT.seconds());
@@ -150,10 +170,12 @@ public class LR1BenchMotorDrive extends LinearOpMode {
                 telemetry.addData("Kicker", kicker == null ? "MISSING" : (gamepad1.right_stick_button || gamepad1.x ? "RUNNING" : "off"));
                 telemetry.addData("Blocker", blocker == null ? "MISSING" : (blockOpen ? "RETRACT (open)" : "BLOCK (closed)"));
                 telemetry.addData("Battery", "%.2f V", battery.getVoltage());
+                telemetry.addData("Log", log.status());
                 telemetry.addLine("Drive | A/B rollers | X indexer UP + kicker, Y indexer DOWN | LT/RT turret | RB shooter | R-stick btn kicker only | L-stick btn blocker | BACK stop");
                 telemetry.update();
             }
         } finally {
+            log.close();
             for (DcMotorEx m : all) set(m, 0);
             if (kicker != null) kicker.setPower(0);
             if (blocker != null) blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
