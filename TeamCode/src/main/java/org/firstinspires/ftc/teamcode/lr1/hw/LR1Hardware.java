@@ -98,6 +98,18 @@ public class LR1Hardware {
     public static final GoBildaPinpointDriver.EncoderDirection PINPOINT_X_DIR = GoBildaPinpointDriver.EncoderDirection.FORWARD;
     public static final GoBildaPinpointDriver.EncoderDirection PINPOINT_Y_DIR = GoBildaPinpointDriver.EncoderDirection.FORWARD;
 
+    /**
+     * 4 Dec (robot curved right: equal powers, FR ~7 % fewer counts): the hub's velocity control on the 4 drive motors
+     * so every wheel holds the speed its power asks for. TeleOps / bench only - AUTO (Pedro) keeps raw power.
+     */
+    public void driveSpeedControl() {
+        for (DcMotorEx m : new DcMotorEx[]{fl, bl, fr, br}) {
+            if (m != null) {
+                m.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+            }
+        }
+    }
+
     private <T> T note(String name, T device) {
         (device == null ? missing : found).add(name);
         return device;

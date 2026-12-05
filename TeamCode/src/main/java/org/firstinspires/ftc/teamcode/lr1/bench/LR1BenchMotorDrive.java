@@ -62,6 +62,9 @@ public class LR1BenchMotorDrive extends LinearOpMode {
         }
         if (fr != null) fr.setDirection(DcMotorSimple.Direction.REVERSE);   // as LR1Hardware (3 Dec): fl FWD, fr REV, bl REV, br FWD
         if (bl != null) bl.setDirection(DcMotorSimple.Direction.REVERSE);
+        for (DcMotorEx w : new DcMotorEx[]{fl, bl, fr, br}) {               // 4 Dec: hub speed control (as the TeleOps)
+            if (w != null) w.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        }
         CRServo kicker;
         Servo blocker;
         try { kicker = hardwareMap.get(CRServo.class, LR1Config.KICKER); } catch (Exception e) { kicker = null; }

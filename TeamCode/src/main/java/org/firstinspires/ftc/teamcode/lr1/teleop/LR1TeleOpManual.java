@@ -44,6 +44,7 @@ public class LR1TeleOpManual extends LinearOpMode {
     }
 
     private void run(LR1Hardware hw) {
+        hw.driveSpeedControl();                                // 4 Dec: equal wheel speeds (robot curved right)
         TeleOpConfig cfg = new TeleOpConfig();
         Shooter shooter = new Shooter(hw.shooter);
         ProtectedMotor indexer = new ProtectedMotor(LR1Config.INDEXER, hw.indexer);

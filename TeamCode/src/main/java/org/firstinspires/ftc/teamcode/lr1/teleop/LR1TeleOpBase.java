@@ -59,6 +59,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
     }
 
     private void runTeleOp() {
+        hw.driveSpeedControl();                                // 4 Dec: equal wheel speeds (robot curved right)
         TeleOpConfig cfg = new TeleOpConfig();
         turret = new Turret(hw.turret);
         Shooter shooter = new Shooter(hw.shooter);
