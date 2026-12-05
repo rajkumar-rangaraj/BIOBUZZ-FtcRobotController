@@ -7,6 +7,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+import org.firstinspires.ftc.teamcode.lr1.logic.HeadingHold;
 import org.firstinspires.ftc.teamcode.lr1.logic.ManualFeed;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretZeroMemory;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.ProtectedMotor;
@@ -51,6 +52,9 @@ public class LR1TeleOpManual extends LinearOpMode {
         indexer.guard.stallPower = LR1Config.INDEXER_STALL_POWER;
         ProtectedMotor rollers = new ProtectedMotor(LR1Config.ROLLERS, hw.rollers);
         ManualFeed feed = new ManualFeed();
+        HeadingHold hold = new HeadingHold();                // 5 Dec: the robot curved right (drive encoders)
+        hold.enabled = cfg.headingHold;
+        boolean lastLeft = false;
         DcMotorEx[] wheels = {hw.fl, hw.fr, hw.bl, hw.br};
         if (hw.blocker != null) {
             hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
@@ -111,8 +115,16 @@ public class LR1TeleOpManual extends LinearOpMode {
                 continue;
             }
 
-            // ---------- drive (robot-centric, no pose needed) ----------
-            double[] d = DriveMath.drive(gamepad1.left_stick_x, gamepad1.left_stick_y, gamepad1.right_stick_x, false,
+            // ---------- drive (robot-centric, no pose needed; D-pad LEFT = heading hold on / off) ----------
+            if (gamepad1.dpad_left && !lastLeft) {
+                hold.enabled = !hold.enabled;
+                hold.reset();
+            }
+            lastLeft = gamepad1.dpad_left;
+            double rx = hold.update(t, hw.encoderHeadingRad(), gamepad1.right_stick_x,
+                    Math.abs(gamepad1.left_stick_x) > cfg.stickDeadband || Math.abs(gamepad1.left_stick_y) > cfg.stickDeadband,
+                    cfg.stickDeadband);
+            double[] d = DriveMath.drive(gamepad1.left_stick_x, gamepad1.left_stick_y, rx, false,
                     Double.NaN, 0, gamepad1.right_bumper, cfg);
             for (int i = 0; i < 4; i++) {
                 LR1Hardware.power(wheels[i], d[i]);
@@ -201,6 +213,7 @@ public class LR1TeleOpManual extends LinearOpMode {
                         turretTripped ? "  CURRENT TRIP - B clears" : "");
                 telemetry.addData("Indexer / rollers", "%s / %s", indexer.jammed() ? "JAM (B clears)" : "ok",
                         rollers.jammed() ? "JAM (B clears)" : "ok");
+                telemetry.addData("Heading hold", "%s  (D-pad LEFT toggles)", hold.status());
                 telemetry.addData("Battery", "%.1f V", volts);
                 telemetry.update();
             }

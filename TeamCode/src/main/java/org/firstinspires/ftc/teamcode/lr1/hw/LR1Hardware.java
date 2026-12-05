@@ -110,6 +110,18 @@ public class LR1Hardware {
         }
     }
 
+    /**
+     * 5 Dec: robot rotation since INIT from the 4 drive encoders (CCW +, rad; LR1Config.DRIVE_TICKS_PER_RAD). Only
+     * for the heading hold (relative, slips with the wheels); NaN when a drive motor is missing.
+     */
+    public double encoderHeadingRad() {
+        if (fl == null || bl == null || fr == null || br == null) {
+            return Double.NaN;
+        }
+        return (-fl.getCurrentPosition() + fr.getCurrentPosition() - bl.getCurrentPosition() + br.getCurrentPosition())
+                / LR1Config.DRIVE_TICKS_PER_RAD;
+    }
+
     private <T> T note(String name, T device) {
         (device == null ? missing : found).add(name);
         return device;

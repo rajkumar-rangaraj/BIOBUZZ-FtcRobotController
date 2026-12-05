@@ -11,6 +11,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.localization.LR1Localizer;
 import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
 import org.firstinspires.ftc.teamcode.lr1.logic.HoldToConfirm;
+import org.firstinspires.ftc.teamcode.lr1.logic.HeadingHold;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretZeroMemory;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShotTable;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.ProtectedMotor;
@@ -127,6 +128,8 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 "rollers", "shots", "dip", "dipBaseValid", "gate");
         ElapsedTime clock = new ElapsedTime();
         DcMotorEx[] wheels = {hw.fl, hw.fr, hw.bl, hw.br};
+        HeadingHold hold = new HeadingHold();               // 5 Dec: the robot curved right (drive encoders)
+        hold.enabled = cfg.headingHold;
         double volts = hw.volts(), lastLoopT = 0;
         int loop = 0;
         boolean limp = false;
@@ -144,7 +147,9 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             in.t = t;
             in.lx = gamepad1.left_stick_x;
             in.ly = gamepad1.left_stick_y;
-            in.rx = gamepad1.right_stick_x;
+            in.rx = hold.update(t, hw.encoderHeadingRad(), gamepad1.right_stick_x,
+                    Math.abs(gamepad1.left_stick_x) > cfg.stickDeadband || Math.abs(gamepad1.left_stick_y) > cfg.stickDeadband,
+                    cfg.stickDeadband);
             in.lt = gamepad1.left_trigger;
             in.rt = gamepad1.right_trigger;
             in.a = gamepad1.a;
@@ -283,6 +288,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 }
                 telemetry.addData("Localizer", loc.status());
                 telemetry.addData("Loop", "%.0f ms%s  battery %.1f V", loopMs, loopMs > 40 ? " SLOW" : "", volts);
+                telemetry.addData("Heading hold", hold.status());
                 telemetry.addData("Drive dbg", "stick ly %.2f lx %.2f rx %.2f -> FL %.2f FR %.2f BL %.2f BR %.2f",
                         gamepad1.left_stick_y, gamepad1.left_stick_x, gamepad1.right_stick_x,
                         out.drive[0], out.drive[1], out.drive[2], out.drive[3]);

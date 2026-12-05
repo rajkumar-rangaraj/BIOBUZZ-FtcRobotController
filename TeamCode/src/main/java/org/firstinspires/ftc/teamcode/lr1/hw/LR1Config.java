@@ -87,6 +87,11 @@ public final class LR1Config {
 
     // ---- motor numbers (goBILDA 5203 output-shaft encoder counts per rev) ----
     public static final double TICKS_435 = 384.5;
+    /**
+     * 5 Dec: robot rotation from the 4 drive encoders (mecanum: theta = (-FL + FR - BL + BR) / (4 (lx + ly)) of wheel
+     * travel). CAD: lx 168.2 (WHEEL_X), ly 131.5 (axles +121 / -142), wheel D104 -> 1.1768 counts/mm -> 1411 counts / rad.
+     */
+    public static final double DRIVE_TICKS_PER_RAD = 4 * (168.2 + 131.5) * TICKS_435 / (Math.PI * 104.0);
     public static final double TICKS_1150 = 145.1;
     public static final double TICKS_6000 = 28.0;
 
