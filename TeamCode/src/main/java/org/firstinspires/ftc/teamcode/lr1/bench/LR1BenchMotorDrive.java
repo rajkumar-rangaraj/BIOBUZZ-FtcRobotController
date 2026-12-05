@@ -6,11 +6,16 @@ import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.IMU;
+import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.AngularVelocity;
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.YawPitchRollAngles;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 
 /**
@@ -71,12 +76,21 @@ public class LR1BenchMotorDrive extends LinearOpMode {
         try { blocker = hardwareMap.get(Servo.class, LR1Config.BLOCKER); } catch (Exception e) { blocker = null; }
         if (shooter != null) shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         VoltageSensor battery = hardwareMap.voltageSensor.iterator().next();
+        IMU imu;   // 5 Dec: Control Hub gyro logs the robot's REAL rotation (orientation guessed: all 3 axes are logged)
+        try {
+            imu = hardwareMap.get(IMU.class, "imu");
+            imu.initialize(new IMU.Parameters(new RevHubOrientationOnRobot(
+                    RevHubOrientationOnRobot.LogoFacingDirection.UP, RevHubOrientationOnRobot.UsbFacingDirection.FORWARD)));
+        } catch (Exception e) {
+            imu = null;
+        }
 
         telemetry.addLine("LR1 Motor + Drive Test - robot ON BLOCKS or room to drive!");
         for (int i = 0; i < all.length; i++) telemetry.addData(names[i], all[i] == null ? "MISSING (not in config)" : "ok");
         telemetry.addLine("Point the shooter to the BACK, then START.");
         telemetry.update();
         waitForStart();
+        if (imu != null) imu.resetYaw();
 
         boolean shooterOn = false, lastRb = false, blockOpen = false, lastLsb = false;
         if (blocker != null) blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
@@ -86,7 +100,7 @@ public class LR1BenchMotorDrive extends LinearOpMode {
         // 4 Dec: drive diagnostics for the laptop (adb pull /sdcard/lr1): every loop, wheels fl bl fr br
         org.firstinspires.ftc.teamcode.lr1.hw.CsvLog log = new org.firstinspires.ftc.teamcode.lr1.hw.CsvLog("drivediag",
                 "t", "mode", "sy", "sx", "sr", "pFL", "pBL", "pFR", "pBR", "eFL", "eBL", "eFR", "eBR",
-                "vFL", "vBL", "vFR", "vBR", "aFL", "aBL", "aFR", "aBR", "volts");
+                "vFL", "vBL", "vFR", "vBR", "aFL", "aBL", "aFR", "aBR", "volts", "yaw", "pitch", "roll", "wx", "wy", "wz");
         ElapsedTime logT = new ElapsedTime();
         try {
             while (opModeIsActive()) {
@@ -141,7 +155,7 @@ public class LR1BenchMotorDrive extends LinearOpMode {
                     for (int i = 0; i < all.length; i++) amps[i] = all[i] == null ? 0 : all[i].getCurrent(CurrentUnit.AMPS);
                 }
                 DcMotorEx[] w = {fl, bl, fr, br};
-                Object[] row = new Object[22];
+                Object[] row = new Object[28];
                 row[0] = logT.seconds();
                 row[1] = driveMode;
                 row[2] = y;
@@ -154,6 +168,21 @@ public class LR1BenchMotorDrive extends LinearOpMode {
                     row[17 + i] = amps[i];                        // all[] order starts fl, bl, fr, br
                 }
                 row[21] = battery.getVoltage();
+                double yawDeg = Double.NaN;
+                if (imu != null) {
+                    YawPitchRollAngles a = imu.getRobotYawPitchRollAngles();
+                    AngularVelocity av = imu.getRobotAngularVelocity(AngleUnit.DEGREES);
+                    yawDeg = a.getYaw(AngleUnit.DEGREES);
+                    row[22] = yawDeg;
+                    row[23] = a.getPitch(AngleUnit.DEGREES);
+                    row[24] = a.getRoll(AngleUnit.DEGREES);
+                    row[25] = av.xRotationRate;
+                    row[26] = av.yRotationRate;
+                    row[27] = av.zRotationRate;
+                } else {
+                    for (int i = 22; i < 28; i++) row[i] = "";
+                }
+                telemetry.addData("IMU yaw", imu == null ? "MISSING" : String.format(java.util.Locale.US, "%.1f deg (CCW +)", yawDeg));
                 log.row(row);
                 telemetry.addData("Drive", "%s  (max %.2f)", driveMode, max);
                 telemetry.addData("Turret", "%.0f deg from INIT (limit +-%.0f)", tdeg, TURRET_LIMIT_DEG);
