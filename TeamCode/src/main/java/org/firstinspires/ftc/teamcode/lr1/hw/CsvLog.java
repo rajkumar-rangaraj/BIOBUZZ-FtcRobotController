@@ -29,11 +29,14 @@ public class CsvLog {
             if (!dir.exists() && !dir.mkdirs()) {
                 throw new IOException("cannot create " + dir);
             }
-            out = new BufferedWriter(new FileWriter(new File(dir, fileName)));
+            File f = new File(dir, fileName);
+            out = new BufferedWriter(new FileWriter(f));
             row((Object[]) header);
             rows = 0;
-        } catch (IOException e) {
+            android.util.Log.i("LR1CsvLog", "logging to " + f.getAbsolutePath());
+        } catch (IOException | RuntimeException e) {
             out = null;
+            android.util.Log.e("LR1CsvLog", "cannot log " + fileName + ": " + e);   // 4 Dec: was silent
         }
     }
 
