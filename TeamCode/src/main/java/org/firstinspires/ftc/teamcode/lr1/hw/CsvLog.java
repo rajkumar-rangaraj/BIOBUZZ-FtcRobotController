@@ -19,6 +19,7 @@ public class CsvLog {
     private BufferedWriter out;
     private final String fileName;
     private int rows = 0;
+    private boolean closed = false;
     private long lastFlushMs = System.currentTimeMillis();
 
     public CsvLog(String name, String... header) {
@@ -77,6 +78,9 @@ public class CsvLog {
     }
 
     public String status() {
+        if (closed) {
+            return "saved /sdcard/lr1/" + fileName + " (" + rows + " rows)";
+        }
         return out == null ? "NOT LOGGING (storage error)" : "/sdcard/lr1/" + fileName + " (" + rows + " rows)";
     }
 
@@ -89,5 +93,6 @@ public class CsvLog {
         } catch (IOException ignored) {
         }
         out = null;
+        closed = true;
     }
 }
