@@ -20,6 +20,7 @@ import java.util.Locale;
 
 /**
  * 5 Dec: deeper per-wheel check, wheels in the AIR (touch nothing). PLAY, then A. About 2.5 minutes. BACK = stop.
+ * Order run: ZERO, TOGETHER, COAST, START (START is last because the wheels barely move in it).
  * 0 ZERO     - all motors off for 1 s; each port's current reading at rest is subtracted later.
  * 1 START    - each wheel alone, power ramps up from 0 until it turns; 3 tries per direction, median shown.
  * 2 COAST    - each wheel alone at 0.6, power cut (FLOAT); time to slow from {@value #BAND_HI} to {@value #BAND_LO} t/s,
@@ -82,12 +83,12 @@ public class LR1BenchWheelDeep extends LinearOpMode {
         log = new CsvLog("wheeldeep", "t", "test", "wheel", "power", "vel", "pos", "amps", "volts1", "volts2");
         try {
             zero();
-            for (int i = 0; i < 4 && ok(); i++) if (m[i] != null) start[i] = startTest(i);
-            for (int i = 0; i < 4 && ok(); i++) if (m[i] != null) coast[i] = coastTest(i);
             for (int r = 0; r < REPEATS && ok(); r++) {
                 together(+TOG_POWER, 0);
                 together(-TOG_POWER, 1);
             }
+            for (int i = 0; i < 4 && ok(); i++) if (m[i] != null) coast[i] = coastTest(i);
+            for (int i = 0; i < 4 && ok(); i++) if (m[i] != null) start[i] = startTest(i);
         } finally {
             for (DcMotorEx x : m) if (x != null) x.setPower(0);
             log.close();
@@ -154,7 +155,8 @@ public class LR1BenchWheelDeep extends LinearOpMode {
                         break;
                     }
                     p += RAMP_STEP;
-                    show(String.format(Locale.US, "1 START %s %s try %d  power %.3f", names[i], sign > 0 ? "fwd" : "back", k + 1, p));
+                    show(String.format(Locale.US, "1 START %s %s try %d  power %.3f - tiny nudge, wheel barely moves (normal)",
+                            names[i], sign > 0 ? "fwd" : "back", k + 1, p));
                 }
                 m[i].setPower(0);
                 sleep(500);
