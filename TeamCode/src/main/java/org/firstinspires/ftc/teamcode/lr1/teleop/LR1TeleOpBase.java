@@ -267,9 +267,9 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             in.rollerAmpsPower = rollers.lastAmpsPower();    // the power the current above was read under
             in.rollerSampleVel = rollers.lastAmpsVel();      // ... and the speed read with it
         in.rollerAmpsCmd = rollers.lastAmpsCmd();        // ... the commanded power then (before a taper)
-        in.rollerAmpsT = rollers.lastAmpsT();            // ... when it was read
-        in.rollerAmpsSegT0 = rollers.lastAmpsSegT0();    // ... and when that command went on
-        in.rollerTaper = rollers.tapering();
+        in.rollerAmpsT = rollers.lastAmpsT();            // ... when it was read (I/O clock)
+        in.rollerAmpsSegT0 = rollers.lastAmpsSegT0();    // ... and when its output segment started (same clock)
+        in.rollerTaper = rollers.lastAmpsTaper();        // ... and whether the guard tapered because of it
             in.rollerFault = rollers.jammed() ? "ROLLER JAM: " + rollers.guard.lastReason() : null;
 
             TeleOpLogic.Outputs out = logic.update(in);

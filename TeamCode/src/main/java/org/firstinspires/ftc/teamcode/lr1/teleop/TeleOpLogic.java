@@ -81,11 +81,12 @@ public class TeleOpLogic implements TeleOpBrain {
         /** the roller speed read together with rollerAmps (same moment, same power); NaN = unknown */
         public double rollerSampleVel = Double.NaN;
         /**
-         * round 21: with rollerAmps - the COMMANDED power then (before the guard's taper), the time it was READ and the
-         * time that command went on (NaN = unknown: the loop time / the applied power are used)
+         * rounds 21 / 22: with rollerAmps - the COMMANDED power then (before the guard's taper), the time it was READ
+         * and the time its output segment started (command change / guard retry), both on the I/O clock (only their
+         * difference is used); NaN = unknown: the loop time / the applied power are used
          */
         public double rollerAmpsCmd = Double.NaN, rollerAmpsT = Double.NaN, rollerAmpsSegT0 = Double.NaN;
-        /** the roller MotorGuard is tapering (current above its taper level) */
+        /** the roller MotorGuard tapered because of rollerAmps (paired with that reading) */
         public boolean rollerTaper;
     }
 

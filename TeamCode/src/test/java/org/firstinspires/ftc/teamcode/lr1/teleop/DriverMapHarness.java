@@ -81,6 +81,9 @@ class DriverMapHarness {
                     // like LR1RollerCalibrate: the age from the read / command stamps; the speed signed
                     double age = Double.isFinite(ci.rollerAmpsSegT0) ? ci.rollerAmpsT - ci.rollerAmpsSegT0 : sim.t - t0;
                     run.add(age, ci.rollerAmps, ci.rollerSampleVel * calibrationVelSign);
+                    if (ci.rollerTaper) {
+                        run.noteTaper();
+                    }
                 }
             }
             list.add(run.result());

@@ -26,7 +26,9 @@ import java.util.Locale;
  *   B   save roller_cal.json in CsvLog.dir() (AppUtil.ROOT_FOLDER/lr1 = /storage/emulated/0/lr1 = /sdcard/lr1;
  *       written to a temp file, synced, renamed over the old one) - refused outside the bench anchors
  *       (TeleOpConfig.rollerFreeAmpsMax / rollerFreeSpeedMinFrac: a ball or drag in the rollers), with a negative
- *       speed (reversed encoder / motor direction), without both powers, or with a spin-up peak near the taper
+ *       speed (reversed encoder / motor direction), without both powers, or when at the gentle-pull power the
+ *       highest current READ comes within rollerTaperMarginA of the MotorGuard taper or the guard tapered.
+ *       A failed rename keeps the old file (NOT SAVED).
  *
  * The rollers run through ProtectedMotor (their MotorGuard): a stall stops the run ("rollers blocked").
  */
@@ -63,8 +65,9 @@ public class LR1RollerCalibrate extends LR1BenchBase {
                         break;
                     }
                     list.add(e);
-                    lines.add(String.format(Locale.US, "power %.2f: %.2f A, %.0f t/s, dead %.3f s, tau %.3f s, spin %.2f A",
-                            e.power, e.amps, e.vel, e.deadS, e.tauS, e.spinK));
+                    lines.add(String.format(Locale.US,
+                            "power %.2f: %.2f A, %.0f t/s, dead %.3f s, tau %.3f s, spin %.2f A, peak %.2f A",
+                            e.power, e.amps, e.vel, e.deadS, e.tauS, e.spinK, e.peakA));
                 }
                 cal = err == null ? new RollerCalibration(System.currentTimeMillis(), list) : null;
                 String why = err != null ? err : DriverMapLogic.validateCalibration(cal, cfg);
@@ -113,6 +116,9 @@ public class LR1RollerCalibrate extends LR1BenchBase {
                     // read BEFORE this write, under the power applied since the last loop; its age from the read
                     // and command stamps (as in the TeleOp); the speed SIGNED (a reversed encoder is refused)
                     run.add(rollers.lastAmpsT() - rollers.lastAmpsSegT0(), rollers.lastAmps(), rollers.lastAmpsVel());
+                    if (rollers.lastAmpsTaper()) {
+                        run.noteTaper();                    // the guard tapered: not a free spin-up (refused)
+                    }
                 }
                 first = false;
                 if (out == 0) {

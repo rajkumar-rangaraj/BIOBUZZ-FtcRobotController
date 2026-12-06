@@ -531,10 +531,12 @@ public class DriverMapLogic implements TeleOpBrain {
         if (gripSuspected && !rollersPulled) {
             rollerGrip();
         }
-        // round 21 #1: the roller MotorGuard TAPERS during a GENTLE pull (a current above its taper level; the calibrated
-        // spin-up peak stays rollerTaperMarginA below it): the taper hides the grip's current - conservatively a grip.
-        // (RT itself means "maybe loaded" anyway; its spin-up from rest / from a reverse may taper on its own)
-        boolean taperIn = in.rollerTaper && powerKey(lastRollerPower) == powerKey(cfg.feedRollerPower);
+        // rounds 21 / 22: the roller MotorGuard TAPERED because of a reading taken during a forward GENTLE pull (its
+        // own commanded + applied power, turning in, the pull not started from a reverse; the calibrated peak stays
+        // rollerTaperMarginA below the taper): the taper hides the grip's current - conservatively a grip. (RT means
+        // "maybe loaded" anyway; a spin-up from a reverse - eject, then intake - tapers on its own plugging current)
+        boolean taperIn = in.rollerTaper && sampleOk && key == powerKey(cfg.feedRollerPower) && samplePower > 0
+                && sampleVel >= 0 && segStartVel >= 0;
         if (taperIn && !lastTaperIn) {
             rollerGrip();
         }

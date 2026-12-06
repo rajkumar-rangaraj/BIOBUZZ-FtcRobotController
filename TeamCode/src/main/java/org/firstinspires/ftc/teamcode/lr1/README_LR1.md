@@ -285,12 +285,14 @@ Details:
   (0.4), 2 s each, and measures the free current, the free speed (SIGNED), the dead time (power on -> 5 % of the free
   speed), the spin-up time constant after it and the spin-up current per unit of speed deficit; B saves
   `roller_cal.json` in the LR1 folder (`CsvLog.dir()` = `AppUtil.ROOT_FOLDER/lr1` = `/storage/emulated/0/lr1`, which
-  `/sdcard/lr1` points to - the CSV logs' folder; written to a temp file, synced, then renamed over the old one) -
-  refused without BOTH powers, outside the bench anchors (`TeleOpConfig.rollerFreeAmpsMax` 0.9 A at 0.3, scaled with
+  `/sdcard/lr1` points to - the CSV logs' folder; written to a temp file, synced, then renamed over the old one - a
+  failed rename fails the save ("NOT SAVED") and keeps the old file) - refused without BOTH powers, outside the bench anchors (`TeleOpConfig.rollerFreeAmpsMax` 0.9 A at 0.3, scaled with
   the power; `rollerFreeSpeedMinFrac` 60 % of the nominal free speed - VERIFY on the bench), with a NEGATIVE speed
-  (reversed roller encoder / motor direction: fix it first), without a measured spin-up, or when the gentle pull's
-  spin-up peak (free + spin-up current) comes within `rollerTaperMarginA` 0.3 A of the MotorGuard's 3.5 A taper. The
-  TeleOp refuses a malformed / truncated file (strict JSON) with "ROLLER CALIBRATION UNREADABLE". **Run it before matches and after any roller change** (rollers,
+  (reversed roller encoder / motor direction: fix it first), without a measured spin-up, or when at the gentle-pull
+  power the highest current actually READ in the run comes within `rollerTaperMarginA` 0.3 A of the MotorGuard's 3.5 A
+  taper or the guard tapered during the run (the RT power is not held to that: its spin-up may taper on its own). The
+  TeleOp refuses a malformed / truncated file (strict JSON: JSON number syntax, finite values) with "ROLLER
+  CALIBRATION UNREADABLE". **Run it before matches and after any roller change** (rollers,
   belts, motor, gearing). The TeleOp loads it at INIT (INIT line "Rollers calibrated <date>"); clean pulls in play only
   REFINE it within 0.1 A / 5 % of the calibration (drift) - a drag can never become the reference. WITHOUT a (valid)
   calibration: STACK EMPTY still closes the blocker but never clears "balls may be inside" (screen "ROLLERS NOT
@@ -302,11 +304,13 @@ Details:
   slow-down is not explained away; kept also after the speed "settled" while it is still > 5 % below the free speed;
   with no calibrated spin-up current such a reading is no evidence either way. The 0.5 A startup allowance applies only
   for the calibrated dead time + 0.06 s after the power went on (TIME, not a number of readings - VERIFY). Round 21:
-  every reading carries when it was READ and when its COMMANDED power went on (`ProtectedMotor.lastAmpsT /
-  lastAmpsSegT0 / lastAmpsCmd`), so its age is right with late hub reads and loop gaps, and a reading belongs to the
-  commanded power (a MotorGuard taper changes only the applied power: no new segment, no new allowance, judged against
-  the commanded power's level). A guard TAPER during a gentle pull is itself a grip (the taper hides the grip's
-  current). A spin-up from a REVERSE (eject, then intake) is not capped by the calibrated curve (plugging current). "Settled" = the mean speed
+  every reading carries when it was READ and when its output segment started (`ProtectedMotor.lastAmpsT /
+  lastAmpsSegT0 / lastAmpsCmd`, round 22: stamped with a monotonic clock AT the read / write itself; a segment starts
+  when the command changes or the guarded output goes 0 <-> nonzero - a guard retry), so its age is right with late
+  hub reads, slow writes and loop gaps, and a reading belongs to the commanded power (a MotorGuard taper changes only
+  the applied power: no new segment, no new allowance, judged against the commanded power's level). A guard TAPER
+  caused by a reading of a forward GENTLE pull (that reading's own commanded + applied power, turning in, the pull not
+  started from a reverse) is itself a grip (the taper hides the grip's current). A spin-up from a REVERSE (eject, then intake) is not capped by the calibrated curve (plugging current). "Settled" = the mean speed
   of the last 3 readings within 4 % of the 3 before AND not rising by more than 2 %. Settled: a detector edge or a
   reading a threshold over the level (+ spin-up) is a grip (never a settled reference). Before settling: a detector
   edge (current step AND speed dip) is a grip when over the level + the allowance or there is no level; else the

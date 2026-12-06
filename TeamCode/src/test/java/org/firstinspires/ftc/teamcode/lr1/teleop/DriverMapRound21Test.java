@@ -23,9 +23,11 @@ import java.util.Arrays;
 public class DriverMapRound21Test {
     private static final TeleOpConfig CFG = new TeleOpConfig();
     private static final double FREE = LR1Config.freeTicksPerS(LR1Config.ROLLERS);
+    /** rename(2) as on the hub (replaces the target); the Windows test host's File.renameTo does not */
+    static final RollerCalibration.Renamer POSIX = (from, to) -> (!to.exists() || to.delete()) && from.renameTo(to);
 
     private static RollerCalibration.Entry entry(double p, double amps, double spinK) {
-        return new RollerCalibration.Entry(p, amps, 0.87 * p * FREE, spinK, 0.05, 0.003);
+        return new RollerCalibration.Entry(p, amps, 0.87 * p * FREE, spinK, 0.05, 0.003, 2.5);
     }
 
     private static RollerCalibration cal(double spinKFeed) {
@@ -92,13 +94,17 @@ public class DriverMapRound21Test {
         assertTrue(s.logic.stackMaybeLoaded());
     }
 
-    /** #1: a calibration whose gentle-pull spin-up peak comes within 0.3 A of the 3.5 A taper is refused */
+    /** #1 (round 22: the peak actually READ): within 0.3 A of the 3.5 A taper, or a tapered run, is refused */
     @Test
     public void aSpinUpPeakNearTheTaperIsRefused() {
-        assertNull(DriverMapLogic.validateCalibration(cal(2.5), CFG));            // 3.0 A peak
-        String why = DriverMapLogic.validateCalibration(cal(2.8), CFG);          // 3.3 A peak
-        assertNotNull(why);
-        assertTrue(why, why.contains("taper"));
+        assertNull(DriverMapLogic.validateCalibration(cal(2.5), CFG));            // 2.5 A read
+        for (double peak : new double[]{3.3, Double.POSITIVE_INFINITY}) {
+            RollerCalibration c = new RollerCalibration(1, Arrays.asList(new RollerCalibration.Entry(0.3, 0.5,
+                    0.87 * 0.3 * FREE, 2.5, 0.05, 0.003, peak), entry(0.4, 0.6, 3.3)));
+            String why = DriverMapLogic.validateCalibration(c, CFG);
+            assertNotNull(why);
+            assertTrue(why, why.toLowerCase(java.util.Locale.US).contains("taper"));
+        }
     }
 
     /** the false "maybe loaded" rate of short empty taps */
@@ -224,8 +230,8 @@ public class DriverMapRound21Test {
         File f = new File("build", "roller_cal_atomic_test.json");
         File tmp = new File("build", "roller_cal_atomic_test.json.tmp");
         try {
-            feedOnly.save(f);
-            cal(2.5).save(f);                                                    // over the old one
+            feedOnly.save(f, POSIX);
+            cal(2.5).save(f, POSIX);                                             // over the old one
             assertEquals(2, RollerCalibration.load(f).entries().size());
             assertFalse("no temp file left", tmp.exists());
         } finally {

@@ -120,7 +120,8 @@ class SimRobot {
             in.rollerAmpsPower = rollerSent;
         }
         in.rollerFault = rollerGuard.state() == MotorGuard.State.JAM ? "ROLLER JAM" : null;
-        in.rollerTaper = rollerGuard.state() == MotorGuard.State.TAPER;
+        in.rollerTaper = rollerReadLag && prevRollerTaperRd != null ? prevRollerTaperRd[6] != 0
+                : rollerGuard.state() == MotorGuard.State.TAPER;
         return in;
     }
 
@@ -195,11 +196,8 @@ class SimRobot {
         double ampsRead = !rollerReadLag || o.readRollerAmps ? rollerAmps : Double.NaN;
         // the reading reaches the logic rollerReadLagLoops loops later (1 = ProtectedMotor's read-before-write)
         // ... with its stamps like ProtectedMotor: the command in effect, the read time, when that command went on
-        rollerReadQueue.addLast(new double[]{ampsRead, rollerVelReported, rollerSent, simRollerCmd, t, simRollerCmdSince});
-        if (o.rollers != simRollerCmd || Double.isNaN(simRollerCmdSince)) {
-            simRollerCmdSince = t;
-        }
-        simRollerCmd = o.rollers;
+        double[] reading = {ampsRead, rollerVelReported, rollerSent, simRollerCmd, t, simRollerCmdSince, 0};
+        rollerReadQueue.addLast(reading);
         while (rollerReadQueue.size() > Math.max(1, rollerReadLagLoops)) {
             rollerReadQueue.removeFirst();
         }
@@ -210,7 +208,15 @@ class SimRobot {
         prevRollerCmd = rd[3];
         prevRollerReadT = rd[4];
         prevRollerSegT0 = rd[5];
+        prevRollerTaperRd = rd;
+        double prevSent = rollerSent;
         double rollers = rollerGuard.update(t, o.rollers, ampsRead, rollerVel);
+        reading[6] = rollerGuard.state() == MotorGuard.State.TAPER ? 1 : 0;   // the taper decided from this reading
+        // like ProtectedMotor: a new output segment when the command changes or the output goes 0 <-> nonzero (retry)
+        if (o.rollers != simRollerCmd || (prevSent == 0) != (rollers == 0) || Double.isNaN(simRollerCmdSince)) {
+            simRollerCmdSince = t;
+        }
+        simRollerCmd = o.rollers;
         rollerSent = rollers;
         boolean turning = rollers != 0 && !stalledNow;
         // free speed = rollerFreeSpeedFrac x the motor spec (a real roller is slower), first-order spin-up
@@ -400,6 +406,7 @@ class SimRobot {
     int rollerReadLagLoops = 1;
     double simRollerCmd = 0, simRollerCmdSince = Double.NaN, prevRollerCmd = 0, prevRollerReadT = Double.NaN,
             prevRollerSegT0 = Double.NaN;
+    double[] prevRollerTaperRd = null;
     /** give the logic the read stamps (round 21; off = the old unstamped inputs) */
     boolean rollerStamps = true;
     final java.util.ArrayDeque<double[]> rollerReadQueue = new java.util.ArrayDeque<>();

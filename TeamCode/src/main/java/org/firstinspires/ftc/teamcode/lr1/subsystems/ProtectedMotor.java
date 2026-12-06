@@ -14,9 +14,16 @@ public class ProtectedMotor {
     private final DcMotorEx motor;
     public final MotorGuard guard = new MotorGuard();
     private double lastAmps = Double.NaN, lastOut = 0, lastAmpsPower = 0, lastAmpsVel = Double.NaN;
-    /** round 21: the COMMANDED power, read time and start of that commanded power with the reading */
-    private double lastCmd = 0, cmdSince = Double.NaN, lastAmpsCmd = 0, lastAmpsT = Double.NaN,
+    /**
+     * rounds 21 / 22: with the reading - the COMMANDED power then, when it was read and when the output segment it was
+     * read in started (the command changed, or the guarded output went from zero to nonzero / back: a retry), both
+     * stamped with {@link #clock} at the I/O itself; and whether the guard tapered because of it
+     */
+    private double lastCmd = 0, segSince = Double.NaN, lastAmpsCmd = 0, lastAmpsT = Double.NaN,
             lastAmpsSegT0 = Double.NaN;
+    private boolean lastAmpsTaper = false;
+    /** a monotonic clock (s) for the I/O stamps */
+    public java.util.function.DoubleSupplier clock = () -> System.nanoTime() * 1e-9;
 
     public ProtectedMotor(String name, DcMotorEx motor) {
         this.name = name;
@@ -49,17 +56,20 @@ public class ProtectedMotor {
         }
         double vel = motor.getVelocity();
         lastAmps = readAmps ? LR1Hardware.amps(motor) : Double.NaN;
+        lastAmpsT = clock.getAsDouble();                     // read NOW (after the reads)
         lastAmpsPower = lastOut;                             // current + speed above: under the previous output
         lastAmpsVel = vel;
         lastAmpsCmd = lastCmd;                               // ... the command in effect then (before any taper)
-        lastAmpsT = t;                                       // ... read now
-        lastAmpsSegT0 = cmdSince;                            // ... that command went on at this time
-        if (cmd != lastCmd || Double.isNaN(cmdSince)) {
-            cmdSince = t;                                    // a new command starts now
+        lastAmpsSegT0 = segSince;                            // ... in the output segment that started then
+        double prevOut = lastOut;
+        lastOut = guard.update(t, cmd, lastAmps, vel);
+        lastAmpsTaper = guard.state() == MotorGuard.State.TAPER;   // the guard tapered because of this reading
+        LR1Hardware.power(motor, lastOut);
+        double writeT = clock.getAsDouble();                 // written NOW
+        if (cmd != lastCmd || (prevOut == 0) != (lastOut == 0) || Double.isNaN(segSince)) {
+            segSince = writeT;                               // a new command, or a retry / a stop: a new segment
         }
         lastCmd = cmd;
-        lastOut = guard.update(t, cmd, lastAmps, vel);
-        LR1Hardware.power(motor, lastOut);
         return lastOut;
     }
 
@@ -68,7 +78,7 @@ public class ProtectedMotor {
         lastOut = 0;
         if (lastCmd != 0) {
             lastCmd = 0;
-            cmdSince = Double.NaN;
+            segSince = Double.NaN;
         }
     }
 
@@ -77,12 +87,12 @@ public class ProtectedMotor {
         return lastAmpsCmd;
     }
 
-    /** the time {@link #lastAmps()} was read */
+    /** the time {@link #lastAmps()} was read ({@link #clock}) */
     public double lastAmpsT() {
         return lastAmpsT;
     }
 
-    /** when the command in effect at that reading went on (NaN = unknown) */
+    /** when the output segment of that reading started ({@link #clock}; NaN = unknown) */
     public double lastAmpsSegT0() {
         return lastAmpsSegT0;
     }
@@ -90,6 +100,11 @@ public class ProtectedMotor {
     /** the guard is tapering the output now (current above its taper level) */
     public boolean tapering() {
         return guard.state() == MotorGuard.State.TAPER;
+    }
+
+    /** the guard tapered because of {@link #lastAmps()} (paired with that reading's command / power) */
+    public boolean lastAmpsTaper() {
+        return lastAmpsTaper;
     }
 
     public boolean jammed() {
