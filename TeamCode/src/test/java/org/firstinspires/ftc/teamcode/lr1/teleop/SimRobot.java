@@ -102,6 +102,10 @@ class SimRobot {
         in.indexerFault = idxGuard.state() == MotorGuard.State.JAM ? "INDEXER JAM" : null;
         in.rollerAmps = rollerAmps;
         in.rollerVel = rollerVel;
+        in.rollerApplied = rollerSent;
+        if (rollerGuard.state() == MotorGuard.State.JAM && in.rollerFault == null) {
+            in.rollerFault = "ROLLER JAM";
+        }
         return in;
     }
 
@@ -169,10 +173,18 @@ class SimRobot {
         ready = gate.update(t, rpm, rpmTarget);
 
         // rollers + grip + nip
-        double rollers = o.rollers;
-        rollerVel = rollers * 2800;
+        // the real MotorGuard on the rollers too (a stall / over-current: OFF for 0.5 s, then a retry)
+        boolean stalledNow = t < rollerStallUntil;
+        double rollers = rollerGuard.update(t, o.rollers, rollerAmps, rollerVel);
+        rollerSent = rollers;
+        boolean turning = rollers != 0 && !stalledNow;
+        rollerVel = turning ? rollers * 2800 : 0;
         rollerAmps = Math.abs(rollers) > 0 ? 0.5 : 0;
-        if (!gripped && !atNip && !mouth.isEmpty() && mouth.get(0) <= t && rollers > 0) {
+        if (rollerLoad && turning) {
+            rollerAmps += 0.6;                             // a steady extra load (e.g. a ball pressed against them)
+            rollerVel *= 0.6;
+        }
+        if (!gripped && !atNip && !mouth.isEmpty() && mouth.get(0) <= t && rollers > 0 && turning) {
             mouth.remove(0);
             gripped = true;
             gripT = t;
@@ -182,7 +194,7 @@ class SimRobot {
         if (gripped && rollers < 0) {
             gripped = false;                               // pushed back out of the mouth
             rejected++;
-        } else if (gripped && rollers > 0) {
+        } else if (gripped && rollers > 0 && turning) {
             gripRollS += dt;
             if (gripRollS >= 0.2) {
                 gripped = false;
@@ -304,6 +316,13 @@ class SimRobot {
     boolean kickerOn = false;
     /** the blocker pin does not move (servo / linkage failure): nothing passes */
     boolean blockerStuck = false;
+    /** the rollers' MotorGuard (default rules) and what it really sent last step */
+    final MotorGuard rollerGuard = new MotorGuard();
+    double rollerSent = 0;
+    /** the rollers cannot turn until then (a stall: the guard trips after 0.3 s, OFF 0.5 s, retry) */
+    double rollerStallUntil = -1e9;
+    /** a steady extra load on the rollers while they turn (+0.6 A, 60 % speed) */
+    boolean rollerLoad = false;
     /** the indexer (and the stack) cannot move forward past this encoder count (NaN = no jam) */
     double idxForwardLimit = Double.NaN;
     double kickerOffT = -1e9, lastFeedMoveT = -1e9;

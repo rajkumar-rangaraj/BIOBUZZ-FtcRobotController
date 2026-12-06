@@ -74,6 +74,8 @@ public class TeleOpLogic implements TeleOpBrain {
         public double idxTicks = Double.NaN, idxVel = Double.NaN, idxAmps = Double.NaN, idxSent;
         public String indexerFault, rollerFault;
         public double rollerAmps = Double.NaN, rollerVel = Double.NaN;
+        /** the roller power really sent last loop (after its MotorGuard: 0 while OFF / retrying); NaN = unknown */
+        public double rollerApplied = Double.NaN;
     }
 
     /** one loop of commands */

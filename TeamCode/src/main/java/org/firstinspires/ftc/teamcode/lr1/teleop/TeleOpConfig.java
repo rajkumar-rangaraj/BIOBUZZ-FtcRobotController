@@ -109,6 +109,11 @@ public class TeleOpConfig {
     public double feedRollerPower = 0.3;
     /** grip -> nip time of a gripped ball at the rollers' power (STACK EMPTY waits this much roller running). VERIFY */
     public double gripToNipS = 0.3;
+    /**
+     * free-running roller current (A) used as the grip detector's baseline when a pull starts and no free-running level
+     * has been learned yet for that power (learned only from verified unloaded readings). VERIFY: measure it at 0.3 / 0.4
+     */
+    public double rollerFreeAmps = 0.5;
     /** indexer encoder ticks per mm of ball travel: 145.1 t/rev x 1/(16/24 x 30/40) per shaft-0 rev / ~99 mm. VERIFY */
     public double indexerTicksPerMm = LR1Config.TICKS_1150 / (LR1Config.INDEX_MOTOR_TO_SHAFT1 * LR1Config.INDEX_SHAFT1_TO_SHAFT0) / 99.0;
     /** ball pitch in the stack (mm, SOFTWARE_PLAN: 72 mm per ball) */

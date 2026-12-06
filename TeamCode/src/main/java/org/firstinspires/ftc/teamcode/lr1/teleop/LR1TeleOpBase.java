@@ -230,6 +230,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             in.indexerFault = indexer.jammed() ? "INDEXER JAM: " + indexer.guard.lastReason() : null;
             in.rollerAmps = rollers.lastAmps();
             in.rollerVel = rollers.vel();
+            in.rollerApplied = rollers.lastOut();            // after the roller MotorGuard (0 while it retries)
             in.rollerFault = rollers.jammed() ? "ROLLER JAM: " + rollers.guard.lastReason() : null;
 
             TeleOpLogic.Outputs out = logic.update(in);
