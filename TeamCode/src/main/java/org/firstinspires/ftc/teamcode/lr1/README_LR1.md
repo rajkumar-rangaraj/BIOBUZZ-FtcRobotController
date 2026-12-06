@@ -255,8 +255,13 @@ Details:
   moving - a fresh BACK_OFF first (the reference is kept: only the missing clearance is reversed). Round 32: "still"
   outlasts the encoder lag - the indexer commanded or seen moving within the last 0.08 s (`stillLagS`, VERIFY) is not
   still even if its late reading says 0 - round 33: and only after 3 FRESH encoder readings since then
-  (`stillFreshReadings`, >= encoder lag + 1, VERIFY: one long loop is no substitute for readings still queued); and a BACK_OFF completes only once no forward motion was seen for 0.08 s (a
-  stack still advancing after the stillness timeout keeps the blocker closed and is reversed further). No new
+  (`stillFreshReadings` MUST be >= the encoder lag in loops + 1 - a lag of 4 loops needs 5; VERIFY the hub's real lag;
+  one long loop is no substitute for readings still queued); and a BACK_OFF completes only once no forward motion was seen for 0.08 s (a
+  stack still advancing after the stillness timeout keeps the blocker closed and is reversed further; round 34: and
+  only after `stillFreshReadings` fresh readings since the last FORWARD command - a reverse back-off command does not
+  reset that count). Round 34: CLOSING BLOCKs only once the indexer is still by the same fresh-reading rule (besides
+  the 0.3 s without motion / dips); a dead encoder cannot hold it open: after `closeMaxWaitS` (1 s, VERIFY) it BLOCKs on
+  the old rule. No new
   opening during the 0.3 s settle after a BLOCK. An aborted back-off keeps its reference: the next try
   only reverses the rest (never more than 40 ticks + coast in all). The stack counts as back at the kicker when the
   indexer is within 5 ticks of where it was before the back-off; a stack that does not come back (a jam) is caught by

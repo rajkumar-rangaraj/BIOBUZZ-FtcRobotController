@@ -78,6 +78,8 @@ public class DriverMapLogic implements TeleOpBrain {
     public double pauseGraceS = 1.0;
     /** closing: kicker, indexer and flywheel dips still this long before BLOCK (BlockerSequence.stillS) */
     public double closeStillS = 0.30;
+    /** CLOSING waits for fresh stationary indexer readings at most this long, then BLOCKs anyway (a dead encoder) */
+    public double closeMaxWaitS = 1.0;
     /** a ball known at the kicker must give a dip within this much kicker-RUNNING time (BlockerSequence.firstDipS) */
     public double firstDipS = 0.40;
     /** RT: roller power IN (G407 load power) */
@@ -183,7 +185,7 @@ public class DriverMapLogic implements TeleOpBrain {
     private double lastLoopDt = 0.02, segStampT0 = Double.NaN;
     /** round 32: the indexer last commanded / seen moving, and last seen moving FORWARD */
     private double lastIdxMoveT = -1e9, lastIdxFwdT = -1e9;
-    private int idxFreshN = 1000;
+    private int idxFreshN = 1000, idxFwdFreshN = 1000;
     private boolean lastTaperIn = false;
     private double lastLoopRollerVel = 0;
     /** forward-turning readings in this segment (after a reverse start: the plugging transient is over after a few) */
@@ -773,6 +775,13 @@ public class DriverMapLogic implements TeleOpBrain {
         if (Double.isFinite(in.idxVel) && in.idxVel > cfg.packStallTicksPerS) {
             lastIdxFwdT = t;
         }
+        // round 34: fresh readings since the last FORWARD command / forward motion (a reverse back-off command does not
+        // reset it: those readings are fresh evidence that nothing advances any more)
+        if (lastIndexer > 0 || !Double.isFinite(in.idxVel) || in.idxVel > cfg.packStallTicksPerS) {
+            idxFwdFreshN = 0;
+        } else {
+            idxFwdFreshN++;
+        }
         // round 33: AND enough FRESH encoder readings since then - a single long loop must not stand in for the
         // readings still queued from before the command stopped (encoder lag)
         boolean idxStill = t - lastIdxMoveT >= stillLagS && idxFreshN >= stillFreshReadings;
@@ -935,7 +944,7 @@ public class DriverMapLogic implements TeleOpBrain {
                     o.rumbleMs = Math.max(o.rumbleMs, 800);
                 } else if (Double.isFinite(in.idxTicks) && Double.isFinite(backOffRef)
                         && backOffRef - in.idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS
-                        && t - lastIdxFwdT >= stillLagS) {
+                        && t - lastIdxFwdT >= stillLagS && idxFwdFreshN >= stillFreshReadings) {
                     // (round 32: and no forward motion seen within stillLagS - after a stillness-wait timeout the stack
                     // may still be advancing: keep reversing, the blocker stays closed)
                     backedOff = true;
@@ -1005,7 +1014,10 @@ public class DriverMapLogic implements TeleOpBrain {
                 break;
             case CLOSING:
             case FAULT_CLOSING:
-                if (t - lastMoveT >= closeStillS && t - lastDipT >= closeStillS) {
+                // round 34: and the indexer STILL by fresh readings (not a queued zero-speed one after a long loop);
+                // a dead encoder cannot hold the blocker open: after closeMaxWaitS it closes on the old rule
+                if (t - lastMoveT >= closeStillS && t - lastDipT >= closeStillS
+                        && (idxStill || t - gateT >= closeMaxWaitS)) {
                     enter(gate == Gate.CLOSING ? Gate.CLOSED : Gate.FAULT, t);
                     closedT = t;
                 }
