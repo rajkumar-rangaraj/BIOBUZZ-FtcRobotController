@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.lr1.teleop;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -13,9 +14,10 @@ import org.junit.Test;
 public class DriverMapRound32Test {
     /**
      * a saved back-off, the gate fails once, then readiness returns and RB is pressed rbAfter later (released after one
-     * loop); returns {min clearance during OPENING, time from the last indexer command to OPENING}
+     * loop); returns {min clearance during OPENING, time from the last indexer command to OPENING, reached OPEN (1/0),
+     * direct saved-back-off reuse after the RB command (1/0)}
      */
-    private static double[] reuse(int lag, double tau, double rbAfter) {
+    static double[] reuse(int lag, double tau, double rbAfter) {
         DriverMapHarness s = new DriverMapHarness();
         s.sim.idxLagLoops = lag;
         s.sim.idxAccelTauS = tau;
@@ -39,9 +41,10 @@ public class DriverMapRound32Test {
         s.run(0.3);
         bad[0] = false;
         s.run(rbAfter);
+        int logAt = s.gateLog.size();
         s.in.rb = true;                                      // one RB load loop ...
         double[] minClear = {Double.POSITIVE_INFINITY}, lastCmdT = {Double.NaN}, openingT = {Double.NaN};
-        s.runUntil(4, () -> {
+        boolean open = s.runUntil(4, () -> {
             if (s.out.indexer != 0 && s.logic.gate() == DriverMapLogic.Gate.CLOSED) {
                 lastCmdT[0] = s.in.t;
             }
@@ -55,7 +58,10 @@ public class DriverMapRound32Test {
             }
             return g == DriverMapLogic.Gate.OPEN;
         });
-        return new double[]{minClear[0], openingT[0] - lastCmdT[0]};
+        String after = String.join(", ", s.gateLog.subList(logAt, s.gateLog.size()));
+        boolean direct = !Double.isNaN(lastCmdT[0]) && after.contains("OPENING")
+                && (!after.contains("BACK_OFF") || after.indexOf("OPENING") < after.indexOf("BACK_OFF"));
+        return new double[]{minClear[0], openingT[0] - lastCmdT[0], open ? 1 : 0, direct ? 1 : 0};
     }
 
     /**
@@ -64,18 +70,22 @@ public class DriverMapRound32Test {
      */
     @Test
     public void aLaggedStillReadingDoesNotReuseTheBackOff() {
+        int timed = 0;
         for (double tau : new double[]{0.05, 0.1}) {
             for (int lag : new int[]{1, 2, 3}) {
                 for (int k = 0; k <= 12; k++) {
                     double[] r = reuse(lag, tau, 0.02 * k);
                     String at = "tau " + tau + " lag " + lag + " RB " + 0.02 * k;
+                    assertEquals(at + ": reached OPEN", 1, r[2], 0);   // round 33: every case opens
                     assertTrue(at + ": clearance " + r[0], r[0] >= LR1Config.INDEXER_BACKOFF_TICKS - 5 - 1e-9);
-                    if (!Double.isNaN(r[1])) {
+                    if (r[3] == 1) {                                     // an RB command, then direct reuse
+                        timed++;
                         assertTrue(at + ": OPENING " + r[1] + " s after the last indexer command", r[1] >= 0.08 - 1e-9);
                     }
                 }
             }
         }
+        assertTrue("no case reused the saved back-off right after an RB command (the timing never ran)", timed > 0);
     }
 
     /** #1 (GPT): forward motion held through the stillness timeout, with >= 40 ticks clearance: no retract meanwhile */

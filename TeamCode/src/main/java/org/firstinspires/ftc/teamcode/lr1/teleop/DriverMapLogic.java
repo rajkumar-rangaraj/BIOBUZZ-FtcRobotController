@@ -123,6 +123,8 @@ public class DriverMapLogic implements TeleOpBrain {
     /** the indexer counts as still only this long after it was last commanded / seen moving (>= 3 loops: encoder lag).
      * VERIFY */
     public double stillLagS = 0.08;
+    /** ... and only after this many fresh encoder readings (loops) since then (>= encoder lag + 1). VERIFY */
+    public int stillFreshReadings = 3;
     /** "turning forward" = at least this share of the nominal free speed at that power */
     public double fwdMinFrac = 0.05;
     /** runtime learning only refines the calibrated level within this band around the calibration (A, share) */
@@ -181,6 +183,7 @@ public class DriverMapLogic implements TeleOpBrain {
     private double lastLoopDt = 0.02, segStampT0 = Double.NaN;
     /** round 32: the indexer last commanded / seen moving, and last seen moving FORWARD */
     private double lastIdxMoveT = -1e9, lastIdxFwdT = -1e9;
+    private int idxFreshN = 1000;
     private boolean lastTaperIn = false;
     private double lastLoopRollerVel = 0;
     /** forward-turning readings in this segment (after a reverse start: the plugging transient is over after a few) */
@@ -763,11 +766,16 @@ public class DriverMapLogic implements TeleOpBrain {
         // still, even if its (late) reading says 0; forward motion seen within stillLagS = still advancing
         if (lastIndexer != 0 || idxMoving || !Double.isFinite(in.idxVel)) {
             lastIdxMoveT = t;
+            idxFreshN = 0;
+        } else {
+            idxFreshN++;                                    // round 33: one more fresh (post-command) encoder reading
         }
         if (Double.isFinite(in.idxVel) && in.idxVel > cfg.packStallTicksPerS) {
             lastIdxFwdT = t;
         }
-        boolean idxStill = t - lastIdxMoveT >= stillLagS;
+        // round 33: AND enough FRESH encoder readings since then - a single long loop must not stand in for the
+        // readings still queued from before the command stopped (encoder lag)
+        boolean idxStill = t - lastIdxMoveT >= stillLagS && idxFreshN >= stillFreshReadings;
         // after a back-off the top ball is out of the kicker's reach until the indexer brought the stack back to where
         // it was before the back-off (backOffRef, kept across aborted tries: only the rest is ever reversed)
         // Cleared only by a VERIFIED forward recovery: never during a back-off (its first readings can be unchanged -

@@ -254,7 +254,8 @@ Details:
   that still has its clearance (RB may have pushed it forward since): else - also when the wait timed out while still
   moving - a fresh BACK_OFF first (the reference is kept: only the missing clearance is reversed). Round 32: "still"
   outlasts the encoder lag - the indexer commanded or seen moving within the last 0.08 s (`stillLagS`, VERIFY) is not
-  still even if its late reading says 0; and a BACK_OFF completes only once no forward motion was seen for 0.08 s (a
+  still even if its late reading says 0 - round 33: and only after 3 FRESH encoder readings since then
+  (`stillFreshReadings`, >= encoder lag + 1, VERIFY: one long loop is no substitute for readings still queued); and a BACK_OFF completes only once no forward motion was seen for 0.08 s (a
   stack still advancing after the stillness timeout keeps the blocker closed and is reversed further). No new
   opening during the 0.3 s settle after a BLOCK. An aborted back-off keeps its reference: the next try
   only reverses the rest (never more than 40 ticks + coast in all). The stack counts as back at the kicker when the
