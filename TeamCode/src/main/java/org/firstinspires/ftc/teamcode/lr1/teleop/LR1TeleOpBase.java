@@ -11,6 +11,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.localization.LR1Localizer;
 import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
 import org.firstinspires.ftc.teamcode.lr1.logic.HoldToConfirm;
+import org.firstinspires.ftc.teamcode.lr1.logic.DriveRamp;
 import org.firstinspires.ftc.teamcode.lr1.logic.HeadingHold;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretZeroMemory;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShotTable;
@@ -128,8 +129,9 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 "rollers", "shots", "dip", "dipBaseValid", "gate");
         ElapsedTime clock = new ElapsedTime();
         DcMotorEx[] wheels = {hw.fl, hw.fr, hw.bl, hw.br};
-        HeadingHold hold = new HeadingHold();               // 5 Dec: the robot curved right (drive encoders)
+        HeadingHold hold = new HeadingHold();               // 5 Dec: the robot turned at every start (Control Hub gyro)
         hold.enabled = cfg.headingHold;
+        DriveRamp ramp = new DriveRamp();                   // 5 Dec: the right wheels lag while speeding up
         double volts = hw.volts(), lastLoopT = 0;
         int loop = 0;
         boolean limp = false;
@@ -147,7 +149,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             in.t = t;
             in.lx = gamepad1.left_stick_x;
             in.ly = gamepad1.left_stick_y;
-            in.rx = hold.update(t, hw.encoderHeadingRad(), gamepad1.right_stick_x,
+            in.rx = hold.update(t, hw.gyroHeadingRad(), gamepad1.right_stick_x,
                     Math.abs(gamepad1.left_stick_x) > cfg.stickDeadband || Math.abs(gamepad1.left_stick_y) > cfg.stickDeadband,
                     cfg.stickDeadband);
             in.lt = gamepad1.left_trigger;
@@ -231,8 +233,9 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             }
 
             // ---------- drive ({FL, FR, BL, BR} = MecanumMix order) ----------
+            double[] wheelPower = ramp.apply(t, out.drive);
             for (int i = 0; i < 4; i++) {
-                LR1Hardware.power(wheels[i], out.drive[i]);
+                LR1Hardware.power(wheels[i], wheelPower[i]);
             }
 
             // ---------- flywheel ----------

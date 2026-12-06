@@ -3,8 +3,8 @@ package org.firstinspires.ftc.teamcode.lr1.logic;
 /**
  * 5 Dec (team: the robot curves right - the right drivetrain drags more under load): HEADING HOLD for the TeleOps.
  * While the driver translates (left stick) without turning (right stick in its deadband), the heading at that moment
- * is locked and a small turn command holds it (heading CCW +: LR1Hardware.encoderHeadingRad - the drive encoders,
- * 5 Dec: the Pinpoint is not mounted). Touching the turn stick releases it at once;
+ * is locked and a small turn command holds it (heading CCW +:  LR1Hardware.gyroHeadingRad - the Control Hub gyro;
+  * the drive encoders saw only half the real turn because the wheels slip while speeding up). Touching the turn stick releases it at once;
  * after a turn it waits {@link #settleS} so the robot's own rotation stops before the new heading is locked.
  * Safety: an error that grows past {@link #faultRad} (a wrong heading sign would run away) turns the hold OFF until
  * {@link #reset()}. Returns the turn-stick value to use (same convention as gamepad right_stick_x: + = clockwise).
