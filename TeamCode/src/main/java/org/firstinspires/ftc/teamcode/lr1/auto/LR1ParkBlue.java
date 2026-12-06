@@ -1,0 +1,18 @@
+package org.firstinspires.ftc.teamcode.lr1.auto;
+
+import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+
+import org.firstinspires.ftc.teamcode.auto.AutoField;
+
+@Autonomous(name = "LR1 PARK BLUE", group = "LR1")
+public class LR1ParkBlue extends LR1ParkAutoBase {
+    @Override
+    protected AutoField.Alliance alliance() {
+        return AutoField.Alliance.BLUE;
+    }
+
+    @Override
+    protected ParkPlan.Mode mode() {
+        return ParkPlan.Mode.PARK_ONLY;
+    }
+}

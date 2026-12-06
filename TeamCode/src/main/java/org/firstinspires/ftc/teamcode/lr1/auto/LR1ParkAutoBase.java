@@ -1,0 +1,232 @@
+package org.firstinspires.ftc.teamcode.lr1.auto;
+
+import static com.pedropathing.api.Paths.line;
+
+import com.pedropathing.follower.Follower;
+import com.pedropathing.paths.Path;
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+import org.firstinspires.ftc.teamcode.auto.AutoField;
+import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
+import org.firstinspires.ftc.teamcode.lr1.logic.AutoFlow;
+import org.firstinspires.ftc.teamcode.lr1.logic.HoldToConfirm;
+import org.firstinspires.ftc.teamcode.lr1.logic.ShootInterlock;
+import org.firstinspires.ftc.teamcode.lr1.pedro.LR1PedroConstants;
+import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
+
+import java.util.List;
+
+/**
+ * LR1 parking AUTOs ({@link ParkPlan}, {@link ParkSequencer}): no shooting, the turret stays still. INIT (gamepad 1):
+ * A / B = park slot, Y = start spot, D-pad up / down = wait (s), HOLD X 1 s = turret zero on the mark (carried to the
+ * TeleOp). Localization health is checked every loop: a 0.1 s loss stops the robot for the rest of AUTO.
+ */
+public abstract class LR1ParkAutoBase extends LinearOpMode {
+    public static final double PARK_SPEED = 0.6;   // fraction of top speed
+
+    protected abstract AutoField.Alliance alliance();
+
+    protected abstract ParkPlan.Mode mode();
+
+    private LR1Hardware hw;
+    private Follower follower;
+    private Turret turret;
+    private CsvLog log;
+    private boolean poseGoodAtEnd = false;
+
+    @Override
+    public void runOpMode() {
+        hw = new LR1Hardware(hardwareMap);
+        try {
+            runAuto();
+        } finally {
+            boolean interrupted = Thread.interrupted();
+            hw.stopAll();
+            if (turret != null) {
+                turret.settleAndRemember(hw::refresh, 0.3);
+            }
+            if (follower != null) {
+                follower.stop();
+                follower.drivetrain.stop();
+            }
+            if (poseGoodAtEnd) {
+                PoseSession.markValid("LR1 PARK AUTO ended with a healthy pose");
+            }
+            if (log != null) {
+                log.close();
+            }
+            if (interrupted || Thread.interrupted()) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private void runAuto() {
+        turret = new Turret(hw.turret);
+        String pedroProblem = null;
+        try {
+            follower = LR1PedroConstants.createFollower(hardwareMap);
+        } catch (RuntimeException e) {
+            pedroProblem = "Pedro could not start: " + e.getMessage();
+        }
+        if (pedroProblem == null && !LR1PedroConstants.FORESIGHT_TUNED) {
+            pedroProblem = "Pedro NOT TUNED: this AUTO will not drive";
+        }
+        if (hw.blocker != null) {
+            hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
+        }
+
+        AutoField.Start start = AutoField.Start.CELL_WALL;
+        AutoField.Slot slot = AutoField.Slot.A;
+        double wait = ParkPlan.defaultWait(mode());
+        boolean lastY = false, lastUp = false, lastDown = false;
+        HoldToConfirm zeroHold = new HoldToConfirm(1.0);
+        while (opModeInInit()) {
+            hw.refresh();
+            if (gamepad1.a) {
+                slot = AutoField.Slot.A;
+            } else if (gamepad1.b) {
+                slot = AutoField.Slot.B;
+            }
+            if (gamepad1.y && !lastY) {
+                start = start.next();
+            }
+            if (gamepad1.dpad_up && !lastUp) {
+                wait = ParkPlan.clampWait(wait + 1);
+            }
+            if (gamepad1.dpad_down && !lastDown) {
+                wait = ParkPlan.clampWait(wait - 1);
+            }
+            lastY = gamepad1.y;
+            lastUp = gamepad1.dpad_up;
+            lastDown = gamepad1.dpad_down;
+            if (zeroHold.update(getRuntime(), gamepad1.x, Math.abs(turret.velDegS()) < 5.0)) {
+                turret.zeroOnMark(hw::refresh);
+                gamepad1.rumble(300);
+            }
+
+            telemetry.addLine("LR1 " + mode().label + "  " + alliance());
+            telemetry.addData("Park slot (A / B)", slot.label);
+            telemetry.addData("Start (Y)", start.label);
+            telemetry.addData("Wait (D-pad up/down)", "%.0f s %s", wait, mode() == ParkPlan.Mode.LEAVE_BALLS
+                    ? "(backs off at once, parks after this)" : "(then leaves the wall and parks)");
+            if (mode() == ParkPlan.Mode.LEAVE_BALLS) {
+                telemetry.addLine("Balls: 4 POLLEN on the floor against the wall, BESIDE the robot, touching it");
+                if (start == AutoField.Start.ALLIANCE_WALL && slot == AutoField.Slot.B) {
+                    telemetry.addLine("!! Slot B is next to this start: put the balls on the FLOWER side, not the "
+                            + "LOADING ZONE side");
+                }
+            }
+            telemetry.addData("Turret", turret.zeroCarried() ? "zero carried (HOLD X 1 s to re-zero)"
+                    : turret.zeroed() ? "zeroed on the mark" : "turn it onto the mark, HOLD X 1 s (for the TeleOp)");
+            if (pedroProblem != null) {
+                telemetry.addLine("!! " + pedroProblem);
+            }
+            telemetry.addData("Not configured", hw.missingText());
+            telemetry.addData("Battery", "%.2f V", hw.volts());
+            telemetry.update();
+        }
+        if (isStopRequested()) {
+            return;
+        }
+
+        boolean drive = follower != null && LR1PedroConstants.FORESIGHT_TUNED;
+        AutoField.Pose startPose = ParkPlan.start(alliance(), start);
+        List<AutoField.Pose> legs = ParkPlan.legs(alliance(), start, slot);
+        ParkSequencer seq = new ParkSequencer(legs, mode(), wait);
+        AutoFlow.LocalizationWatch watch = new AutoFlow.LocalizationWatch();
+        PoseSession.invalidate("AUTO running");
+        if (follower != null) {
+            follower.setPose(pedro(startPose));
+        }
+        log = new CsvLog("park", "t", "step", "leg", "x", "y", "headingDeg", "busy", "health");
+        ElapsedTime clock = new ElapsedTime();
+        String fault = null;
+        while (opModeIsActive()) {
+            hw.refresh();
+            double t = clock.seconds();
+            if (follower != null && seq.step() != ParkSequencer.Step.FAULT) {
+                follower.update();
+            }
+            String health = localizationHealth();
+            String latched = watch.update(t, health);
+            boolean busy = follower != null && follower.isBusy();
+            boolean wasActive = seq.legActive();
+            AutoField.Pose target = drive ? seq.update(t, health == null, latched, busy) : null;
+            if (latched != null && fault == null) {
+                fault = "LOCALIZATION LOST: " + latched + " - stopped";
+            }
+            if (seq.step() == ParkSequencer.Step.FAULT || (wasActive && !seq.legActive() && target == null)) {
+                stopDriving();
+            }
+            if (target != null) {
+                follower.follow(path(follower.pose(), pedro(target)));
+            }
+            turret.stop();                                    // never turns; keeps the zero for the TeleOp
+            poseGoodAtEnd = health == null && fault == null;
+
+            AutoField.Pose here = here(startPose);
+            log.row(t, seq.step().toString(), seq.leg(), here.x, here.y, here.headingDeg, busy,
+                    health == null ? "" : health);
+            telemetry.addData("Step", "%s  leg %d/%d", seq.step(), Math.min(seq.leg() + 1, legs.size()), legs.size());
+            if (seq.step() == ParkSequencer.Step.WAIT) {
+                telemetry.addData("Parking in", "%.1f s", Math.max(0, seq.waitS() - t));
+            }
+            if (!drive) {
+                telemetry.addLine("!! NOT DRIVING: " + (pedroProblem != null ? pedroProblem : "no Pedro"));
+            }
+            if (fault != null) {
+                telemetry.addLine("!! " + fault);
+            }
+            telemetry.addData("Pose", "%.1f, %.1f in  %.0f deg", here.x, here.y, here.headingDeg);
+            telemetry.addData("Park", "%s  %s", slot, legs.get(legs.size() - 1));
+            telemetry.update();
+        }
+    }
+
+    private void stopDriving() {
+        if (follower != null) {
+            follower.stop();
+            follower.drivetrain.stop();
+        }
+        for (DcMotorEx m : new DcMotorEx[]{hw.fl, hw.bl, hw.fr, hw.br}) {
+            LR1Hardware.power(m, 0);
+        }
+    }
+
+    private String localizationHealth() {
+        boolean poseFinite = false;
+        if (follower != null) {
+            com.pedropathing.math.Pose p = follower.pose();
+            poseFinite = p != null && Double.isFinite(p.x()) && Double.isFinite(p.y()) && Double.isFinite(p.heading());
+        }
+        boolean pinpointReady = hw.pinpoint != null
+                && hw.pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY;
+        return ShootInterlock.localizationHealth(follower != null, pinpointReady, poseFinite);
+    }
+
+    private AutoField.Pose here(AutoField.Pose start) {
+        if (follower == null) {
+            return start;
+        }
+        com.pedropathing.math.Pose p = follower.pose();
+        return new AutoField.Pose(p.x() - 72, p.y() - 72, Math.toDegrees(p.heading()));
+    }
+
+    private static com.pedropathing.math.Pose pedro(AutoField.Pose p) {
+        return new com.pedropathing.math.Pose(p.x + 72, p.y + 72, Math.toRadians(p.headingDeg));
+    }
+
+    private static Path path(com.pedropathing.math.Pose from, com.pedropathing.math.Pose to) {
+        // the short way round: -90 -> 180 deg must turn 90 deg, not 270
+        double end = from.heading() + ParkPlan.shortTurnRad(from.heading(), to.heading());
+        return line(from, to).linear(from.heading(), end)
+                .with(LR1PedroConstants.foresightConfig.maxPathSpeed.at(PARK_SPEED));
+    }
+}
