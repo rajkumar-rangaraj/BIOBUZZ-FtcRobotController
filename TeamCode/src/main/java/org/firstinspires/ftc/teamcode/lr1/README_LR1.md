@@ -261,8 +261,9 @@ Details:
   only after `stillFreshReadings` fresh readings since the last FORWARD command - a reverse back-off command does not
   reset that count; round 35: while the clearance is reported but not yet confirmed by fresh readings the indexer is
   OFF - no over-travel on slow loops - and a shortfall in fresh readings resumes the reverse; round 36: the 0.5 s
-  reverse-motion timer is PAUSED during that wait and continues from there when the reverse resumes; the 1.2 s cap is
-  never paused). Round 34: CLOSING BLOCKs only once the indexer is still by the same fresh-reading rule (besides
+  reverse-motion timer is PAUSED during that wait and continues from there when the reverse resumes; round 37: it
+  counts REAL elapsed time - a slow loop or one long interval across the deadline faults, even if that update reports
+  the clearance; the 1.2 s cap is never paused). Round 34: CLOSING BLOCKs only once the indexer is still by the same fresh-reading rule (besides
   the 0.3 s without motion / dips); a dead encoder cannot hold it open: after `closeMaxWaitS` (1 s, VERIFY) it BLOCKs on
   the old rule. No new
   opening during the 0.3 s settle after a BLOCK. An aborted back-off keeps its reference: the next try

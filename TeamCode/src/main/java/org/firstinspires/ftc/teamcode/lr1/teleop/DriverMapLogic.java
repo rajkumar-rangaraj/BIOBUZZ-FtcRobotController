@@ -241,6 +241,8 @@ public class DriverMapLogic implements TeleOpBrain {
         o.turretLimp = false;
         double t = in.t;
         double dt = Double.isNaN(lastT) ? 0 : Math.max(0, Math.min(0.1, t - lastT));
+        // round 37: the REAL elapsed time (not capped) - for deadlines that must not stretch on slow loops
+        double rawDt = Double.isNaN(lastT) ? 0 : Math.max(0, t - lastT);
         if (dt > 0) {
             lastLoopDt = dt;
         }
@@ -934,7 +936,7 @@ public class DriverMapLogic implements TeleOpBrain {
             case BACK_OFF:
                 // round 36: the reverse-motion timer runs only while reverse power is on (not in the verify state)
                 if (!Double.isNaN(reverseStartT) && !backOffVerifying) {
-                    reverseActiveS += dt;
+                    reverseActiveS += rawDt;                // (round 37: real elapsed time, uncapped)
                 }
                 if (Double.isFinite(in.idxVel) && Double.isFinite(in.idxTicks)) {
                     if (in.idxVel > cfg.packStallTicksPerS) {
