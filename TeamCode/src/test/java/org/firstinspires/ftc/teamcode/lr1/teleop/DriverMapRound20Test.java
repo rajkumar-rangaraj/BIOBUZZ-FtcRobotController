@@ -24,7 +24,7 @@ public class DriverMapRound20Test {
     private static final double FREE = LR1Config.freeTicksPerS(LR1Config.ROLLERS);
 
     private static RollerCalibration.Entry entry(double p, double amps, double velFrac, double spinK, double tau) {
-        return new RollerCalibration.Entry(p, amps, velFrac * p * FREE, spinK, tau, 0, 2.5);
+        return new RollerCalibration.Entry(p, amps, velFrac * p * FREE, spinK, tau, 0, 2.5, false);
     }
 
     /** #1: JSON round trip, garbage refused, the bench anchors and a missing gentle-pull power refused */
@@ -40,7 +40,7 @@ public class DriverMapRound20Test {
 
         File f = new File("build", "roller_cal_test.json");      // the module's build folder
         try {
-            c.save(f);
+            c.save(f, null);
             assertEquals(0.5, RollerCalibration.load(f).get(0.3).amps, 1e-4);
         } finally {
             assertTrue(!f.exists() || f.delete());

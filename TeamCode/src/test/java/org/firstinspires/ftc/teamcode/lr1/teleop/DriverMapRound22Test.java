@@ -44,8 +44,8 @@ public class DriverMapRound22Test {
     private static DriverMapLogic calibrated() {
         DriverMapLogic m = new DriverMapLogic(FieldConstants.Alliance.RED, CFG, ShotTable.lr1());
         m.setRollerCalibration(new RollerCalibration(1, Arrays.asList(
-                new RollerCalibration.Entry(0.3, 0.5, 0.87 * 0.3 * FREE, 2.5, 0.05, 0.003, 2.5),
-                new RollerCalibration.Entry(0.4, 0.6, 0.87 * 0.4 * FREE, 3.3, 0.05, 0.003, 2.9))));
+                new RollerCalibration.Entry(0.3, 0.5, 0.87 * 0.3 * FREE, 2.5, 0.05, 0.003, 2.5, false),
+                new RollerCalibration.Entry(0.4, 0.6, 0.87 * 0.4 * FREE, 3.3, 0.05, 0.003, 2.9, false))));
         return m;
     }
 
@@ -128,7 +128,7 @@ public class DriverMapRound22Test {
         RollerCalibration.Entry e = run.result();
         assertEquals(3.6, e.peakA, 1e-9);
         RollerCalibration c = new RollerCalibration(1, Arrays.asList(e,
-                new RollerCalibration.Entry(0.4, 0.6, 0.87 * 0.4 * FREE, 3.3, 0.05, 0.003, 2.9)));
+                new RollerCalibration.Entry(0.4, 0.6, 0.87 * 0.4 * FREE, 3.3, 0.05, 0.003, 2.9, false)));
         assertNotNull(DriverMapLogic.validateCalibration(c, CFG));
 
         DriverMapHarness s = new DriverMapHarness();
@@ -164,13 +164,13 @@ public class DriverMapRound22Test {
     public void aFailedRenameKeepsTheOldFile() throws Exception {
         File f = new File("build", "roller_cal_keep_test.json"), tmp = new File("build", "roller_cal_keep_test.json.tmp");
         RollerCalibration old = new RollerCalibration(111, Arrays.asList(
-                new RollerCalibration.Entry(0.3, 0.5, 700, 2.5, 0.05, 0.003, 2.5)));
+                new RollerCalibration.Entry(0.3, 0.5, 700, 2.5, 0.05, 0.003, 2.5, false)));
         RollerCalibration neu = new RollerCalibration(222, Arrays.asList(
-                new RollerCalibration.Entry(0.3, 0.6, 700, 2.5, 0.05, 0.003, 2.5)));
+                new RollerCalibration.Entry(0.3, 0.6, 700, 2.5, 0.05, 0.003, 2.5, false)));
         try {
-            old.save(f, DriverMapRound21Test.POSIX);
+            old.save(f, null, DriverMapRound21Test.POSIX);
             try {
-                neu.save(f, (from, to) -> false);
+                neu.save(f, null, (from, to) -> false);
                 fail("a failed rename must fail the save");
             } catch (java.io.IOException expected) {
                 assertTrue(expected.getMessage(), expected.getMessage().contains("NOT SAVED"));
@@ -187,9 +187,9 @@ public class DriverMapRound22Test {
     @Test
     public void numbersAreStrictAndFinite() {
         String good = new RollerCalibration(5, Arrays.asList(
-                new RollerCalibration.Entry(0.3, 0.5, 700, 2.5, 0.05, 0.003, 2.5))).toJson();
+                new RollerCalibration.Entry(0.3, 0.5, 700, 2.5, 0.05, 0.003, 2.5, false))).toJson();
         assertEquals(5, RollerCalibration.parse(good).timestampMs);
-        String[] fields = {"timestampMs", "power", "amps", "vel", "spinK", "tauS", "deadS", "peakA"};
+        String[] fields = {"timestampMs", "power", "amps", "vel", "spinK", "tauS", "deadS", "peakA", "tapered"};
         String[] bad = {"+1", "01", "1.", ".5", "1e999", "-1e999", "NaN", "Infinity", "1e", "--1", "0x10"};
         for (String field : fields) {
             for (String b : bad) {

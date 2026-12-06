@@ -29,12 +29,15 @@ public final class RollerCalibration {
     /**
      * one power: free current (A), free speed (ticks/s, signed: positive = turning IN with positive power), spin-up
      * current per unit deficit (A), spin-up time constant after the dead time (s), dead time (s), the highest current
-     * actually READ during the run (A; +infinity = the MotorGuard tapered during the run)
+     * actually READ during the run (A, finite) and whether the MotorGuard tapered during the run (round 23: its own
+     * field - a taper never makes a value non-finite)
      */
     public static final class Entry {
         public final double power, amps, vel, spinK, tauS, deadS, peakA;
+        public final boolean tapered;
 
-        public Entry(double power, double amps, double vel, double spinK, double tauS, double deadS, double peakA) {
+        public Entry(double power, double amps, double vel, double spinK, double tauS, double deadS, double peakA,
+                     boolean tapered) {
             this.power = power;
             this.amps = amps;
             this.vel = vel;
@@ -42,10 +45,11 @@ public final class RollerCalibration {
             this.tauS = tauS;
             this.deadS = deadS;
             this.peakA = peakA;
+            this.tapered = tapered;
         }
     }
 
-    private static final String[] FIELDS = {"power", "amps", "vel", "spinK", "tauS", "deadS", "peakA"};
+    private static final String[] FIELDS = {"power", "amps", "vel", "spinK", "tauS", "deadS", "peakA", "tapered"};
     private final TreeMap<Integer, Entry> entries = new TreeMap<>();
     public final long timestampMs;
 
@@ -75,8 +79,8 @@ public final class RollerCalibration {
         for (Entry e : entries.values()) {
             b.append(first ? "" : ", ").append(String.format(Locale.US,
                     "{\"power\": %.3f, \"amps\": %.4f, \"vel\": %.2f, \"spinK\": %.4f, \"tauS\": %.4f, "
-                            + "\"deadS\": %.4f, \"peakA\": %.4f}",
-                    e.power, e.amps, e.vel, e.spinK, e.tauS, e.deadS, e.peakA));
+                            + "\"deadS\": %.4f, \"peakA\": %.4f, \"tapered\": %d}",
+                    e.power, e.amps, e.vel, e.spinK, e.tauS, e.deadS, e.peakA, e.tapered ? 1 : 0));
             first = false;
         }
         return b.append("]}").toString();
@@ -109,7 +113,10 @@ public final class RollerCalibration {
                 }
                 f[i] = (Double) v;
             }
-            out.add(new Entry(f[0], f[1], f[2], f[3], f[4], f[5], f[6]));
+            if (f[7] != 0 && f[7] != 1) {
+                throw new IllegalArgumentException("tapered must be 0 or 1");
+            }
+            out.add(new Entry(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7] == 1));
         }
         return new RollerCalibration((long) (double) (Double) ts, out);
     }
@@ -140,18 +147,37 @@ public final class RollerCalibration {
      * atomic: written + synced to a temp file next to it, then renamed over the old one (on the hub - Linux - the
      * rename replaces it atomically). A failed rename fails the save: the old file is never deleted (round 22)
      */
-    public void save(File f) throws IOException {
-        save(f, File::renameTo);
+    public void save(File f, java.util.function.Function<RollerCalibration, String> validator) throws IOException {
+        save(f, validator, File::renameTo);
     }
 
-    public void save(File f, Renamer renamer) throws IOException {
+    /**
+     * Round 23 backstop: BEFORE anything is written, the JSON must parse back to the same calibration and that must
+     * pass the validator (the TeleOp's own check) - a file the TeleOp would refuse never replaces a good one.
+     */
+    public void save(File f, java.util.function.Function<RollerCalibration, String> validator, Renamer renamer)
+            throws IOException {
+        String json = toJson();
+        RollerCalibration back;
+        try {
+            back = parse(json);
+        } catch (IllegalArgumentException e) {
+            throw new IOException("NOT SAVED (would not read back: " + e.getMessage() + ") - the old calibration is kept");
+        }
+        if (!back.toJson().equals(json)) {
+            throw new IOException("NOT SAVED (does not read back the same) - the old calibration is kept");
+        }
+        String why = validator == null ? null : validator.apply(back);
+        if (why != null) {
+            throw new IOException("NOT SAVED (" + why + ") - the old calibration is kept");
+        }
         File dir = f.getAbsoluteFile().getParentFile();
         if (dir != null && !dir.isDirectory() && !dir.mkdirs()) {
             throw new IOException("cannot create " + dir);
         }
         File tmp = new File(dir, f.getName() + ".tmp");
         try (FileOutputStream out = new FileOutputStream(tmp)) {
-            out.write(toJson().getBytes(StandardCharsets.UTF_8));
+            out.write(json.getBytes(StandardCharsets.UTF_8));
             out.flush();
             out.getFD().sync();
         }
@@ -187,7 +213,7 @@ public final class RollerCalibration {
             }
         }
         Entry feed = c.get(feedPower);
-        if (feed.peakA == Double.POSITIVE_INFINITY) {
+        if (feed.tapered) {
             return String.format(Locale.US, "power %.2f: the MotorGuard TAPERED during the run", feedPower);
         }
         if (!(feed.peakA <= taperA - taperMarginA)) {
@@ -214,6 +240,9 @@ public final class RollerCalibration {
         if (!(e.vel >= minVel)) {
             return String.format(Locale.US, "power %.2f: free speed %.0f < %.0f ticks/s (a ball / drag?)",
                     e.power, e.vel, minVel);
+        }
+        if (!Double.isFinite(e.peakA)) {
+            return String.format(Locale.US, "power %.2f: no peak current read", e.power);
         }
         if (!(e.spinK >= 0) || !Double.isFinite(e.spinK) || !(e.tauS > 0) || !Double.isFinite(e.tauS)
                 || !(e.deadS >= 0) || !Double.isFinite(e.deadS)) {
@@ -277,7 +306,7 @@ public final class RollerCalibration {
             a /= n;
             v /= n;
             if (v <= 0) {
-                return new Entry(power, a, v, Double.NaN, Double.NaN, Double.NaN, peakOut());   // reversed encoder
+                return new Entry(power, a, v, Double.NaN, Double.NaN, Double.NaN, peak, tapered);   // reversed encoder
             }
             double dead = crossing(0.05 * v), t63 = crossing(0.632 * v);
             double tau = Double.isFinite(dead) && Double.isFinite(t63) ? Math.max(1e-3, t63 - dead) : Double.NaN;
@@ -290,11 +319,7 @@ public final class RollerCalibration {
                     kN++;
                 }
             }
-            return new Entry(power, a, v, kN > 0 ? Math.max(0, kSum / kN) : Double.NaN, tau, dead, peakOut());
-        }
-
-        private double peakOut() {
-            return tapered ? Double.POSITIVE_INFINITY : peak;
+            return new Entry(power, a, v, kN > 0 ? Math.max(0, kSum / kN) : Double.NaN, tau, dead, peak, tapered);
         }
 
         /** the time the speed first reaches level (linear between readings; from 0 at t = 0) */

@@ -114,6 +114,8 @@ public class DriverMapLogic implements TeleOpBrain {
     public double startupAllowanceS = 0.06;
     /** slack on the spin-up deficit expected from the calibrated curve (share of the free speed) */
     public double spinCapMargin = 0.05;
+    /** a pull started from a reverse: the taper rule applies again after this many forward-turning readings */
+    public int taperFwdReadings = 3;
     /** runtime learning only refines the calibrated level within this band around the calibration (A, share) */
     public double calDriftA = 0.1, calDriftSpeedFrac = 0.05;
     /** spin-up: a reading this much below the free speed is judged on the current beyond the learned spin-up current */
@@ -170,6 +172,8 @@ public class DriverMapLogic implements TeleOpBrain {
     private double lastLoopDt = 0.02, segStampT0 = Double.NaN;
     private boolean lastTaperIn = false;
     private double lastLoopRollerVel = 0;
+    /** forward-turning readings in this segment (after a reverse start: the plugging transient is over after a few) */
+    private int segFwdN = 0;
     private boolean pendingInSettled = false;
     /** segment start (power on / step) and the speed deficit it started from; the last reading's speed */
     private double segT0 = 0, segD0 = 1, segStartVel = 0, lastSampleVel = 0;
@@ -404,7 +408,8 @@ public class DriverMapLogic implements TeleOpBrain {
         double pulledPower = Double.isFinite(in.rollerApplied) ? in.rollerApplied : lastRollerPower;
         boolean rollersPulled = pulledPower > 0;
         double freeVel = Math.abs(pulledPower) * LR1Config.freeTicksPerS(LR1Config.ROLLERS);
-        boolean rollersTurning = rollersPulled && (!Double.isFinite(in.rollerVel) || Math.abs(in.rollerVel) >= 0.5 * freeVel);
+        // (round 23: turning IN - a finite POSITIVE speed; a reverse coast after LT earns no inward dwell)
+        boolean rollersTurning = rollersPulled && Double.isFinite(in.rollerVel) && in.rollerVel >= 0.5 * freeVel;
         // GRIPS (as IntakeControl): roller current step + speed dip while they pull IN (gentle pull or RT), watched for
         // two detector windows after they stop. A grip = a ball in the robot: "maybe loaded", and the STACK EMPTY window
         // (incl. the gentle pull) starts again, so the pull runs gripToNipS after the LAST grip.
@@ -412,8 +417,12 @@ public class DriverMapLogic implements TeleOpBrain {
         // its new write). Without a paired speed the loop-start speed is used only if the power did not change, else
         // the sample is skipped. Only INWARD samples (power > 0) go to the detector; a reverse one ends the watch.
         double samplePower = Double.isFinite(in.rollerAmpsPower) ? in.rollerAmpsPower : pulledPower;
+        // round 21 #2: its age from when it was READ and when that command went on (the OpMode's stamps), else the loop
+        boolean stamped = Double.isFinite(in.rollerAmpsT) && Double.isFinite(in.rollerAmpsSegT0);
+        // round 23: a stamped reading without its own paired speed (acquired too far apart) is not judged - the
+        // loop-start speed is NOT a substitute for it
         double sampleVel = Double.isFinite(in.rollerSampleVel) ? in.rollerSampleVel
-                : samplePower == pulledPower ? in.rollerVel : Double.NaN;
+                : !stamped && samplePower == pulledPower ? in.rollerVel : Double.NaN;
         // round 21 #4: only an EJECT (reverse) SAMPLE ends the watch - an inward sample that arrives when the output is
         // already reversed is still judged (it was taken while pulling in); eject samples never count
         if (samplePower < 0) {
@@ -423,8 +432,6 @@ public class DriverMapLogic implements TeleOpBrain {
         // round 21 #1: a reading belongs to the COMMANDED power it was taken under (a MotorGuard taper changes only
         // the applied power: no new segment, no new startup allowance, judged against the commanded power's level)
         double keyPower = Double.isFinite(in.rollerAmpsCmd) && in.rollerAmpsCmd > 0 ? in.rollerAmpsCmd : samplePower;
-        // round 21 #2: its age from when it was READ and when that command went on (the OpMode's stamps), else the loop
-        boolean stamped = Double.isFinite(in.rollerAmpsT) && Double.isFinite(in.rollerAmpsSegT0);
         if (sampleOk && sampleVel < 0) {
             // still turning OUT after a reverse (LT): the reversing current is no grip, and nothing can be gripped yet
             sampleOk = false;
@@ -465,6 +472,7 @@ public class DriverMapLogic implements TeleOpBrain {
             }
             segAllN++;
             segAllAmps += in.rollerAmps;
+            segFwdN++;                                      // (sampleOk: turning forward)
             segVels.addLast(absVel);
             while (segVels.size() > 6) {
                 segVels.removeFirst();
@@ -536,7 +544,8 @@ public class DriverMapLogic implements TeleOpBrain {
         // rollerTaperMarginA below the taper): the taper hides the grip's current - conservatively a grip. (RT means
         // "maybe loaded" anyway; a spin-up from a reverse - eject, then intake - tapers on its own plugging current)
         boolean taperIn = in.rollerTaper && sampleOk && key == powerKey(cfg.feedRollerPower) && samplePower > 0
-                && sampleVel >= 0 && segStartVel >= 0;
+                && sampleVel >= 0 && (segStartVel >= 0 || segFwdN >= taperFwdReadings);   // round 23: only the
+                                                                                        // reversal transient is exempt
         if (taperIn && !lastTaperIn) {
             rollerGrip();
         }
@@ -1022,6 +1031,7 @@ public class DriverMapLogic implements TeleOpBrain {
         segKey = key;
         segAllN = 0;
         segAllAmps = 0;
+        segFwdN = 0;
         segStampT0 = Double.NaN;
         segSettled = false;
         segVels.clear();
@@ -1382,6 +1392,11 @@ public class DriverMapLogic implements TeleOpBrain {
     public double rollerSpinK(double power) {
         RollerLevel lv = rollerLevels.get(powerKey(power));
         return lv == null ? Double.NaN : lv.spinK;
+    }
+
+    /** the gentle pull's rolling time in this STACK EMPTY window (turning IN only) */
+    public double rollerDwellS() {
+        return emptyRollS;
     }
 
     public boolean rollersCalibrated() {

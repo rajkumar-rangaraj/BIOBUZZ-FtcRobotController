@@ -81,7 +81,8 @@ public class LR1RollerCalibrate extends LR1BenchBase {
                     status = "nothing valid to save - A = measure (rollers EMPTY)";
                 } else {
                     try {
-                        cal.save(file);
+                        RollerCalibration toSave = cal;
+                        toSave.save(file, c -> DriverMapLogic.validateCalibration(c, cfg));
                         status = "SAVED " + file.getPath();
                     } catch (Exception ex) {
                         status = "SAVE FAILED: " + ex.getMessage();
@@ -102,6 +103,7 @@ public class LR1RollerCalibrate extends LR1BenchBase {
     /** from rest: REST_S off, then RUN_S at the power; null when aborted / stopped by the guard */
     private RollerCalibration.Entry measure(double power) {
         ProtectedMotor rollers = new ProtectedMotor(LR1Config.ROLLERS, hw.rollers);
+        rollers.freshen = hw::refresh;                         // the speed read together with the current
         rollers.stop();
         pause(REST_S, String.format(Locale.US, "rollers at rest (%.2f next) ...", power));
         RollerCalibration.Run run = new RollerCalibration.Run(power);

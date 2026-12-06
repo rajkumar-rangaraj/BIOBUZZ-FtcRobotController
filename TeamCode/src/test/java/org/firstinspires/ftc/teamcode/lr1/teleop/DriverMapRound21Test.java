@@ -27,7 +27,7 @@ public class DriverMapRound21Test {
     static final RollerCalibration.Renamer POSIX = (from, to) -> (!to.exists() || to.delete()) && from.renameTo(to);
 
     private static RollerCalibration.Entry entry(double p, double amps, double spinK) {
-        return new RollerCalibration.Entry(p, amps, 0.87 * p * FREE, spinK, 0.05, 0.003, 2.5);
+        return new RollerCalibration.Entry(p, amps, 0.87 * p * FREE, spinK, 0.05, 0.003, 2.5, false);
     }
 
     private static RollerCalibration cal(double spinKFeed) {
@@ -98,9 +98,9 @@ public class DriverMapRound21Test {
     @Test
     public void aSpinUpPeakNearTheTaperIsRefused() {
         assertNull(DriverMapLogic.validateCalibration(cal(2.5), CFG));            // 2.5 A read
-        for (double peak : new double[]{3.3, Double.POSITIVE_INFINITY}) {
+        for (double[] k : new double[][]{{3.3, 0}, {2.5, 1}}) {                   // {peak read, tapered}
             RollerCalibration c = new RollerCalibration(1, Arrays.asList(new RollerCalibration.Entry(0.3, 0.5,
-                    0.87 * 0.3 * FREE, 2.5, 0.05, 0.003, peak), entry(0.4, 0.6, 3.3)));
+                    0.87 * 0.3 * FREE, 2.5, 0.05, 0.003, k[0], k[1] == 1), entry(0.4, 0.6, 3.3)));
             String why = DriverMapLogic.validateCalibration(c, CFG);
             assertNotNull(why);
             assertTrue(why, why.toLowerCase(java.util.Locale.US).contains("taper"));
@@ -230,8 +230,8 @@ public class DriverMapRound21Test {
         File f = new File("build", "roller_cal_atomic_test.json");
         File tmp = new File("build", "roller_cal_atomic_test.json.tmp");
         try {
-            feedOnly.save(f, POSIX);
-            cal(2.5).save(f, POSIX);                                             // over the old one
+            feedOnly.save(f, null, POSIX);
+            cal(2.5).save(f, null, POSIX);                                             // over the old one
             assertEquals(2, RollerCalibration.load(f).entries().size());
             assertFalse("no temp file left", tmp.exists());
         } finally {

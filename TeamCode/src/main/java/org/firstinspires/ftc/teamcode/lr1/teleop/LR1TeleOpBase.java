@@ -132,6 +132,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         ProtectedMotor indexer = new ProtectedMotor(LR1Config.INDEXER, hw.indexer);
         indexer.guard.stallPower = LR1Config.INDEXER_STALL_POWER;
         ProtectedMotor rollers = new ProtectedMotor(LR1Config.ROLLERS, hw.rollers);
+        rollers.freshen = hw::refresh;                     // round 23: a fresh speed with each roller current read
         loc = LocalizerProvider.create(hw, turret, alliance());
         TeleOpBrain logic = USE_DRIVER_MAP ? new DriverMapLogic(alliance(), cfg, ShotTable.lr1())
                 : new TeleOpLogic(alliance(), cfg, ShotTable.lr1());

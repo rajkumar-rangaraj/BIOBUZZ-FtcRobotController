@@ -91,4 +91,33 @@ public class ProtectedMotorStampTest {
         // the segment of the latest reading started at the retry, not when the command went on (t = 0.02)
         assertEquals(retryT, pm.lastAmpsSegT0(), 1e-9);
     }
+
+    /** #3 (round 23): with freshen, the speed is read fresh right before the current: no skew, a paired speed */
+    @Test
+    public void theSpeedIsFreshenedWithTheCurrent() {
+        ProtectedMotor pm = new ProtectedMotor("rollers", motor());
+        double[] c = {5.0};
+        pm.clock = () -> c[0];
+        boolean[] fresh = {false};
+        pm.freshen = () -> fresh[0] = true;
+        vel = 321;
+        pm.set(1, 0.3, true);
+        assertTrue(fresh[0]);
+        assertEquals(321, pm.lastAmpsVel(), 1e-9);
+        assertEquals(0, pm.lastSkewS(), 1e-9);
+    }
+
+    /** #3: a cached speed 30 ms older than the current read: the pair has no speed (NaN, not judged) */
+    @Test
+    public void aSkewedPairHasNoSpeed() {
+        ProtectedMotor pm = new ProtectedMotor("rollers", motor());
+        pm.clock = () -> 5.030;
+        pm.velCacheTime = () -> 5.000;                       // the loop's bulk read
+        pm.set(1, 0.3, true);
+        assertTrue(Double.isNaN(pm.lastAmpsVel()));
+        assertEquals(0.030, pm.lastSkewS(), 1e-9);
+        pm.velCacheTime = () -> 5.025;
+        pm.set(1.02, 0.3, true);
+        assertEquals(vel, pm.lastAmpsVel(), 1e-9);
+    }
 }

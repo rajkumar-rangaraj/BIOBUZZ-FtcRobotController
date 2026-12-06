@@ -24,6 +24,16 @@ public class ProtectedMotor {
     private boolean lastAmpsTaper = false;
     /** a monotonic clock (s) for the I/O stamps */
     public java.util.function.DoubleSupplier clock = () -> System.nanoTime() * 1e-9;
+    /**
+     * round 23: the speed and the current of a reading must be acquired together. With bulk caching the speed is the
+     * cached bulk read: {@link #freshen} (clear the hub's bulk cache) makes the speed read right before the current
+     * fresh; else {@link #velCacheTime} tells when the cached speed was read. A pair more than maxSkewS apart has no
+     * speed (NaN: not used for grip judgements). Both null = the speed is read now (no cache).
+     */
+    public Runnable freshen = null;
+    public java.util.function.DoubleSupplier velCacheTime = null;
+    public double maxSkewS = 0.010;
+    private double lastSkewS = 0;
 
     public ProtectedMotor(String name, DcMotorEx motor) {
         this.name = name;
@@ -54,11 +64,16 @@ public class ProtectedMotor {
         if (motor == null) {
             return 0;
         }
+        if (readAmps && freshen != null) {
+            freshen.run();                                   // the speed below: a fresh bulk read, not the loop's
+        }
+        double velT = freshen == null && velCacheTime != null ? velCacheTime.getAsDouble() : clock.getAsDouble();
         double vel = motor.getVelocity();
         lastAmps = readAmps ? LR1Hardware.amps(motor) : Double.NaN;
         lastAmpsT = clock.getAsDouble();                     // read NOW (after the reads)
         lastAmpsPower = lastOut;                             // current + speed above: under the previous output
-        lastAmpsVel = vel;
+        lastSkewS = lastAmpsT - velT;
+        lastAmpsVel = readAmps && lastSkewS > maxSkewS ? Double.NaN : vel;   // a skewed pair: no paired speed
         lastAmpsCmd = lastCmd;                               // ... the command in effect then (before any taper)
         lastAmpsSegT0 = segSince;                            // ... in the output segment that started then
         double prevOut = lastOut;
@@ -100,6 +115,11 @@ public class ProtectedMotor {
     /** the guard is tapering the output now (current above its taper level) */
     public boolean tapering() {
         return guard.state() == MotorGuard.State.TAPER;
+    }
+
+    /** how far apart (s) the speed and the current of the last reading were acquired */
+    public double lastSkewS() {
+        return lastSkewS;
     }
 
     /** the guard tapered because of {@link #lastAmps()} (paired with that reading's command / power) */
