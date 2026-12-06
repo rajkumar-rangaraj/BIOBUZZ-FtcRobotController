@@ -120,6 +120,9 @@ public class DriverMapLogic implements TeleOpBrain {
     public double unjudgedPullMaxS = 1.0;
     /** at most this much dwell per reading (s): a long gap between readings is not all rolling in */
     public double maxDwellCreditS = 0.1;
+    /** the indexer counts as still only this long after it was last commanded / seen moving (>= 3 loops: encoder lag).
+     * VERIFY */
+    public double stillLagS = 0.08;
     /** "turning forward" = at least this share of the nominal free speed at that power */
     public double fwdMinFrac = 0.05;
     /** runtime learning only refines the calibrated level within this band around the calibration (A, share) */
@@ -176,6 +179,8 @@ public class DriverMapLogic implements TeleOpBrain {
     /** the last powered reading after the rollers stopped {amps, |vel|, power key, age}: judged once no more arrive */
     private double[] pendingStop = null;
     private double lastLoopDt = 0.02, segStampT0 = Double.NaN;
+    /** round 32: the indexer last commanded / seen moving, and last seen moving FORWARD */
+    private double lastIdxMoveT = -1e9, lastIdxFwdT = -1e9;
     private boolean lastTaperIn = false;
     private double lastLoopRollerVel = 0;
     /** forward-turning readings in this segment (after a reverse start: the plugging transient is over after a few) */
@@ -754,6 +759,15 @@ public class DriverMapLogic implements TeleOpBrain {
         if (lastKicker != 0 || lastIndexer != 0 || idxMoving) {
             lastMoveT = t;
         }
+        // round 32: "still" must outlast the encoder lag - the indexer commanded or seen moving within stillLagS is not
+        // still, even if its (late) reading says 0; forward motion seen within stillLagS = still advancing
+        if (lastIndexer != 0 || idxMoving || !Double.isFinite(in.idxVel)) {
+            lastIdxMoveT = t;
+        }
+        if (Double.isFinite(in.idxVel) && in.idxVel > cfg.packStallTicksPerS) {
+            lastIdxFwdT = t;
+        }
+        boolean idxStill = t - lastIdxMoveT >= stillLagS;
         // after a back-off the top ball is out of the kicker's reach until the indexer brought the stack back to where
         // it was before the back-off (backOffRef, kept across aborted tries: only the rest is ever reversed)
         // Cleared only by a VERIFIED forward recovery: never during a back-off (its first readings can be unchanged -
@@ -864,8 +878,7 @@ public class DriverMapLogic implements TeleOpBrain {
                     }
                     // the stack must be still - before a back-off AND before reusing a saved one (round 31): RB at load
                     // power may still push it; hold the load (holdForBackOff) and wait, at most preBackOffMaxS
-                    boolean moving = lastIndexer != 0
-                            || (Double.isFinite(in.idxVel) && Math.abs(in.idxVel) > cfg.packStallTicksPerS);
+                    boolean moving = !idxStill;              // round 32: commanded / seen moving within stillLagS
                     if (Double.isNaN(preBackOffSince)) {
                         preBackOffSince = t;
                     }
@@ -913,7 +926,10 @@ public class DriverMapLogic implements TeleOpBrain {
                     enter(Gate.FAULT, t);
                     o.rumbleMs = Math.max(o.rumbleMs, 800);
                 } else if (Double.isFinite(in.idxTicks) && Double.isFinite(backOffRef)
-                        && backOffRef - in.idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS) {
+                        && backOffRef - in.idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS
+                        && t - lastIdxFwdT >= stillLagS) {
+                    // (round 32: and no forward motion seen within stillLagS - after a stillness-wait timeout the stack
+                    // may still be advancing: keep reversing, the blocker stays closed)
                     backedOff = true;
                     // readiness again before RETRACT (review 1 #6) and no LB: else stay BLOCKED (backed off) and
                     // start over once LB is released
@@ -961,7 +977,8 @@ public class DriverMapLogic implements TeleOpBrain {
                     // (round 29: not while the pull's tail is unresolved - an unjudged reading is pending; the tail is
                     // processed first, earlier in this loop)
                     emptyLatch = true;                      // the whole path moved with no ball: the stack is empty
-                    rbNeedsRelease = rb;                    // RB held through it: no storage feed until a fresh press
+                    rbNeedsRelease = in.rb;                 // RB held through it (PHYSICALLY - round 32: also under
+                                                            // a START chord): no storage feed until a fresh press
                     // ... but "balls may be inside" is cleared only with a pit-CALIBRATED roller level (round 20: the
                     // only proof of "nothing in the rollers"); uncalibrated the robot stays "maybe loaded"
                     if (rollersCalibrated() && (!in.hasRollers || emptyRollS >= cfg.gripToNipS)) {

@@ -252,7 +252,10 @@ Details:
   walks down; the flag clears once the indexer brought it 40 ticks forward again), RETRACT, 0.71 s dwell, then the
   kicker. Rounds 30 / 31: a saved back-off is used only for a STILL stack (the stillness wait runs first, RB held off)
   that still has its clearance (RB may have pushed it forward since): else - also when the wait timed out while still
-  moving - a fresh BACK_OFF first (the reference is kept: only the missing clearance is reversed). No new
+  moving - a fresh BACK_OFF first (the reference is kept: only the missing clearance is reversed). Round 32: "still"
+  outlasts the encoder lag - the indexer commanded or seen moving within the last 0.08 s (`stillLagS`, VERIFY) is not
+  still even if its late reading says 0; and a BACK_OFF completes only once no forward motion was seen for 0.08 s (a
+  stack still advancing after the stillness timeout keeps the blocker closed and is reversed further). No new
   opening during the 0.3 s settle after a BLOCK. An aborted back-off keeps its reference: the next try
   only reverses the rest (never more than 40 ticks + coast in all). The stack counts as back at the kicker when the
   indexer is within 5 ticks of where it was before the back-off; a stack that does not come back (a jam) is caught by
@@ -358,7 +361,8 @@ Details:
   current (the sim draws up to ~2.5 A from rest at 0.3, gone after ~3 tau), the speed noise and the roller velocity
   sign (positive with positive power - else no sample counts: the safe side).
   RB held through STACK EMPTY: no storage feed until RB is released and pressed again (holding RB through the close
-  and the settle keeps "empty").
+  and the settle keeps "empty"; rounds 31 / 32: judged on the PHYSICAL RB - a START chord is no release, also on the
+  STACK EMPTY loop itself).
   Each grip sample is ONE consistent reading: current, speed and the power applied when they were read
   (`ProtectedMotor.lastAmps / lastAmpsVel / lastAmpsPower`: read BEFORE the new write); without a paired speed the
   loop-start speed is used only if the power did not change, else the sample is skipped. Only inward samples (power >
