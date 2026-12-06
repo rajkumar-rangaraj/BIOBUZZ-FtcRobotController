@@ -142,6 +142,7 @@ public class TeleOpConfig {
 
     // ---- count edge / grip detectors (CurrentStepDetector) - VERIFY with G407-S2 ----
     public double edgeThresholdA = 0.25;
+    /** also DriverMapLogic's grip detector - at the gentle feedRollerPower 0.3 too: VERIFY the step there */
     public double gripThresholdA = 0.30;
     /** a grip step bigger than this = two balls side by side (G407: at held 3 that is a reject). VERIFY G407-S2 */
     public double gripTwoBallA = 0.80;
