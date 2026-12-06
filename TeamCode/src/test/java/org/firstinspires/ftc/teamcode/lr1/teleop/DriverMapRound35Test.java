@@ -121,4 +121,47 @@ public class DriverMapRound35Test {
         assertTrue("closed after " + waited + " s", waited >= s.logic.closeMaxWaitS - 1e-9);
         assertTrue("closed after " + waited + " s", waited <= s.logic.closeMaxWaitS + 0.1);
     }
+
+    /**
+     * round 36: the clearance is reported just before the 0.5 s reverse deadline (verify state, fresh readings
+     * pending), a shortfall is reported just after it: the reverse resumes (the timer was paused), no BACK-OFF fault,
+     * and the blocker opens once fresh readings confirm the clearance
+     */
+    @Test
+    public void theReverseTimerPausesWhileVerifying() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.preload(2);
+        double[] t0 = {Double.NaN};
+        boolean[] done = {false};
+        s.extra = i -> {
+            if (done[0] || s.logic.gate() != DriverMapLogic.Gate.BACK_OFF) {
+                if (!Double.isNaN(t0[0])) {
+                    done[0] = true;                          // BACK_OFF is over: real readings again
+                }
+                return;
+            }
+            if (Double.isNaN(t0[0])) {
+                t0[0] = i.t;
+            }
+            double tb = i.t - t0[0] + 1e-9, ref = s.logic.backOffRefTicks();
+            if (tb < 0.44) {
+                i.idxTicks = ref - 10;                       // reversing, not there yet ...
+                i.idxVel = tb >= 0.40 ? 30 : -300;           // ... with a forward blip (a settling stack) at the end
+            } else if (tb < 0.54) {
+                i.idxTicks = ref - 45;                       // the clearance reported just before the deadline; one
+                i.idxVel = tb >= 0.48 && tb < 0.50 ? 30 : 0; // more blip: fresh readings stay pending (verify state)
+            } else if (tb < 0.58) {
+                i.idxTicks = ref - 30;                       // a shortfall just after the old 0.5 s deadline
+                i.idxVel = -300;
+            } else {
+                i.idxTicks = ref - 45;                       // there again, and still
+                i.idxVel = 0;
+            }
+        };
+        s.tap("x");
+        boolean open = s.runUntil(6, () -> s.logic.gate() == DriverMapLogic.Gate.OPEN
+                || s.logic.gate() == DriverMapLogic.Gate.FAULT);
+        assertTrue("reached OPEN " + s.gateLog, open && s.logic.gate() == DriverMapLogic.Gate.OPEN);
+        assertTrue("no BACK-OFF fault " + s.gateLog, !String.join(",", s.gateLog).contains("FAULT"));
+    }
 }

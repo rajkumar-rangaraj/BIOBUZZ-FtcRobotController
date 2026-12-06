@@ -188,6 +188,8 @@ public class DriverMapLogic implements TeleOpBrain {
     private int idxFreshN = 1000, idxFwdFreshN = 1000;
     /** round 35: BACK_OFF has the reported clearance and only waits for fresh readings to confirm it (no reverse power) */
     private boolean backOffVerifying = false;
+    /** round 36: reverse-motion time with reverse power on, since reverse motion was first seen in this BACK_OFF */
+    private double reverseActiveS = 0;
     private boolean lastTaperIn = false;
     private double lastLoopRollerVel = 0;
     /** forward-turning readings in this segment (after a reverse start: the plugging transient is over after a few) */
@@ -930,20 +932,26 @@ public class DriverMapLogic implements TeleOpBrain {
                 }
                 break;
             case BACK_OFF:
+                // round 36: the reverse-motion timer runs only while reverse power is on (not in the verify state)
+                if (!Double.isNaN(reverseStartT) && !backOffVerifying) {
+                    reverseActiveS += dt;
+                }
                 if (Double.isFinite(in.idxVel) && Double.isFinite(in.idxTicks)) {
                     if (in.idxVel > cfg.packStallTicksPerS) {
                         // still coasting forward (a late reading, a slow motor): the stack went further up
                         backOffRef = Double.isFinite(backOffRef) ? Math.max(backOffRef, in.idxTicks) : in.idxTicks;
                     } else if (in.idxVel < -cfg.packStallTicksPerS && Double.isNaN(reverseStartT)) {
                         reverseStartT = t;                  // the 0.5 s timeout counts from real reverse motion
+                        reverseActiveS = 0;
                     }
                 }
                 // a cancel first (the blocker never left BLOCK: no fault), then the deadlines (an expired back-off
                 // faults even if this late sample shows the travel), then the travel
-                // (round 35: while only verifying - the reported clearance is there, fresh readings pending - the
-                // reverse-motion timeout does not apply, the overall cap does)
+                // (rounds 35 / 36: while only verifying - the reported clearance is there, fresh readings pending -
+                // the reverse-motion timer is paused, and it continues from there when the reverse resumes; the
+                // overall cap is never paused)
                 boolean expired = (!backOffVerifying && !Double.isNaN(reverseStartT)
-                        && t - reverseStartT >= LR1Config.BLOCKER_BACKOFF_TIMEOUT_S) || t - gateT >= backOffCapS;
+                        && reverseActiveS >= LR1Config.BLOCKER_BACKOFF_TIMEOUT_S) || t - gateT >= backOffCapS;
                 boolean clearNow = Double.isFinite(in.idxTicks) && Double.isFinite(backOffRef)
                         && backOffRef - in.idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS;
                 if (!keepOpen) {
