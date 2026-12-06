@@ -9,9 +9,11 @@ import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
 import org.junit.Test;
 
 /**
- * Simulated matches for the 5 Dec driver map (DriverMapLogic) on SimRobot - the TeleOp sim that checks the safety
- * rules every 20 ms step (no NaN command, no kick before the blocker dwell, no blocker close on a running feed, the
- * indexer only inside the LOAD RANGE, no MotorGuard JAM, turret inside the soft limits).
+ * Simulated matches for the driver map (DriverMapLogic) on SimRobot with coasting kicker / indexer: every 20 ms step
+ * it checks no NaN command, no kick before the blocker dwell, no blocker close on a running or COASTING feed (>= 0.3 s
+ * after the last indexer / ball movement and the kicker command), the indexer only inside the LOAD RANGE, no
+ * MotorGuard JAM, turret inside the soft limits. Shots are judged from the flywheel RPM at release (inverse shot table
+ * + the ball's real path from a moving robot), not from the logic's solver.
  */
 public class DriverMapSimTest {
     private static final FieldConstants.Alliance[] BOTH = FieldConstants.Alliance.values();
@@ -20,8 +22,9 @@ public class DriverMapSimTest {
         assertTrue(s.sim.violations.toString(), s.sim.violations.isEmpty());
     }
 
-    private static double distTo(double[] p, FieldConstants.Pose c) {
-        return Math.hypot(p[0] - c.x, p[1] - c.y);
+    private static void allScored(DriverMapHarness s, String at) {
+        assertEquals(at + ": one RPM judgement per shot", s.sim.fired, s.sim.rpmErr.size());
+        assertEquals(at + s.badShots(), "", s.badShots());
     }
 
     @Test
@@ -44,18 +47,35 @@ public class DriverMapSimTest {
             assertEquals(0, s.out.shooterRpm, 0);
             s.in.rt = 0;
             s.tap("x");                                      // RB still held: shoots once open
-            assertTrue(a + ": 3 shots", s.runUntil(8, () -> s.sim.fired == 3));
+            assertTrue(a + ": 3 shots " + s.gateLog, s.runUntil(8, () -> s.sim.fired == 3));
+            s.run(0.3);                                      // the dip of the last ball is confirmed a few loops later
+            assertEquals(a + ": every ball seen as a flywheel dip", 3, s.logic.shots());
             s.in.rb = false;
             s.tap("b");
             s.run(1.5);
             assertFalse(s.out.blockerRetract);
             assertEquals(0, s.out.shooterRpm, 0);
             assertEquals(TurretMath.MARK_DEG, s.sim.turretDeg, 2.0);
-            FieldConstants.Pose cell = FieldConstants.cell(a, FieldConstants.Cell.AUDIENCE);
-            for (double[] p : s.sim.landings) {
-                assertTrue(a + ": shot lands within 2.5 in of the CELL: " + distTo(p, cell), distTo(p, cell) < 2.5);
-            }
+            allScored(s, a.toString());
             noViolations(s);
+        }
+    }
+
+    @Test
+    public void shootWhileSlidingBothAlliances() {
+        for (FieldConstants.Alliance a : BOTH) {
+            for (double v : new double[]{-8, 8}) {
+                DriverMapHarness s = new DriverMapHarness(a, true);
+                s.preload(4);
+                s.sim.x -= v;                                // pass the start mark mid-volley
+                s.sim.vx = v;
+                s.tap("x");
+                s.in.rb = true;
+                String at = a + " v " + v;
+                assertTrue(at + " " + s.gateLog, s.runUntil(6, () -> s.sim.fired == 4));
+                allScored(s, at);
+                noViolations(s);
+            }
         }
     }
 
@@ -130,11 +150,11 @@ public class DriverMapSimTest {
         assertTrue("turret tracks while driving (worst " + worst + " deg)", worst < 2.0);
         assertEquals("a short aim loss only pauses the feed " + s.gateLog, 1, s.opened);
         assertEquals(DriverMapLogic.Gate.OPEN, s.logic.gate());
-        assertTrue(s.out.kicker > 0);
         s.sim.vx = 0;
         s.sim.omega = Math.toRadians(400);                   // spin faster than the turret: aim lost
         assertTrue(s.runUntil(1.0, () -> !s.logic.aimed()));
         assertEquals(0, s.out.kicker, 0);
+        assertEquals("indexer held off during the pause", 0, s.out.indexer, 0);
         assertTrue("closes when the aim stays lost", s.runUntil(2.0, () -> !s.out.blockerRetract));
         s.sim.omega = 0;
         s.sim.h = FieldConstants.start(FieldConstants.Alliance.RED).headingRad;
@@ -159,10 +179,10 @@ public class DriverMapSimTest {
         s.set("b", false);
         s.run(2.0);                                          // RB still held: storage only after the blocker is down
         assertFalse(s.out.blockerRetract);
-        assertEquals("no ball after B", fired, s.sim.fired);
+        assertTrue("at most the ball already on the coasting kicker after B", s.sim.fired <= fired + 1);
         assertEquals(0, s.out.shooterRpm, 0);
         assertEquals(TurretMath.MARK_DEG, s.sim.turretDeg, 2.0);
-        noViolations(s);
+        noViolations(s);                                     // incl. the coast checks at the BLOCK
     }
 
     @Test
@@ -188,59 +208,64 @@ public class DriverMapSimTest {
     }
 
     @Test
-    public void dpadFullSpeedFieldCentricAllDirectionsHeadingsAndAlliances() {
+    public void dpadDirectionsAreLiteralFieldDirectionsForBothAlliances() {
+        // wheel powers {FL, FR, BL, BR}: F = all +1, B = all -1, L (strafe left) = {-1, 1, 1, -1}, R = {1, -1, -1, 1}
+        double[] f = {1, 1, 1, 1}, b = {-1, -1, -1, -1}, l = {-1, 1, 1, -1}, r = {1, -1, -1, 1};
+        double[] fr = {1, 0, 0, 1}, fl = {0, 1, 1, 0};
+        // RED stands at the -x wall looking +x; BLUE at the +x wall looking -x. {alliance, heading deg, up, down,
+        // left, right} - e.g. RED robot facing +y (90): "up" (+x) is the robot's right
+        Object[][] cases = {
+                {FieldConstants.Alliance.RED, 0.0, f, b, l, r},
+                {FieldConstants.Alliance.RED, 90.0, r, l, f, b},
+                {FieldConstants.Alliance.RED, 180.0, b, f, r, l},
+                {FieldConstants.Alliance.RED, -90.0, l, r, b, f},
+                {FieldConstants.Alliance.RED, 45.0, fr, new double[]{-1, 0, 0, -1}, fl, new double[]{0, -1, -1, 0}},
+                {FieldConstants.Alliance.BLUE, 0.0, b, f, r, l},
+                {FieldConstants.Alliance.BLUE, 180.0, f, b, l, r},
+                {FieldConstants.Alliance.BLUE, 90.0, l, r, b, f},
+                {FieldConstants.Alliance.BLUE, -90.0, r, l, f, b},
+        };
         String[] dirs = {"up", "down", "left", "right"};
-        double[][] driver = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};   // driver frame {forward, left}
-        for (FieldConstants.Alliance a : BOTH) {
-            for (double hDeg : new double[]{0, 45, 90, 137, 180, -90}) {
-                DriverMapHarness s = new DriverMapHarness(a, true);
-                s.sim.h = Math.toRadians(hDeg);
-                for (int d = 0; d < 4; d++) {
-                    s.set(dirs[d], true);
-                    s.in.lx = 0.9;                           // sticks are ignored while a D-pad is held
-                    s.in.ly = -0.4;
-                    s.in.rx = -0.6;
-                    s.step();
-                    double[] want = DriveMath.fieldToRobot(driver[d][0], driver[d][1], s.sim.h,
-                            FieldConstants.driverForwardRad(a));
-                    double[] p = s.out.drive;
-                    double max = 0;
-                    for (double v : p) {
-                        max = Math.max(max, Math.abs(v));
-                    }
-                    String at = a + " " + dirs[d] + " at " + hDeg + " deg";
-                    assertEquals(at + ": full speed", 1, max, 1e-6);
-                    double fwd = (p[0] + p[1]) / 2, left = (p[1] - p[0]) / 2, ccw = (p[1] - p[2]) / 2;
-                    double n = Math.hypot(fwd, left);
-                    assertEquals(at, want[0], fwd / n, 1e-6);
-                    assertEquals(at, want[1], left / n, 1e-6);
-                    assertEquals(at + ": no turn", 0, ccw, 1e-6);
-                    s.set(dirs[d], false);
-                    s.in.lx = s.in.ly = s.in.rx = 0;
-                    s.step();
-                    for (double v : s.out.drive) {
-                        assertEquals(at + ": release = brake", 0, v, 0);
-                    }
+        for (Object[] c : cases) {
+            FieldConstants.Alliance a = (FieldConstants.Alliance) c[0];
+            DriverMapHarness s = new DriverMapHarness(a, true);
+            s.sim.h = Math.toRadians((Double) c[1]);
+            for (int d = 0; d < 4; d++) {
+                String at = a + " " + dirs[d] + " at " + c[1] + " deg";
+                s.set(dirs[d], true);
+                s.in.lx = 0.9;                               // ignored while a D-pad is held
+                s.in.ly = -0.4;
+                s.in.rx = -0.6;
+                s.step();
+                double[] want = (double[]) c[2 + d];
+                for (int i = 0; i < 4; i++) {
+                    assertEquals(at + " wheel " + i, want[i], s.out.drive[i], 1e-6);
                 }
-                noViolations(s);
+                s.set(dirs[d], false);
+                s.step();
+                for (double v : s.out.drive) {
+                    assertEquals(at + ": release = 0 (stick still deflected)", 0, v, 0);
+                }
+                s.in.lx = s.in.ly = s.in.rx = 0;
+                s.step();
             }
+            noViolations(s);
         }
     }
 
     @Test
     public void scoopWhileDrivingButNotWhileTheBlockerIsOpen() {
         DriverMapHarness s = new DriverMapHarness();
+        s.tap("a");
+        s.run(LR1Config.SCOOP_MOVE_S + 0.1);
+        s.shootEmpty();
         s.in.lx = 0.8;
         s.sim.vx = 25;
-        s.set("a", true);
-        s.step();
-        assertEquals(ScoopControl.Cmd.STOW, s.out.scoop);
-        s.set("a", false);
-        s.run(LR1Config.SCOOP_MOVE_S + 0.1);
         s.tap("a");
         assertEquals(ScoopControl.State.DEPLOYING, s.logic.scoop.state());
         s.in.lx = 0;
         s.sim.vx = 0;
+        s.sim.x = FieldConstants.start(FieldConstants.Alliance.RED).x;
         s.run(LR1Config.SCOOP_MOVE_S + 0.1);
         assertTrue(s.aimAndOpen(5));
         s.tap("a");
@@ -272,7 +297,7 @@ public class DriverMapSimTest {
     }
 
     @Test
-    public void togglesAndClearFaultsDuringAMatch() {
+    public void togglesCellSwitchAndClearFaultsDuringAMatch() {
         DriverMapHarness s = new DriverMapHarness(FieldConstants.Alliance.BLUE, true);
         boolean[] jam = {true};
         s.extra = i -> i.indexerFault = jam[0] ? "INDEXER JAM: stall" : null;
@@ -289,6 +314,12 @@ public class DriverMapSimTest {
         s.step();
         assertTrue(s.out.indexer > 0);
         s.in.rb = false;
+        s.set("y", true);                                    // HOLD Y: REAR CELL, no clear
+        s.run(1.2);
+        s.set("y", false);
+        s.step();
+        assertEquals(FieldConstants.Cell.REAR, s.logic.cell());
+        assertEquals(1, s.clears);
         s.tap("l3");
         s.tap("back");
         s.sim.h = Math.toRadians(200);
@@ -315,6 +346,7 @@ public class DriverMapSimTest {
         assertFalse(s.logic.aimMode());
         assertEquals(0, s.poseResets);
         assertEquals(0, s.clears);
+        assertEquals(FieldConstants.Cell.AUDIENCE, s.logic.cell());
         assertEquals(0, s.out.indexer, 0);
         assertEquals(0, s.out.rollers, 0);
         assertEquals(0, s.sim.fired);

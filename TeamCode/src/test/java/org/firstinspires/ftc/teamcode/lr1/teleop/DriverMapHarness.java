@@ -29,6 +29,8 @@ class DriverMapHarness {
         sim.y = s.y;
         sim.h = s.headingRad;
         this.logic = new DriverMapLogic(alliance, cfg, ShotTable.lr1());
+        sim.scoreFromRpm = true;
+        sim.coast = true;
         if (warmUp) {
             step();
         }
@@ -66,7 +68,7 @@ class DriverMapHarness {
             opened++;
         }
         wasOpen = open;
-        sim.rangeIn = logic.solver.distanceIn;
+        sim.cellTarget = FieldConstants.cell(alliance, logic.cell());
         sim.step(out, out.shooterRpm);
         return out;
     }
@@ -137,5 +139,32 @@ class DriverMapHarness {
     boolean aimAndOpen(double maxS) {
         tap("x");
         return runUntil(maxS, () -> logic.gate() == DriverMapLogic.Gate.OPEN);
+    }
+
+    /** shoot the (empty) robot empty: aim, open, RB until the logic says "empty", then B and wait for BLOCK */
+    void shootEmpty() {
+        sim.balls.clear();
+        if (!aimAndOpen(5)) {
+            throw new AssertionError("blocker did not open " + gateLog);
+        }
+        in.rb = true;
+        if (!runUntil(4, () -> !logic.stackMaybeLoaded())) {
+            throw new AssertionError("no EMPTY " + gateLog);
+        }
+        in.rb = false;
+        tap("b");
+        run(1.5);
+    }
+
+    /** every shot so far scored: RPM within the table's +-2 % window and within 2.5 in sideways */
+    String badShots() {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < sim.rpmErr.size(); i++) {
+            if (Math.abs(sim.rpmErr.get(i)) > 0.02 || sim.sideMiss.get(i) > 2.5) {
+                b.append(String.format(java.util.Locale.US, " shot %d: rpm %+.1f %% side %.1f in;", i,
+                        sim.rpmErr.get(i) * 100, sim.sideMiss.get(i)));
+            }
+        }
+        return b.toString();
     }
 }

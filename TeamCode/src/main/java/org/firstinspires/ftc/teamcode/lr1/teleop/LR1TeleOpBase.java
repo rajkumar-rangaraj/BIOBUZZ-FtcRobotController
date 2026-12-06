@@ -42,6 +42,8 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
     private LR1Localizer loc;
     private Turret turret;
     private CsvLog log;
+    /** the blocker was commanded RETRACT in the last loop */
+    private boolean blockerOpen = false;
 
     @Override
     public void runOpMode() {
@@ -49,7 +51,12 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         try {
             runTeleOp();
         } finally {
-            hw.stopAll();                                   // feed first, motors, blocker to BLOCK, scoop safe
+            // feed first, every motor off at once, scoop safe; the blocker: BLOCK at once unless it was open - then
+            // only once the indexer has been still for 0.3 s (max 0.35 s; a coasting ball is never pinched)
+            hw.stopAll(!blockerOpen);
+            if (blockerOpen) {
+                hw.blockWhenFeedStill(0.30, 0.35);
+            }
             if (turret != null) {
                 turret.settleAndRemember(hw::refresh, 0.3); // the zero for the next OpMode = a settled reading
             }
@@ -249,6 +256,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             if (hw.blocker != null) {
                 hw.blocker.setPosition(out.blockerRetract ? LR1Config.BLOCKER_RETRACT_POS : LR1Config.BLOCKER_BLOCK_POS);
             }
+            blockerOpen = hw.blocker != null && out.blockerRetract;
 
             // ---------- scoop ----------
             switch (out.scoop) {

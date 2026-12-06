@@ -254,6 +254,14 @@ public class LR1Hardware {
      * (review 1 Dec #9): one command that throws (a disconnected hub) never skips the others.
      */
     public void stopAll() {
+        stopAll(true);
+    }
+
+    /**
+     * @param block false = leave the blocker where it is (the caller BLOCKs once the feed is still, see
+     *              {@link #blockWhenFeedStill}); everything else stops at once as in {@link #stopAll()}
+     */
+    public void stopAll(boolean block) {
         if (kicker != null) {
             safely(() -> kicker.setPower(0));
         }
@@ -261,12 +269,44 @@ public class LR1Hardware {
         for (DcMotorEx m : new DcMotorEx[]{fl, bl, fr, br, turret, shooter, rollers}) {
             safely(() -> power(m, 0));
         }
-        if (blocker != null) {
+        if (blocker != null && block) {
             safely(() -> blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS));
         }
         if (scoop != null && !scoopRestingAtStow()) {
             safely(() -> servoOff(scoop));
         }
+    }
+
+    /**
+     * After {@code stopAll(false)} with the blocker RETRACTED: wait until the indexer encoder has been still
+     * (< 20 ticks/s) for {@code stillS} - the kicker has no feedback, so the same wait covers its coast - then BLOCK.
+     * Never longer than {@code maxS} (the OpMode must finish stopping; then it BLOCKs anyway). Interrupted = BLOCK now.
+     */
+    public void blockWhenFeedStill(double stillS, double maxS) {
+        if (blocker == null) {
+            return;
+        }
+        try {
+            long start = System.nanoTime(), end = start + (long) (maxS * 1e9);
+            long stillSince = start;
+            while (System.nanoTime() < end) {
+                refresh();
+                double v = indexer == null ? 0 : indexer.getVelocity();
+                long now = System.nanoTime();
+                if (!(Math.abs(v) < 20)) {
+                    stillSince = now;
+                }
+                if ((now - stillSince) / 1e9 >= stillS) {
+                    break;
+                }
+                Thread.sleep(10);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException ignored) {
+            // BLOCK below anyway
+        }
+        safely(() -> blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS));
     }
 
     private static void safely(Runnable r) {

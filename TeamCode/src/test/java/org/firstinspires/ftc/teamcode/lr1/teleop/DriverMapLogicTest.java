@@ -5,16 +5,27 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+import org.firstinspires.ftc.teamcode.lr1.logic.ReadyGate;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretGuard;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
 import org.junit.Test;
 
-/** one test per button / safety rule of the 5 Dec driver map (DriverMapLogic) on the SimRobot model */
+/** one test per button / safety rule of the driver map (DriverMapLogic) on the SimRobot model */
 public class DriverMapLogicTest {
     private static final double EPS = 1e-9;
 
+    /** runs s for seconds; true if the blocker was ever commanded open */
+    private static boolean everOpened(DriverMapHarness s, double seconds) {
+        boolean[] open = {false};
+        s.runUntil(seconds, () -> {
+            open[0] |= s.out.blockerRetract || s.logic.gate() != DriverMapLogic.Gate.CLOSED;
+            return false;
+        });
+        return open[0];
+    }
+
     @Test
-    public void blockerOpensOnlyWhenAimedReadyAndInRange() {
+    public void blockerOpensOnlyWhenEveryGatePasses() {
         DriverMapHarness s = new DriverMapHarness();
         s.tap("x");
         assertTrue(s.logic.aimMode());
@@ -24,21 +35,83 @@ public class DriverMapLogicTest {
         boolean open = s.runUntil(5, () -> {
             if (s.logic.gate() == DriverMapLogic.Gate.BACK_OFF && !checked[0]) {
                 checked[0] = true;
-                assertTrue("aimed", s.logic.aimed());
-                assertTrue("flywheel ready", s.in.shooterReady);
-                assertTrue("in turret range", s.logic.solver.turretInRange);
+                ShotSolver v = s.logic.solver;
+                assertTrue(s.logic.aimed());
+                assertTrue(s.in.shooterReady);
+                assertTrue("this loop's RPM in band", ReadyGate.shooterInBand(s.in.shooterRpm, s.out.shooterRpm));
+                assertTrue(v.turretInRange && TurretMath.inLoadRange(s.in.turretDeg));
+                assertTrue(v.speedOk && v.yawOk && v.offAxisOk && v.distanceIn >= 36);
             }
             return s.logic.gate() == DriverMapLogic.Gate.OPEN;
         });
         assertTrue(open);
         assertTrue(checked[0]);
-        assertTrue(s.out.blockerRetract);
         assertEquals(LR1Config.KICKER_FEED_POWER, s.out.kicker, EPS);
         assertTrue(s.sim.violations.toString(), s.sim.violations.isEmpty());
     }
 
     @Test
-    public void bClosesTheBlockerAfterTheFeedStopsHomesTheTurretAndStopsTheFlywheel() {
+    public void eachShotGateKeepsTheBlockerShutWithItsWarning() {
+        FieldConstants.Pose cell = FieldConstants.cell(FieldConstants.Alliance.RED, FieldConstants.Cell.AUDIENCE);
+        // {x, y, heading deg, vx, omega deg/s}, warning
+        Object[][] cases = {
+                {new double[]{cell.x, 12, -90, 24, 0}, "TOO FAST"},
+                {new double[]{cell.x, 12, -90, 0, 90}, "TURNING"},
+                {new double[]{cell.x + 40, 40, -20.6, 0, 0}, "off the CELL axis"},
+                {new double[]{cell.x, 30, -90, 0, 0}, "TOO CLOSE"},
+                {new double[]{cell.x, 12, 30, 0, 0}, "outside 90..270"},
+        };
+        for (Object[] c : cases) {
+            double[] p = (double[]) c[0];
+            DriverMapHarness s = new DriverMapHarness();
+            s.sim.x = p[0];
+            s.sim.y = p[1];
+            s.sim.h = Math.toRadians(p[2]);
+            s.sim.vx = p[3];
+            s.sim.omega = Math.toRadians(p[4]);
+            s.tap("x");
+            boolean[] warned = {false};
+            boolean opened = false;
+            for (int i = 0; i < 60; i++) {
+                s.step();
+                warned[0] |= s.warning((String) c[1]);
+                opened |= s.out.blockerRetract;
+            }
+            assertTrue(c[1] + " warning " + s.out.warnings, warned[0]);
+            assertFalse(c[1] + ": blocker shut", opened);
+            assertTrue(s.sim.violations.toString(), s.sim.violations.isEmpty());
+        }
+    }
+
+    @Test
+    public void staleReadinessNeverOpens() {
+        DriverMapHarness s = new DriverMapHarness();
+        // the ready flag is from last loop: THIS loop's reading 5 % low must keep the blocker shut
+        s.extra = i -> i.shooterRpm = i.shooterTargetRpm * 0.95;
+        s.tap("x");
+        assertFalse(everOpened(s, 3));
+        // readiness lost during the back-off: back to BLOCKED, never RETRACT
+        DriverMapHarness r = new DriverMapHarness();
+        r.extra = i -> {
+            if (r.logic.gate() == DriverMapLogic.Gate.BACK_OFF) {
+                i.shooterReady = false;
+            }
+        };
+        r.tap("x");
+        assertFalse(everOpenedRetract(r, 3));
+    }
+
+    private static boolean everOpenedRetract(DriverMapHarness s, double seconds) {
+        boolean[] open = {false};
+        s.runUntil(seconds, () -> {
+            open[0] |= s.out.blockerRetract;
+            return false;
+        });
+        return open[0];
+    }
+
+    @Test
+    public void bClosesOnlyAfterTheFeedIsStillHomesTheTurretAndStopsTheFlywheel() {
         DriverMapHarness s = new DriverMapHarness();
         s.preload(4);
         s.sim.h += Math.toRadians(40);                       // turret away from home while aiming
@@ -53,11 +126,19 @@ public class DriverMapLogicTest {
         assertEquals("indexer stops at once (RB still held)", 0, s.out.indexer, EPS);
         assertTrue("blocker stays open while the feed may still move", s.out.blockerRetract);
         s.set("b", false);
-        assertTrue(s.runUntil(1.0, () -> !s.out.blockerRetract));
         s.in.rb = false;
+        s.in.lb = true;                                      // LB is held off too while closing
+        assertTrue(s.runUntil(1.5, () -> {
+            assertEquals(0, s.out.indexer, EPS);
+            return !s.out.blockerRetract;
+        }));
+        s.step();
+        assertEquals("settle after BLOCK: no indexer", 0, s.out.indexer, EPS);
+        s.run(0.4);
+        assertEquals("then LB works", -s.cfg.indexerLoadPower, s.out.indexer, EPS);
+        s.in.lb = false;
         s.run(1.5);
         assertEquals(TurretMath.MARK_DEG, s.sim.turretDeg, LR1Config.TURRET_DEADBAND_DEG + 0.5);
-        assertEquals(TurretMath.MARK_DEG, s.logic.turretTargetDeg(), EPS);
         assertTrue(s.sim.violations.toString(), s.sim.violations.isEmpty());
     }
 
@@ -103,24 +184,28 @@ public class DriverMapLogicTest {
     }
 
     @Test
-    public void dpadIsFullSpeedFieldCentricIgnoresSticksAndStopsOnRelease() {
+    public void dpadIgnoresSticksAndAReleaseStopsUntilTheSticksAreNeutral() {
         DriverMapHarness s = new DriverMapHarness();
         s.sim.h = Math.toRadians(90);                        // RED driver forward = +x; robot faces +y
         s.in.up = true;
         s.in.lx = 0.7;                                       // ignored while a D-pad is held
         s.in.rx = 0.5;
         s.step();
-        double fwd = (s.out.drive[0] + s.out.drive[1]) / 2, left = (s.out.drive[1] - s.out.drive[0]) / 2;
-        double turn = (s.out.drive[1] - s.out.drive[2]) / 2;
-        assertEquals("away from the driver = robot's right", 0, fwd, 1e-6);
-        assertEquals(-1, left, 1e-6);
-        assertEquals("no turn", 0, turn, 1e-6);
-        s.in.up = false;
+        double[] want = {1, -1, -1, 1};                      // away from the driver = the robot's right: strafe right
+        for (int i = 0; i < 4; i++) {
+            assertEquals(want[i], s.out.drive[i], 1e-6);
+        }
+        s.in.up = false;                                     // released with the stick still deflected
+        s.run(0.5);
+        for (double p : s.out.drive) {
+            assertEquals("release = 0 power until the sticks are neutral", 0, p, EPS);
+        }
         s.in.lx = s.in.rx = 0;
         s.step();
-        for (double p : s.out.drive) {
-            assertEquals("release = 0 power (BRAKE)", 0, p, EPS);
-        }
+        s.in.ly = -1;
+        s.step();
+        assertTrue("sticks drive again after neutral", Math.abs(s.out.drive[0]) > 0.5);
+        s.in.ly = 0;
         s.sim.healthy = false;                               // robot-centric fallback
         s.in.up = true;
         s.step();
@@ -131,18 +216,37 @@ public class DriverMapLogicTest {
     }
 
     @Test
-    public void scoopTogglesWithOnePressWhileDriving() {
+    public void scoopTogglesWhileDrivingOnlyWithAnEmptyRobotAndStopsTheFeedWhileSwinging() {
         DriverMapHarness s = new DriverMapHarness();
-        s.in.ly = -1;
+        s.tap("a");                                          // first command: STOW (start state unknown)
+        s.run(LR1Config.SCOOP_MOVE_S + 0.1);
+        assertEquals(ScoopControl.State.STOWED, s.logic.scoop.state());
+        assertTrue("unknown at the start = maybe loaded", s.logic.stackMaybeLoaded());
+        s.tap("a");
+        assertEquals("DEPLOY refused: balls may be in", ScoopControl.State.STOWED, s.logic.scoop.state());
+        assertTrue(s.warning("balls may be in the robot"));
+        s.shootEmpty();
+        assertFalse(s.logic.stackMaybeLoaded());
+        s.in.rt = 1;
+        s.tap("a");
+        assertEquals("refused while RT is held", ScoopControl.State.STOWED, s.logic.scoop.state());
+        s.in.rt = 0;
+        s.step();
+        assertTrue("RT may have pulled a ball in", s.logic.stackMaybeLoaded());
+        s.shootEmpty();
+        s.in.ly = -1;                                        // driving
         s.sim.vy = 30;
         s.set("a", true);
         s.step();
-        assertEquals("first command: STOW (start state unknown)", ScoopControl.Cmd.STOW, s.out.scoop);
-        s.set("a", false);
-        s.run(LR1Config.SCOOP_MOVE_S + 0.1);
-        s.set("a", true);
-        s.step();
         assertEquals(ScoopControl.Cmd.DEPLOY, s.out.scoop);
+        s.set("a", false);
+        s.in.lb = true;
+        s.in.lt = 1;
+        s.step();
+        assertTrue(s.logic.scoop.moving());
+        assertEquals("indexer off while the scoop swings", 0, s.out.indexer, EPS);
+        assertEquals("rollers off while the scoop swings", 0, s.out.rollers, EPS);
+        assertTrue("driving goes on", Math.abs(s.out.drive[0]) > 0.5);
     }
 
     @Test
@@ -157,13 +261,17 @@ public class DriverMapLogicTest {
         s.in.start = false;
         s.sim.vx = 0;
         s.run(0.2);
-        s.in.start = true;
-        s.in.a = true;                                       // START + A = Driver Station chord
-        s.run(2.0);
-        assertEquals(0, s.poseResets);
+        for (String chord : new String[]{"a", "b"}) {        // START + A / B = Driver Station chords
+            s.in.start = true;
+            s.set(chord, true);
+            s.run(2.0);
+            assertEquals(chord, 0, s.poseResets);
+            s.in.start = false;
+            s.set(chord, false);
+            s.run(0.2);
+        }
         assertEquals("no scoop from the chord", ScoopControl.State.UNKNOWN, s.logic.scoop.state());
-        s.in.start = s.in.a = false;
-        s.run(0.2);
+        assertFalse("no aim-mode change from the chord", s.logic.aimMode());
         s.in.start = true;
         s.run(1.4);
         assertEquals(0, s.poseResets);
@@ -173,12 +281,28 @@ public class DriverMapLogicTest {
     }
 
     @Test
+    public void startResetRefusedWhileTurningWithThePoseNotSet() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.sim.healthy = false;                               // pose never set: the heading still turns
+        s.sim.omega = Math.toRadians(30);
+        s.in.start = true;
+        s.run(3.0);
+        assertEquals(0, s.poseResets);
+        s.in.start = false;
+        s.sim.omega = 0;
+        s.run(0.2);
+        s.in.start = true;
+        s.run(1.6);
+        assertEquals(1, s.poseResets);
+    }
+
+    @Test
     public void buttonsHeldAtStartAreIgnoredUntilReleased() {
         DriverMapHarness s = new DriverMapHarness(FieldConstants.Alliance.RED, false);
-        s.in.x = s.in.rb = s.in.up = s.in.a = true;
+        s.in.x = s.in.rb = s.in.up = s.in.a = s.in.y = true;
         s.in.rt = 1;
         s.sim.balls.add(0.0);
-        s.run(0.5);
+        s.run(1.5);
         assertFalse(s.logic.aimMode());
         assertEquals(0, s.out.indexer, EPS);
         assertEquals(0, s.out.rollers, EPS);
@@ -186,9 +310,11 @@ public class DriverMapLogicTest {
             assertEquals(0, p, EPS);
         }
         assertEquals(ScoopControl.State.UNKNOWN, s.logic.scoop.state());
-        s.in.x = s.in.rb = s.in.up = s.in.a = false;
+        assertEquals(FieldConstants.Cell.AUDIENCE, s.logic.cell());
+        s.in.x = s.in.rb = s.in.up = s.in.a = s.in.y = false;
         s.in.rt = 0;
         s.step();
+        assertEquals("releasing a Y held from the start clears nothing", 0, s.clears);
         s.in.x = s.in.rb = s.in.up = true;
         s.in.rt = 1;
         s.step();
@@ -231,10 +357,9 @@ public class DriverMapLogicTest {
     }
 
     @Test
-    public void yClearsFaultsWithTheExistingRules() {
+    public void yTapClearsFaultsWithTheExistingRules() {
         DriverMapHarness s = new DriverMapHarness();
         s.sim.turretFault = TurretGuard.Fault.CURRENT;
-        s.extra = i -> i.shooterFault = s.clears == 0 ? "SHOOTER STALL" : null;
         s.in.rb = true;
         s.tap("y");
         assertEquals("refused while RB is held", 0, s.clears);
@@ -254,6 +379,32 @@ public class DriverMapLogicTest {
     }
 
     @Test
+    public void yHoldSwitchesTheCellWithoutClearingFaults() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.set("y", true);
+        s.run(0.9);
+        assertEquals(FieldConstants.Cell.AUDIENCE, s.logic.cell());
+        int rumbles = 0;
+        for (int i = 0; i < 10; i++) {
+            s.step();
+            rumbles += s.out.rumbleMs > 0 ? 1 : 0;
+        }
+        assertEquals(FieldConstants.Cell.REAR, s.logic.cell());
+        assertEquals(1, rumbles);
+        assertTrue(s.warning("TARGET: REAR"));
+        assertTrue(s.logic.describe(s.in).get(0).contains("TARGET: REAR"));
+        s.run(1.0);                                          // still held: once
+        assertEquals(FieldConstants.Cell.REAR, s.logic.cell());
+        s.set("y", false);
+        s.step();
+        assertEquals("the hold does not clear faults", 0, s.clears);
+        s.tap("x");
+        s.run(0.1);
+        assertEquals(FieldConstants.cell(FieldConstants.Alliance.RED, FieldConstants.Cell.REAR).x,
+                s.sim.cellTarget.x, EPS);
+    }
+
+    @Test
     public void noTurretMotionBeforeTheZero() {
         DriverMapHarness s = new DriverMapHarness();
         s.sim.turretZeroed = false;
@@ -262,5 +413,42 @@ public class DriverMapLogicTest {
         assertEquals(0, s.out.turretPower, EPS);
         assertFalse(s.out.blockerRetract);
         assertTrue(s.warning("TURRET NOT ZEROED"));
+    }
+
+    @Test
+    public void aBallAtTheKickerThatNeverLeavesIsABlockerFault() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.sim.balls.add(0.0);
+        s.in.rb = true;                                      // store: the stack stalls at the kicker
+        assertTrue(s.runUntil(4, () -> s.warning("stack packed")));
+        s.in.rb = false;
+        s.step();
+        s.sim.blockerStuck = true;                           // the pin does not move: no ball can leave
+        s.tap("x");
+        assertTrue(s.logic.gateFault(), s.runUntil(8, () -> s.logic.gate() == DriverMapLogic.Gate.FAULT));
+        assertTrue(s.logic.gateFault().startsWith("BLOCKER?"));
+        assertFalse(s.out.blockerRetract);
+        assertTrue(s.warning("BLOCKER?"));
+        s.sim.blockerStuck = false;
+        s.tap("b");
+        s.tap("y");
+        assertEquals(DriverMapLogic.Gate.CLOSED, s.logic.gate());
+        assertTrue(s.sim.violations.toString(), s.sim.violations.isEmpty());
+    }
+
+    @Test
+    public void anEmptyStackClosesTheBlockerUntilRbOrXAgain() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.sim.balls.clear();
+        assertTrue(s.aimAndOpen(5));
+        s.in.rb = true;
+        assertTrue(s.runUntil(3, () -> s.warning("STACK EMPTY")));
+        assertTrue(s.runUntil(1.5, () -> !s.out.blockerRetract));
+        assertFalse("no reopen while latched", everOpenedRetract(s, 2.0));
+        s.in.rb = false;
+        s.step();
+        s.in.rb = true;                                      // a new RB press: try again
+        assertTrue(s.runUntil(5, () -> s.logic.gate() == DriverMapLogic.Gate.OPEN));
+        assertTrue(s.sim.violations.toString(), s.sim.violations.isEmpty());
     }
 }

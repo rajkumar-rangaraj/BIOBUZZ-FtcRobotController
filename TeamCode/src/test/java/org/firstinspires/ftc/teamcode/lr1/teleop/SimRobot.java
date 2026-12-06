@@ -118,6 +118,23 @@ class SimRobot {
         if (!o.blockerRetract && retracted && (o.kicker != 0 || o.indexer > 0)) {
             violations.add(String.format("t=%.2f blocker closed while the feed runs", t));
         }
+        if (!o.blockerRetract && retracted) {
+            // coast: the kicker has no feedback (its command must have been off for the still time and it must
+            // have stopped), the indexer and the balls are real motion
+            if (t - kickerOffT < BLOCK_STILL_S - 1e-9 || kickerMoving()) {
+                violations.add(String.format("t=%.2f blocker closed %.2f s after the kicker stopped", t, t - kickerOffT));
+            }
+            if (Math.abs(idxVel) >= 20 || t - lastFeedMoveT < BLOCK_STILL_S - 1e-9) {
+                violations.add(String.format("t=%.2f blocker closed %.2f s after the last feed movement", t,
+                        t - lastFeedMoveT));
+            }
+        }
+        if (o.kicker != 0) {
+            kickerOn = true;
+        } else if (kickerOn) {
+            kickerOn = false;
+            kickerOffT = t;
+        }
         retracted = o.blockerRetract;
         if (o.kicker != 0 && (!retracted || t - retractSince < LR1Config.BLOCKER_DWELL_S - 1e-9)) {
             violations.add(String.format("t=%.2f kicker before the blocker dwell", t));
@@ -175,14 +192,21 @@ class SimRobot {
         double sent = idxGuard.update(t, cmd, Double.NaN, idxVel);
         idxSent = sent;
         double free = sent * LR1Config.freeTicksPerS(LR1Config.INDEXER);
+        if (sent == 0 && coast) {
+            free = idxVel * Math.exp(-dt / IDX_COAST_TAU_S);   // BRAKE: the indexer and the stack coast to a stop
+            if (Math.abs(free) < 1) {
+                free = 0;
+            }
+        }
         double ds = free * dt / cfg.indexerTicksPerMm;
         if (atNip && sent > 0) {
             atNip = false;
             balls.add(0.0);
             edgeStepUntil = t + 0.10;
         }
-        boolean moved = moveBalls(ds, o.kicker != 0 && retracted);
-        boolean stalled = sent > 0 && !balls.isEmpty() && !moved;
+        boolean kicking = (o.kicker != 0 || (coast && kickerMoving())) && retracted && !blockerStuck;
+        boolean moved = moveBalls(ds, kicking);
+        boolean stalled = (sent > 0 && !balls.isEmpty() && !moved) || (sent == 0 && !moved && !balls.isEmpty());
         idxVel = stalled ? 0 : free;
         if (t < edgeStepUntil && sent > 0) {
             idxVel *= 0.9;
@@ -194,7 +218,10 @@ class SimRobot {
         }
 
         // kicker: the top ball at the kicker with the pin out leaves after 0.10 s of kicking
-        if (!balls.isEmpty() && balls.get(0) >= topMm() - 1 && o.kicker != 0 && retracted) {
+        if (Math.abs(idxVel) >= 20) {
+            lastFeedMoveT = t;
+        }
+        if (!balls.isEmpty() && balls.get(0) >= topMm() - 1 && kicking) {
             kickOnTopS += dt;
             if (kickOnTopS >= 0.10) {
                 balls.remove(0);
@@ -236,8 +263,99 @@ class SimRobot {
     /** the range the flywheel throws at (in): the test sets it from the solver (the table is the shooter model) */
     double rangeIn = Double.NaN;
 
+    // ---- coast + close checks (review round 1 #9) ----
+    static final double BLOCK_STILL_S = 0.30, KICKER_COAST_S = 0.15, IDX_COAST_TAU_S = 0.04;
+    /** model the kicker / indexer coasting after the command goes to 0 (DriverMapHarness: on; the old map's tests: off) */
+    boolean coast = false;
+    boolean kickerOn = false;
+    /** the blocker pin does not move (servo / linkage failure): nothing passes */
+    boolean blockerStuck = false;
+    double kickerOffT = -1e9, lastFeedMoveT = -1e9;
+
+    boolean kickerMoving() {
+        return kickerOn || t - kickerOffT < KICKER_COAST_S;
+    }
+
+    // ---- shot scoring from the flywheel RPM (review round 1 #9) ----
+    /** true = judge each shot from the measured RPM at release (independent of the logic's solver) */
+    boolean scoreFromRpm = false;
+    /** the CELL the robot should hit (scoreFromRpm) */
+    FieldConstants.Pose cellTarget = FieldConstants.cell(FieldConstants.Alliance.RED, FieldConstants.Cell.AUDIENCE);
+    /** per shot: RPM at release / RPM the table needs for the ball's real (moving) path - 1, and the side miss (in) */
+    final List<Double> rpmErr = new ArrayList<>(), sideMiss = new ArrayList<>();
+
+    /** straight-line ShotTableData (independent of ShotTable), clamped at the ends */
+    static double tableRpm(double d) {
+        double[] x = org.firstinspires.ftc.teamcode.lr1.logic.ShotTableData.DISTANCE_IN;
+        double[] y = org.firstinspires.ftc.teamcode.lr1.logic.ShotTableData.RPM;
+        return interp(x, y, d);
+    }
+
+    static double tableTof(double d) {
+        return interp(org.firstinspires.ftc.teamcode.lr1.logic.ShotTableData.DISTANCE_IN,
+                org.firstinspires.ftc.teamcode.lr1.logic.ShotTableData.TIME_OF_FLIGHT_S, d);
+    }
+
+    private static double interp(double[] x, double[] y, double d) {
+        if (d <= x[0]) {
+            return y[0];
+        }
+        for (int i = 0; i < x.length - 1; i++) {
+            if (d <= x[i + 1]) {
+                return y[i] + (y[i + 1] - y[i]) * (d - x[i]) / (x[i + 1] - x[i]);
+            }
+        }
+        return y[y.length - 1];
+    }
+
+    /** the inverse of the table: the distance that RPM is for, on the branch nearest {@code near} (NaN = none) */
+    static double tableDistanceFor(double rpm, double near) {
+        double[] x = org.firstinspires.ftc.teamcode.lr1.logic.ShotTableData.DISTANCE_IN;
+        double[] y = org.firstinspires.ftc.teamcode.lr1.logic.ShotTableData.RPM;
+        double best = Double.NaN;
+        for (int i = 0; i < x.length - 1; i++) {
+            double lo = Math.min(y[i], y[i + 1]), hi = Math.max(y[i], y[i + 1]);
+            if (rpm < lo || rpm > hi || y[i] == y[i + 1]) {
+                continue;
+            }
+            double d = x[i] + (x[i + 1] - x[i]) * (rpm - y[i]) / (y[i + 1] - y[i]);
+            if (Double.isNaN(best) || Math.abs(d - near) < Math.abs(best - near)) {
+                best = d;
+            }
+        }
+        return best;
+    }
+
+    private void score() {
+        double ax = x + Math.cos(h) * cfg.turretAxisFwdIn, ay = y + Math.sin(h) * cfg.turretAxisFwdIn;
+        double offset = 42.0 / 25.4;                       // table distance = axis distance - 42 mm
+        // the launch (relative to the robot) that reaches the CELL from a robot moving at v: iterate the time of flight
+        double tof = 0, need = 0;
+        for (int i = 0; i < 20; i++) {
+            double gx = cellTarget.x - vx * tof - ax, gy = cellTarget.y - vy * tof - ay;
+            need = Math.hypot(gx, gy) - offset;
+            tof = tableTof(need);
+        }
+        rpmErr.add(rpm / tableRpm(need) - 1);
+        // the ball's real ground path: turret direction x the speed the RPM gives (inverse table) + robot velocity
+        double dist = tableDistanceFor(rpm, need);
+        if (Double.isNaN(dist)) {
+            dist = need;                                   // RPM outside the table: the RPM error says it all
+        }
+        double t2 = tableTof(dist), dir = h + Math.toRadians(turretDeg);
+        double ux = Math.cos(dir) * (dist + offset) / t2 + vx, uy = Math.sin(dir) * (dist + offset) / t2 + vy;
+        double n = Math.hypot(ux, uy), cx = cellTarget.x - ax, cy = cellTarget.y - ay;
+        sideMiss.add(Math.abs(cx * uy - cy * ux) / n);
+    }
+
     private void fire(TeleOpLogic.Outputs o) {
         fired++;
+        lastFeedMoveT = t;
+        if (scoreFromRpm) {
+            score();
+            rpm *= 1 - 0.066;
+            return;
+        }
         org.firstinspires.ftc.teamcode.lr1.logic.ShotTable tbl = org.firstinspires.ftc.teamcode.lr1.logic.ShotTable.lr1();
         double dist = rangeIn, tof = tbl.tofAt(dist);
         // the ball leaves the turret axis; the table range is axis distance - 42 mm. Release velocity along the
