@@ -248,7 +248,10 @@ Details:
 * Blocker sequence (as `BlockerSequence`, with manual feeding): indexer back-off (40 ticks, 0.5 s timeout = BLOCKER
   fault), readiness checked again (fails = BLOCKED, still backed off: the next try skips the back-off - the stack never
   walks down; the flag clears once the indexer brought it 40 ticks forward again), RETRACT, 0.71 s dwell, then the
-  kicker. No new opening during the 0.3 s settle after a BLOCK. Open: any lost gate stops the kicker AND
+  kicker. No new opening during the 0.3 s settle after a BLOCK. An aborted back-off keeps its reference: the next try
+  only reverses the rest (never more than 40 ticks + coast in all). The stack counts as back at the kicker when the
+  indexer is within 5 ticks of where it was before the back-off; if RB cannot bring it back within 0.6 s of feeding
+  (a jam) = FAULT "FEED STUCK" (closes, Y clears) and the robot still counts as maybe loaded (never "empty"). Open: any lost gate stops the kicker AND
   the indexer in the same loop; the blocker stays open up to 1.0 s (a steering correction / a ball's dip does not cost
   a full re-open), then closes. B / pose lost / out of range / a fault = close at once. A ball out = a flywheel dip
   (`DipDetector`, as ShootControl). A ball known at the kicker (the stack stalled there during storage) must give a
@@ -259,13 +262,19 @@ Details:
 * CLOSING: kicker + indexer stopped first; BLOCK only after the kicker command, the indexer encoder AND the flywheel
   dips have been still for 0.3 s; both indexer directions stay off while backing off / opening / paused / closing and
   for 0.3 s after the BLOCK. The kicker has no feedback: the 0.3 s after its command covers its coast (sim: 0.15 s).
-* STOP / crash (`LR1TeleOpBase` finally): the SDK interrupts the OpMode thread on STOP, so the finally first saves
-  and CLEARS the interrupt flag (the Lynx writes go out, nothing is cut short; `logic/StillWait`: no interruptible
-  sleep, one absolute deadline) and restores it at the very end. Every motor and the kicker off at once; if the
-  blocker was open it BLOCKs only once the indexer encoder has been still for 0.3 s (at most 0.35 s, then BLOCK
-  anyway); a closed blocker is BLOCKed at once. Then the turret settle (0.3 s, 0.1 s after a blocker wait) and the
-  localizer / log close: about 0.45 s + close time, under the SDK's 900 ms stop watchdog. LR1 AUTO's finally does the
-  same for its turret settle. VERIFY with a ball in flight on the bench.
+* **STOP does NOT close the blocker.** Checked in the SDK 12.0.0 bytecode: on a Driver Station STOP,
+  `OpModeManagerImpl.callActiveOpModeStop()` first blocks "dangerous" hub writes (servo positions, non-zero motor
+  power), runs the hub FAILSAFE (motors off, every servo's PWM OFF) and only then interrupts the OpMode; a servo
+  write from our `finally` is NACKed (`CANCELLED_FOR_SAFETY`). So the blocker goes LIMP wherever it is at STOP. The
+  `finally` (`LR1TeleOpBase.shutdown`, one 0.60 s deadline of the SDK's 900 ms) only: zero powers, the turret settle
+  READ for the zero carry-over (reads still work; 0.1-0.3 s, skipped when the budget is short), the log close and
+  the localizer close on a helper thread waited for at most what is left (a hanging VisionPortal never holds STOP).
+  The feed-still wait + BLOCK runs only when writes still go out (an exception inside the OpMode). In the match the
+  blocker is closed by the software sequence (B, aim lost, pose lost, faults) - never by STOP.
+* **BENCH CHECK (coach):** with the blocker RETRACTED and a ball on the kicker, press STOP: the goBILDA blocker servo
+  loses PWM and goes limp - does the crank fall toward BLOCK or stay open, can a ball in flight / the stack push it,
+  does anything pinch or jam? Repeat with the blocker at BLOCK and a packed stack (does the stack push the limp pin
+  open?). Decide from that whether the driver must press B (blocker closed) before STOP at the end of a match.
 * After the back-off the top ball is out of the kicker's reach: nothing leaves until RB pushes the stack forward.
 * "Balls may be inside" (scoop DEPLOY needs HOLD A): set at the start (unknown), by RB storage and by RT; cleared only
   by STACK EMPTY (1 s of RB with the blocker open and no ball). Ejecting (LT / LB) does NOT clear it (nothing proves the
@@ -339,7 +348,8 @@ the old map only):
   step that grows past 0.8 A = two balls (rejected at held 2-3). With 0 held, 0.3 s of free running = "0 for now".
 * **Pose unhealthy / not set:** robot-centric drive, rumble, no auto-aim, no shooting (the old "manual aim" fallback
   is `TeleOpConfig.manualFallbackEnabled`, default OFF).
-* Safety as everywhere: `stopAll` (best effort per device: kicker + indexer -> motors -> blocker BLOCK at once) +
+* Safety as everywhere: `stopAll` (best effort per device: kicker + indexer -> motors -> blocker BLOCK at once - after a
+  Driver Station STOP the SDK refuses that BLOCK, its failsafe turns the servo PWM off: see the BENCH CHECK above) +
   vision portal close in finally (VERIFY on the bench with a ball in flight that the immediate BLOCK after the feed
   stop never pinches it), kicker + indexer before the blocker in every loop, Turret / Shooter / MotorGuard subsystems, no NaN command (unit tested), currents only when needed
   (turret every loop while powered or in the slow zone, indexer / rollers while running, shooter every 5th), battery
@@ -360,7 +370,8 @@ TeleOp VERIFY on the robot / field:
   trips while accelerating?).
 * Scoop positions (`SCOOP_*_POS`, servo tester) - the scoop parts are being printed.
 * That Pedro leaves field coordinates in the Pinpoint after AUTO (else HOLD A in INIT on the start mark).
-* STOP with a ball in flight (bench): the blocker closes right after the feed stops - it must never pinch a ball.
+* STOP with a ball in flight (bench): the SDK failsafe leaves the blocker LIMP (it is NOT closed by our code) - the
+  BENCH CHECK above.
 * Ready band: log getVelocity at a steady 2600 RPM; TODO decide on a 0.1 s mean speed (LR1Config).
 * Pinpoint velocity frame (the shot lead assumes FIELD-frame getVelX / getVelY): LR1 Localization + AprilTag Test, no
   tag in view, push the robot SIDEWAYS at a fixed heading, then again at a heading 90 deg different - the "Pinpoint

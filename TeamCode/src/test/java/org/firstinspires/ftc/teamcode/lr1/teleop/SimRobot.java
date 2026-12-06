@@ -199,6 +199,15 @@ class SimRobot {
             }
         }
         double ds = free * dt / cfg.indexerTicksPerMm;
+        // a jam: the stack cannot get further forward than idxForwardLimit (encoder ticks)
+        boolean jam = false;
+        if (Double.isFinite(idxForwardLimit) && ds > 0) {
+            double allowed = Math.max(0, (idxForwardLimit - idxTicks) / cfg.indexerTicksPerMm);
+            if (ds > allowed) {
+                ds = allowed;
+                jam = true;
+            }
+        }
         if (atNip && sent > 0) {
             atNip = false;
             balls.add(0.0);
@@ -207,6 +216,10 @@ class SimRobot {
         boolean kicking = (o.kicker != 0 || (coast && kickerMoving())) && retracted && !blockerStuck;
         boolean moved = moveBalls(ds, kicking);
         boolean stalled = (sent > 0 && !balls.isEmpty() && !moved) || (sent == 0 && !moved && !balls.isEmpty());
+        if (jam) {
+            stalled = ds <= 1e-9;
+            free = ds * cfg.indexerTicksPerMm / dt;
+        }
         idxVel = stalled ? 0 : free;
         if (t < edgeStepUntil && sent > 0) {
             idxVel *= 0.9;
@@ -272,6 +285,8 @@ class SimRobot {
     boolean kickerOn = false;
     /** the blocker pin does not move (servo / linkage failure): nothing passes */
     boolean blockerStuck = false;
+    /** the indexer (and the stack) cannot move forward past this encoder count (NaN = no jam) */
+    double idxForwardLimit = Double.NaN;
     double kickerOffT = -1e9, lastFeedMoveT = -1e9;
 
     boolean kickerMoving() {

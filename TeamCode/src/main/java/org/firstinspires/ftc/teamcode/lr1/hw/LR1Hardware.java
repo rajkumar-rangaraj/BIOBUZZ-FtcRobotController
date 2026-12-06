@@ -252,7 +252,9 @@ public class LR1Hardware {
      * BLOCK - the pin never moves while the kicker or indexer is still commanded to push a ball. The scoop keeps its
      * PWM only when it was commanded to STOW and has had time to get there (resting); anywhere else (mid-swing,
      * deployed, unknown) its PWM goes OFF so it never keeps driving after a stop or a crash. Best effort per device
-     * (review 1 Dec #9): one command that throws (a disconnected hub) never skips the others.
+     * (review 1 Dec #9): one command that throws (a disconnected hub) never skips the others. After a Driver Station
+     * STOP the SDK refuses the servo writes ({@link #dangerousWritesBlocked()}); its hub failsafe has already stopped
+     * the motors and turned the servo PWM off.
      */
     public void stopAll() {
         stopAll(true);
@@ -279,11 +281,27 @@ public class LR1Hardware {
     }
 
     /**
+     * true = the SDK refuses "dangerous" hub writes now (servo positions, non-zero motor power): SDK 12 sets this in
+     * OpModeManagerImpl.callActiveOpModeStop() BEFORE stop() interrupts the OpMode, right after the hub failsafe
+     * (motors off, servo PWM off); LynxModule.sendCommand then NACKs them with CANCELLED_FOR_SAFETY. Zero power, motor
+     * modes and every read still go through. Unknown (other SDK) = true.
+     */
+    public static boolean dangerousWritesBlocked() {
+        try {
+            return com.qualcomm.robotcore.eventloop.opmode.OpModeManagerImpl.shouldPreventDangerousHardwareAccess();
+        } catch (Throwable e) {
+            return true;
+        }
+    }
+
+    /**
      * After {@code stopAll(false)} with the blocker RETRACTED: wait until the indexer encoder has been still
      * (< 20 ticks/s) for {@code stillS} - the kicker has no feedback, so the same wait covers its coast - then BLOCK.
      * Never longer than {@code maxS} (one absolute deadline; the OpMode must finish stopping, then it BLOCKs anyway).
-     * The STOP interrupt does not cut the wait short ({@link StillWait}: no interruptible sleep, the flag is cleared
-     * so the Lynx writes go out); the caller restores the interrupt at the very end.
+     * The interrupt does not cut the wait short ({@link StillWait}: no interruptible sleep, the flag is cleared);
+     * the caller restores it at the very end. ONLY useful while {@link #dangerousWritesBlocked()} is false (a crash /
+     * an exception inside the OpMode): after a Driver Station STOP the BLOCK write is refused by the SDK - the hub
+     * failsafe has already turned the servo PWM off (the blocker goes limp where it is).
      *
      * @return true = an interrupt arrived meanwhile (restore it when done)
      */

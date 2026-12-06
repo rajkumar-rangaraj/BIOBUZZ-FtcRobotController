@@ -53,7 +53,8 @@ import java.util.Locale;
  *       interlock lost = close at once. A dip (DipDetector, as ShootControl) = a ball out. A ball known at the kicker
  *       (the stack stalled there during storage) must give a dip within {@link #firstDipS} of kicker-running time,
  *       counted only once the indexer has brought the backed-off ball forward again:
- *       none = RETRACT + dwell again once, then FAULT "BLOCKER?" (closes, Y clears). {@link #emptyKickS} of kicking
+ *       none = RETRACT + dwell again once, then FAULT "BLOCKER?" (closes, Y clears). A backed-off stack that RB
+ *       cannot bring back to the kicker within {@link #returnTimeoutS} = FAULT "FEED STUCK" (stays "maybe loaded"). {@link #emptyKickS} of kicking
  *       with RB held and no dip = the stack is empty: close, no reopen until RB or X is pressed again;</li>
  *   <li>CLOSING: kicker and indexer stopped first; BLOCK only once the kicker command, the indexer encoder AND the
  *       flywheel dips have been still for {@link #closeStillS}; both indexer directions stay off while backing off,
@@ -87,6 +88,10 @@ public class DriverMapLogic implements TeleOpBrain {
     public double scoopOverrideS = 1.0;
     /** every open gate must pass this long in a row before a back-off / opening starts */
     public double gateOkS = 0.15;
+    /** RB-held feeding time allowed to bring a backed-off stack back to the kicker (normally ~0.1 s), then FEED STUCK */
+    public double returnTimeoutS = 0.6;
+    /** the stack counts as back at the kicker this close to where it was before the back-off (ticks) */
+    public double returnTolTicks = 5;
 
     public final TeleOpConfig cfg;
     public final FieldConstants.Alliance alliance;
@@ -113,10 +118,11 @@ public class DriverMapLogic implements TeleOpBrain {
     private boolean rtArmed, ltArmed, rbArmed, lbArmed, upArmed, downArmed, leftArmed, rightArmed;
     private double sticksIdleSince = Double.NaN, driveOffsetRad = 0, shooterRpmCmd = 0, turretTargetDeg = Double.NaN;
     private Gate gate = Gate.CLOSED;
-    private double gateT = 0, backOffStart = Double.NaN, lastMoveT = -1e9, lastDipT = -1e9, pausedSince = Double.NaN;
+    private double gateT = 0, lastMoveT = -1e9, lastDipT = -1e9, pausedSince = Double.NaN;
     private double idxRunSince = Double.NaN, idxStallSince = Double.NaN, lastClearT = -1e9, noteT = -1e9;
     private double lastKicker = 0, lastIndexer = 0, closedT = -1e9, packedT = -1e9, yDownT = Double.NaN;
-    private double feedOkSince = Double.NaN, fwdRef = Double.NaN;
+    private double feedOkSince = Double.NaN, backOffRef = Double.NaN, returnS = 0;
+    private boolean lastRbWant = false;
     private double lastT = Double.NaN, kickRunS = 0, kickSinceDipS = 0;
     private int tries = 0, shots = 0;
     private String gateFault = "", interlock, note = null;
@@ -436,19 +442,22 @@ public class DriverMapLogic implements TeleOpBrain {
         if (lastKicker != 0 || lastIndexer != 0 || idxMoving) {
             lastMoveT = t;
         }
-        // after a back-off the top ball is out of the kicker's reach until the indexer brought it forward again
-        if (backedOff && Double.isFinite(in.idxTicks) && Double.isFinite(fwdRef)
-                && in.idxTicks - fwdRef >= LR1Config.INDEXER_BACKOFF_TICKS) {
+        // after a back-off the top ball is out of the kicker's reach until the indexer brought the stack back to where
+        // it was before the back-off (backOffRef, kept across aborted tries: only the rest is ever reversed)
+        if (Double.isFinite(backOffRef) && Double.isFinite(in.idxTicks)
+                && in.idxTicks >= backOffRef - returnTolTicks) {
             backedOff = false;
-            fwdRef = Double.NaN;
+            backOffRef = Double.NaN;
+            returnS = 0;
         }
         boolean ballReachable = !backedOff;
-        if (gate == Gate.OPEN && lastKicker != 0) {
-            if (ballReachable) {
-                kickRunS += dt;                             // the first-dip clock runs only while a ball can leave
-            }
+        if (gate == Gate.OPEN && lastRbWant && backedOff) {
+            returnS += dt;                                  // RB tries to bring the stack back to the kicker
+        }
+        if (gate == Gate.OPEN && lastKicker != 0 && ballReachable) {
+            kickRunS += dt;                                 // the first-dip clock runs only while a ball can leave
             if (lastRbFeed) {
-                kickSinceDipS += dt;
+                kickSinceDipS += dt;                        // "empty" only once the stack is back at the kicker
             }
         }
         if (feedOk) {
@@ -471,7 +480,9 @@ public class DriverMapLogic implements TeleOpBrain {
                     if (backedOff) {
                         enter(Gate.OPENING, t);             // still backed off from the last try: no second back-off
                     } else {
-                        backOffStart = in.idxTicks;
+                        if (Double.isNaN(backOffRef)) {
+                            backOffRef = in.idxTicks;       // an aborted try keeps its reference
+                        }
                         enter(Gate.BACK_OFF, t);
                     }
                 }
@@ -479,10 +490,9 @@ public class DriverMapLogic implements TeleOpBrain {
             case BACK_OFF:
                 if (!keepOpen) {
                     enter(Gate.CLOSED, t);                  // the blocker never left BLOCK
-                } else if (Double.isFinite(in.idxTicks) && Double.isFinite(backOffStart)
-                        && backOffStart - in.idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS) {
+                } else if (Double.isFinite(in.idxTicks) && Double.isFinite(backOffRef)
+                        && backOffRef - in.idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS) {
                     backedOff = true;
-                    fwdRef = in.idxTicks;
                     // readiness again before RETRACT (review 1 #6): else stay BLOCKED (backed off) and start over
                     enter(readyNow && shotGeomOk ? Gate.OPENING : Gate.CLOSED, t);
                 } else if (t - gateT >= LR1Config.BLOCKER_BACKOFF_TIMEOUT_S) {
@@ -500,6 +510,7 @@ public class DriverMapLogic implements TeleOpBrain {
                     idxStallSince = Double.NaN;
                     kickRunS = 0;
                     kickSinceDipS = 0;
+                    returnS = 0;
                     firstDipPending = ballAtTop;
                     o.rumbleMs = Math.max(o.rumbleMs, 100);   // "shoot now"
                 }
@@ -512,6 +523,11 @@ public class DriverMapLogic implements TeleOpBrain {
                 }
                 if (hardClose) {
                     enter(Gate.CLOSING, t);
+                } else if (backedOff && returnS >= returnTimeoutS) {
+                    // the stack does not come back to the kicker: a jam - NOT an empty robot (stackMaybe stays)
+                    gateFault = "FEED STUCK: RB could not bring the stack back to the kicker - jam? (Y clears)";
+                    enter(Gate.FAULT_CLOSING, t);
+                    o.rumbleMs = Math.max(o.rumbleMs, 800);
                 } else if (firstDipPending && kickRunS >= firstDipS) {
                     tries++;
                     if (tries > 1) {
@@ -602,6 +618,7 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         o.indexer = idx;
         lastRbFeed = rbFeed;
+        lastRbWant = gate == Gate.OPEN && rb && !lb && o.kicker != 0;
 
         // ---------- rollers (manual; off while the scoop swings) ----------
         boolean rollersOk = in.hasRollers && in.rollerFault == null && !scoopBusy;

@@ -11,6 +11,8 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.localization.LR1Localizer;
 import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
 import org.firstinspires.ftc.teamcode.lr1.logic.HoldToConfirm;
+import org.firstinspires.ftc.teamcode.lr1.logic.ShutdownBudget;
+import org.firstinspires.ftc.teamcode.lr1.logic.StillWait;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretZeroMemory;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShotTable;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.ProtectedMotor;
@@ -51,30 +53,45 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         try {
             runTeleOp();
         } finally {
-            // STOP interrupts this thread (SDK): save + clear the flag so the waits below are not cut short and the
-            // Lynx writes go out; restore it at the very end. Budget (msStuckDetectStop 900 ms): blocker wait <= 0.35 s
-            // + turret settle 0.3 s (0.1 s after a blocker wait) + loc / log close
-            boolean interrupted = Thread.interrupted();
-            try {
-                // feed first, every motor off at once, scoop safe; the blocker: BLOCK at once unless it was open -
-                // then only once the indexer has been still for 0.3 s (max 0.35 s; a coasting ball is never pinched)
-                hw.stopAll(!blockerOpen);
-                if (blockerOpen) {
-                    interrupted |= hw.blockWhenFeedStill(0.30, 0.35);
+            shutdown();
+        }
+    }
+
+    /**
+     * End of the OpMode, one deadline (SDK 12 gives stop() 900 ms): 0.60 s in all, 0.20 s of it reserved for the log
+     * and the localizer close. What the SDK already did on a Driver Station STOP (bytecode of RobotCore / Hardware
+     * 12.0.0): OpModeManagerImpl.callActiveOpModeStop() blocks "dangerous" hub writes (servo positions, non-zero
+     * power), runs the hub FAILSAFE (motors off, servo PWM OFF) and only then interrupts this thread. So after a STOP
+     * nothing here can move the blocker: it goes limp wherever it is (BENCH CHECK in README_LR1.md). The feed-still
+     * wait + BLOCK only runs when writes still go out (a crash inside the OpMode).
+     */
+    private void shutdown() {
+        boolean interrupted = Thread.interrupted();         // the waits below must not be cut short
+        ShutdownBudget budget = new ShutdownBudget(StillWait.SYSTEM, 0.60, 0.20);
+        try {
+            boolean canCommand = !LR1Hardware.dangerousWritesBlocked();
+            // feed first, every motor off (zero power is never refused), scoop safe; BLOCK at once unless it was open
+            hw.stopAll(!blockerOpen);
+            if (blockerOpen && canCommand) {
+                double w = budget.grant(0.35, 0.05);
+                interrupted |= hw.blockWhenFeedStill(0.30, w);   // w = 0: BLOCK at once
+            }
+            if (turret != null) {                           // reads only (allowed after STOP): the zero carry-over
+                double w = budget.grant(blockerOpen ? 0.10 : 0.30, 0.04);
+                if (w > 0) {
+                    interrupted |= turret.settleAndRemember(hw::refresh, w);
                 }
-                if (turret != null) {                       // the zero for the next OpMode = a settled reading
-                    interrupted |= turret.settleAndRemember(hw::refresh, blockerOpen ? 0.1 : 0.3);
-                }
-                if (loc != null) {
-                    loc.close();                            // the vision portal on every exit (review 1 Dec #9)
-                }
-                if (log != null) {
-                    log.close();
-                }
-            } finally {
-                if (interrupted || Thread.interrupted()) {
-                    Thread.currentThread().interrupt();
-                }
+            }
+            if (log != null) {
+                log.close();
+            }
+            if (loc != null) {                              // VisionPortal.close() may hang: bounded, on a helper
+                LR1Localizer l = loc;
+                ShutdownBudget.runBounded(l::close, budget.remainingS(), "lr1-localizer-close");
+            }
+        } finally {
+            if (interrupted || Thread.interrupted()) {
+                Thread.currentThread().interrupt();
             }
         }
     }
