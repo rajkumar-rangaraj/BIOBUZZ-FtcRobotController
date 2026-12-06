@@ -26,6 +26,8 @@ public class ScoopControl {
     private double stateT = 0, lastPressT = -1e9;
     /** a refusal message is shown this long (s), then cleared (review 4 #5) */
     public static final double REFUSED_SHOW_S = 2.0;
+    /** false = one press toggles (DriverMapLogic: A); true = two presses within scoopDoublePressS (TeleOpLogic) */
+    public boolean doublePress = true;
     private String refused = "";
     private double refusedT = -1e9;
 
@@ -56,7 +58,7 @@ public class ScoopControl {
         if (!pressed) {
             return out;
         }
-        if (t - lastPressT > cfg.scoopDoublePressS) {
+        if (doublePress && t - lastPressT > cfg.scoopDoublePressS) {
             lastPressT = t;                                  // first press: wait for the second
             return out;
         }

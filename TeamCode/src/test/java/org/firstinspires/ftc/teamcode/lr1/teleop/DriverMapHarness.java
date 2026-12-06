@@ -1,0 +1,141 @@
+package org.firstinspires.ftc.teamcode.lr1.teleop;
+
+import org.firstinspires.ftc.teamcode.lr1.logic.ShotTable;
+import org.firstinspires.ftc.teamcode.lr1.logic.TurretGuard;
+
+import java.util.function.Consumer;
+
+/** drives DriverMapLogic against a SimRobot (the TeleOpLogic sim), one 20 ms loop per {@link #step} */
+class DriverMapHarness {
+    final TeleOpConfig cfg;
+    final SimRobot sim;
+    final DriverMapLogic logic;
+    final FieldConstants.Alliance alliance;
+    final TeleOpLogic.Inputs in = new TeleOpLogic.Inputs();
+    TeleOpLogic.Outputs out;
+    /** runs after the sim filled the inputs (faults the sim has no model for) */
+    Consumer<TeleOpLogic.Inputs> extra = i -> { };
+    int poseResets = 0, clears = 0, turretClears = 0, opened = 0;
+    final java.util.List<String> gateLog = new java.util.ArrayList<>();
+    private boolean wasOpen = false;
+    private DriverMapLogic.Gate lastGate = DriverMapLogic.Gate.CLOSED;
+
+    DriverMapHarness(FieldConstants.Alliance alliance, boolean warmUp) {
+        this.cfg = new TeleOpConfig();
+        this.alliance = alliance;
+        this.sim = new SimRobot(cfg);
+        FieldConstants.Pose s = FieldConstants.start(alliance);
+        sim.x = s.x;
+        sim.y = s.y;
+        sim.h = s.headingRad;
+        this.logic = new DriverMapLogic(alliance, cfg, ShotTable.lr1());
+        if (warmUp) {
+            step();
+        }
+    }
+
+    DriverMapHarness() {
+        this(FieldConstants.Alliance.RED, true);
+    }
+
+    TeleOpLogic.Outputs step() {
+        sim.inputs(in);
+        extra.accept(in);
+        out = logic.update(in);
+        if (out.resetPoseToStart) {
+            poseResets++;
+            FieldConstants.Pose s = FieldConstants.start(alliance);
+            sim.x = s.x;
+            sim.y = s.y;
+            sim.h = s.headingRad;
+        }
+        if (out.clearFaults) {
+            clears++;
+            sim.idxGuard.reset();
+        }
+        if (out.clearTurretFault) {
+            turretClears++;
+            sim.turretFault = TurretGuard.Fault.NONE;
+        }
+        if (logic.gate() != lastGate) {
+            lastGate = logic.gate();
+            gateLog.add(String.format(java.util.Locale.US, "%.2f %s", sim.t, lastGate));
+        }
+        boolean open = logic.gate() == DriverMapLogic.Gate.OPEN;
+        if (open && !wasOpen) {
+            opened++;
+        }
+        wasOpen = open;
+        sim.rangeIn = logic.solver.distanceIn;
+        sim.step(out, out.shooterRpm);
+        return out;
+    }
+
+    void run(double seconds) {
+        int n = (int) Math.round(seconds / sim.dt);
+        for (int i = 0; i < n; i++) {
+            step();
+        }
+    }
+
+    boolean runUntil(double maxS, java.util.function.BooleanSupplier done) {
+        int n = (int) Math.round(maxS / sim.dt);
+        for (int i = 0; i < n; i++) {
+            step();
+            if (done.getAsBoolean()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** n balls already stored in the stack (top one at the kicker) */
+    void preload(int n) {
+        sim.balls.clear();
+        for (int i = 0; i < n; i++) {
+            sim.balls.add(sim.topMm() - i * cfg.ballPitchMm);
+        }
+    }
+
+    void tap(String button) {
+        set(button, true);
+        step();
+        set(button, false);
+        step();
+    }
+
+    void set(String button, boolean v) {
+        switch (button) {
+            case "a": in.a = v; break;
+            case "b": in.b = v; break;
+            case "x": in.x = v; break;
+            case "y": in.y = v; break;
+            case "lb": in.lb = v; break;
+            case "rb": in.rb = v; break;
+            case "up": in.up = v; break;
+            case "down": in.down = v; break;
+            case "left": in.left = v; break;
+            case "right": in.right = v; break;
+            case "back": in.back = v; break;
+            case "start": in.start = v; break;
+            case "l3": in.l3 = v; break;
+            case "r3": in.r3 = v; break;
+            default: throw new IllegalArgumentException(button);
+        }
+    }
+
+    boolean warning(String part) {
+        for (String w : out.warnings) {
+            if (w.contains(part)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** aim mode on, wait until the blocker is open (false = it did not open in maxS) */
+    boolean aimAndOpen(double maxS) {
+        tap("x");
+        return runUntil(maxS, () -> logic.gate() == DriverMapLogic.Gate.OPEN);
+    }
+}

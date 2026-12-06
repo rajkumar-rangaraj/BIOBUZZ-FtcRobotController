@@ -18,8 +18,9 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Shooter;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
 
 /**
- * LR1 competition TeleOp (one driver, gamepad 1; layout in {@link TeleOpLogic} and README_LR1.md). This class only
- * moves values between the hardware and {@link TeleOpLogic} (pure, unit tested):
+ * LR1 competition TeleOp (one driver, gamepad 1; layout in {@link DriverMapLogic} and README_LR1.md). This class only
+ * moves values between the hardware and the driver map ({@link #USE_DRIVER_MAP}: {@link DriverMapLogic}, else the old
+ * {@link TeleOpLogic}; both pure, unit tested):
  * <ul>
  *   <li>loop: clear the bulk cache (MANUAL), update the localizer, read inputs, run the logic, write the outputs in
  *       the safe order: kicker + indexer FIRST, the blocker LAST;</li>
@@ -32,6 +33,9 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
  * calibration + start pose (otherwise the Pinpoint keeps the pose it has, e.g. from AUTO - VERIFY).
  */
 public abstract class LR1TeleOpBase extends LinearOpMode {
+    /** true = the 5 Dec driver map ({@link DriverMapLogic}); false = the old map ({@link TeleOpLogic}) */
+    public static final boolean USE_DRIVER_MAP = true;
+
     protected abstract FieldConstants.Alliance alliance();
 
     private LR1Hardware hw;
@@ -67,7 +71,8 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         indexer.guard.stallPower = LR1Config.INDEXER_STALL_POWER;
         ProtectedMotor rollers = new ProtectedMotor(LR1Config.ROLLERS, hw.rollers);
         loc = LocalizerProvider.create(hw, turret, alliance());
-        TeleOpLogic logic = new TeleOpLogic(alliance(), cfg, ShotTable.lr1());
+        TeleOpBrain logic = USE_DRIVER_MAP ? new DriverMapLogic(alliance(), cfg, ShotTable.lr1())
+                : new TeleOpLogic(alliance(), cfg, ShotTable.lr1());
         TeleOpLogic.Inputs in = new TeleOpLogic.Inputs();
         if (hw.blocker != null) {
             hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
@@ -95,11 +100,11 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 gamepad1.rumble(300);
             }
             telemetry.addLine("LR1 TeleOp " + alliance() + "  - one driver, gamepad 1");
-            for (String l : TeleOpLogic.gamepadDiagram()) {
+            for (String l : USE_DRIVER_MAP ? DriverMapLogic.gamepadDiagram() : TeleOpLogic.gamepadDiagram()) {
                 telemetry.addLine(l);
             }
-            telemetry.addLine("INIT: HOLD X 1 s = turret ON THE MARK (zero, only if none)   HOLD A 1 s = robot STILL "
-                    + "on the start mark (IMU calibration + start pose)");
+            telemetry.addLine("INIT: HOLD X 1 s = turret ON THE MARK (zero)");
+            telemetry.addLine("INIT: HOLD A 1 s = robot STILL on the start mark (pose)");
             telemetry.addData("Turret", !turret.present() ? "missing" : turret.zeroCarried() ? String.format(
                     java.util.Locale.US, "zero carried from AUTO / earlier OpMode (encoder moved %.1f deg since)",
                     TurretZeroMemory.lastCarryDiffDeg()) : turret.zeroed() ? "zeroed" : "NOT ZEROED - turn onto the mark, HOLD X"
@@ -107,7 +112,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             telemetry.addData("Pose", "%.1f, %.1f in  %.0f deg  %s  (%s)", loc.xIn(), loc.yIn(),
                     Math.toDegrees(loc.headingRad()), loc.isHealthy() ? "healthy" : "UNHEALTHY", PoseSession.source());
             if (!PoseSession.valid()) {
-                telemetry.addLine("!! POSE NOT SET: robot on the start mark, HOLD A (else robot-centric, no auto-aim)");
+                telemetry.addLine("!! POSE NOT SET: robot on the start mark, HOLD A (else robot-centric, no aim)");
             }
             telemetry.addData("Start mark", FieldConstants.start(alliance()).toString());
             telemetry.addData("Localizer", loc.status());
@@ -199,7 +204,8 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             // ---------- one-shot requests ----------
             if (out.resetPoseToStart) {
                 loc.resetToStart();
-                PoseSession.markValid("pose reset on the start mark (L3 + R3)");
+                PoseSession.markValid(USE_DRIVER_MAP ? "pose reset on the start mark (START hold)"
+                        : "pose reset on the start mark (L3 + R3)");
             }
             if (out.clearFaults) {
                 shooter.resetFault();
@@ -264,15 +270,14 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             }
 
             // ---------- log + telemetry ----------
-            ShotSolver s = logic.solver;
+            ShotSolver s = logic.solver();
             // every loop while a volley runs (dips / baseline per loop, review 4 #6), else every 2nd
-            if (loop % 2 == 0 || logic.shoot.active()) {
+            if (loop % 2 == 0 || logic.busy()) {
+                Object[] x = logic.logTail();               // shoot, held, intake, shots, dip, dipBaseValid, gate
                 log.row(t, loopMs, in.poseX, in.poseY, Math.toDegrees(in.heading), in.poseHealthy ? 1 : 0,
                         s.realDistanceIn, s.distanceIn, in.turretDeg, logic.turretTargetDeg(), in.shooterRpm,
-                        out.shooterRpm, in.shooterReady ? 1 : 0, logic.aimed() ? 1 : 0, logic.shoot.seq.state(),
-                        logic.held(), logic.intake.status(), out.kicker, indexer.lastOut(), rollers.lastOut(),
-                        logic.intake.g407.shots(), logic.shoot.dip() ? 1 : 0, logic.shoot.dipBaselineValid() ? 1 : 0,
-                        logic.shotProblem() == null ? "" : logic.shotProblem());
+                        out.shooterRpm, in.shooterReady ? 1 : 0, logic.aimed() ? 1 : 0, x[0], x[1], x[2],
+                        out.kicker, indexer.lastOut(), rollers.lastOut(), x[3], x[4], x[5], x[6]);
             }
             if (loop % cfg.telemetryEvery == 0) {
                 for (String w : out.warnings) {

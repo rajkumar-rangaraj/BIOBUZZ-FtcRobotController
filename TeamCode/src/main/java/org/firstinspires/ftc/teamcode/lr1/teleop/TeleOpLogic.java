@@ -45,7 +45,7 @@ import java.util.Locale;
  * Every button that is already held when the TeleOp starts must be released first. While START is held, nothing
  * else reacts (START + A / B are the Driver Station's gamepad-assignment chords).
  */
-public class TeleOpLogic {
+public class TeleOpLogic implements TeleOpBrain {
     /** one loop of inputs; NaN = not available */
     public static class Inputs {
         public double t;
@@ -607,6 +607,22 @@ public class TeleOpLogic {
 
     public int held() {
         return intake.g407.held();
+    }
+
+    @Override
+    public ShotSolver solver() {
+        return solver;
+    }
+
+    @Override
+    public Object[] logTail() {
+        return new Object[]{shoot.seq.state(), held(), intake.status(), intake.g407.shots(), shoot.dip() ? 1 : 0,
+                shoot.dipBaselineValid() ? 1 : 0, shotProblem == null ? "" : shotProblem};
+    }
+
+    @Override
+    public boolean busy() {
+        return shoot.active();
     }
 
     /** gamepad layout for the INIT screen */
