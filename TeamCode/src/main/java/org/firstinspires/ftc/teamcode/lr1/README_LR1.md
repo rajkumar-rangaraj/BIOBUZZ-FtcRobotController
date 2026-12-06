@@ -250,7 +250,9 @@ Details:
 * Blocker sequence (as `BlockerSequence`, with manual feeding): indexer back-off (40 ticks, 0.5 s timeout = BLOCKER
   fault), readiness checked again (fails = BLOCKED, still backed off: the next try skips the back-off - the stack never
   walks down; the flag clears once the indexer brought it 40 ticks forward again), RETRACT, 0.71 s dwell, then the
-  kicker. No new opening during the 0.3 s settle after a BLOCK. An aborted back-off keeps its reference: the next try
+  kicker. Round 30: a saved back-off is used only while the stack still has its clearance (RB may have pushed it
+  forward since): else a fresh BACK_OFF first (the reference is kept: only the missing clearance is reversed). No new
+  opening during the 0.3 s settle after a BLOCK. An aborted back-off keeps its reference: the next try
   only reverses the rest (never more than 40 ticks + coast in all). The stack counts as back at the kicker when the
   indexer is within 5 ticks of where it was before the back-off; a stack that does not come back (a jam) is caught by
   the FEED STUCK rule below (closes, Y clears) and the robot still counts as maybe loaded (never "empty"). The
@@ -326,7 +328,8 @@ Details:
   Round 29: the credit is the time between the reading's own READ stamp and the previous reading's (or the start of
   its powered segment), at most 0.1 s per reading - not the loop time, so a stalled loop after the shutoff adds
   nothing. STACK EMPTY waits while the pull's tail is unresolved (an unjudged reading pending): the tail is processed
-  first (a judged reading resolves it; else the distance restarts). The reverse-start
+  first (a judged reading resolves it; else the distance restarts). Round 30: the dwell credit belongs to the reading - a
+  GENTLE-pull reading (its own commanded power) is credited once, even when it arrives after RB was released. The reverse-start
   taper exemption ends after 3 readings really turning forward (> 5 % of the free speed; standing does not count). Any
   OUTWARD roller motion (LT eject applied) restarts the STACK EMPTY window, incl. a fresh full gentle pull. Round 25:
   an inward reading with a current but no paired speed is UNKNOWN: "maybe loaded" at once (before that loop's scoop

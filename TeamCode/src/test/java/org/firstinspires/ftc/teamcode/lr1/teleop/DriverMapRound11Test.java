@@ -55,7 +55,7 @@ public class DriverMapRound11Test {
         double t0 = s.sim.t, ticks0 = s.sim.idxTicks;
         s.in.rb = true;
         assertTrue(s.runUntil(4, () -> s.logic.emptyCreditTicks() > 0));
-        return new double[]{s.sim.t - t0, s.sim.idxTicks - ticks0};
+        return new double[]{s.sim.t - t0, s.sim.idxTicks - ticks0, s.logic.rollerDwellS()};
     }
 
     /** #3 (round 10 dwell): forward travel earns no credit before the rollers ran gripToNipS, then it does */
@@ -64,6 +64,9 @@ public class DriverMapRound11Test {
         double[] withDwell = creditDelay(0.3), none = creditDelay(0);
         assertTrue("travel " + withDwell[1] + " ticks before any credit", withDwell[1] >= 100);
         assertTrue("credit starts later with the dwell: " + withDwell[0] + " vs " + none[0],
-                withDwell[0] >= none[0] + 0.25);
+                withDwell[0] > none[0]);
+        // (round 30: the dwell may also be earned while the stack returns from its back-off - real rolling) the
+        // first credit comes only once the rollers rolled in the full gripToNipS
+        assertTrue("dwell at the first credit " + withDwell[2], withDwell[2] >= 0.3 - 1e-9);
     }
 }

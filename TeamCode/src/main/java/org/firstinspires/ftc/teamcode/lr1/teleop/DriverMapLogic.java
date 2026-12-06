@@ -802,6 +802,15 @@ public class DriverMapLogic implements TeleOpBrain {
         if (pulledPower < 0) {
             resetEmpty();
         }
+        // round 30: the dwell credit belongs to the SAMPLE - a reading of a GENTLE pull (its own commanded power, taken
+        // under inward power, turning in) is credited once, by its own read interval, even when it arrives after RB
+        // was released (the window's own reset rules still apply: a new window starts at 0)
+        if (sampleTurningIn && key == powerKey(cfg.feedRollerPower) && (gate == Gate.OPEN || gate == Gate.CLOSING)) {
+            emptyRollRawS += dwellCredit;                   // turning in (judged or not)
+            if (judgedIn) {
+                emptyRollS += dwellCredit;                  // round 24: CLEAN dwell - only judged readings
+            }
+        }
         // STACK EMPTY by distance: only travel beyond the highest verified position counts (RB feeding, back at the
         // kicker, not below where LB took the stack from); any rocking / standing still adds nothing. A ball left in
         // the rollers' grip: the distance only starts counting once the rollers have run gripToNipS in this window
@@ -814,13 +823,6 @@ public class DriverMapLogic implements TeleOpBrain {
             // round 29: the credit is the time between this reading's own READ stamp and the previous reading's (or the
             // start of its powered segment, whichever is later) - not the loop time: a stalled loop after the shutoff
             // adds nothing (unstamped readings: the loop time)
-            if (sampleTurningIn) {
-                double credit = dwellCredit;
-                emptyRollRawS += credit;                    // turning in (judged or not)
-                if (judgedIn) {
-                    emptyRollS += credit;                   // round 24: CLEAN dwell - only judged readings
-                }
-            }
             // NO rollers at all: nothing can be in their grip - the wait counts as met. FAULTED rollers: a ball may be
             // stuck in their grip - the wait is never met (no STACK EMPTY until they work again and a clean window ends).
             // Turning without judged readings (no paired speed: a slow hub) lets the window count - the blocker may close
@@ -854,6 +856,13 @@ public class DriverMapLogic implements TeleOpBrain {
                     if (lb) {
                         preBackOffSince = Double.NaN;       // LB reverses the stack: no opening of any kind now
                         break;
+                    }
+                    // round 30: the saved back-off counts only while the stack still HAS its clearance - RB (storage) may
+                    // have pushed it forward since: then a fresh BACK_OFF from here (the reference is kept, so only the
+                    // missing clearance is reversed)
+                    if (backedOff && !(Double.isFinite(in.idxTicks) && Double.isFinite(backOffRef)
+                            && in.idxTicks <= backOffRef - LR1Config.INDEXER_BACKOFF_TICKS + returnTolTicks)) {
+                        backedOff = false;
                     }
                     if (backedOff) {
                         preBackOffSince = Double.NaN;
