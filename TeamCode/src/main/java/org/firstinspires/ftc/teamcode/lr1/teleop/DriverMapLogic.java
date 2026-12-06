@@ -183,7 +183,7 @@ public class DriverMapLogic implements TeleOpBrain {
     /** the spin-up cap's time origin within the segment (round 27: where a reversal ended; 0 = the segment start) */
     private double capAge0 = 0;
     /** round 29: the read stamp of the previous roller reading (dwell credit between readings) */
-    private double lastDwellReadT = Double.NaN;
+    private double lastDwellReadT = Double.NaN, dwellFrom = Double.NaN, windowReadT0 = Double.NaN;
     /** round 25: a pull started while turning out (or turned out) and has not yet turned forward for real */
     private boolean reversalPending = false, pullUnjudgedTail = false;
     private boolean pendingInSettled = false;
@@ -478,6 +478,7 @@ public class DriverMapLogic implements TeleOpBrain {
             double from = Double.isFinite(lastDwellReadT) ? Math.max(lastDwellReadT, in.rollerAmpsSegT0)
                     : in.rollerAmpsSegT0;
             dwellCredit = newReading ? Math.max(0, Math.min(maxDwellCreditS, in.rollerAmpsT - from)) : 0;
+            dwellFrom = from;
             lastDwellReadT = in.rollerAmpsT;
         }
         if (unjudgedIn) {
@@ -805,7 +806,11 @@ public class DriverMapLogic implements TeleOpBrain {
         // round 30: the dwell credit belongs to the SAMPLE - a reading of a GENTLE pull (its own commanded power, taken
         // under inward power, turning in) is credited once, by its own read interval, even when it arrives after RB
         // was released (the window's own reset rules still apply: a new window starts at 0)
-        if (sampleTurningIn && key == powerKey(cfg.feedRollerPower) && (gate == Gate.OPEN || gate == Gate.CLOSING)) {
+        // (round 31: only an interval that started after the window's last reset - a reading whose interval began
+        // before it, e.g. around an RT tap, earns nothing in the new window)
+        boolean inWindow = !stamped || !Double.isFinite(windowReadT0) || dwellFrom > windowReadT0;
+        if (sampleTurningIn && inWindow && key == powerKey(cfg.feedRollerPower)
+                && (gate == Gate.OPEN || gate == Gate.CLOSING)) {
             emptyRollRawS += dwellCredit;                   // turning in (judged or not)
             if (judgedIn) {
                 emptyRollS += dwellCredit;                  // round 24: CLEAN dwell - only judged readings
@@ -857,20 +862,8 @@ public class DriverMapLogic implements TeleOpBrain {
                         preBackOffSince = Double.NaN;       // LB reverses the stack: no opening of any kind now
                         break;
                     }
-                    // round 30: the saved back-off counts only while the stack still HAS its clearance - RB (storage) may
-                    // have pushed it forward since: then a fresh BACK_OFF from here (the reference is kept, so only the
-                    // missing clearance is reversed)
-                    if (backedOff && !(Double.isFinite(in.idxTicks) && Double.isFinite(backOffRef)
-                            && in.idxTicks <= backOffRef - LR1Config.INDEXER_BACKOFF_TICKS + returnTolTicks)) {
-                        backedOff = false;
-                    }
-                    if (backedOff) {
-                        preBackOffSince = Double.NaN;
-                        enter(Gate.OPENING, t);             // still backed off from the last try: no second back-off
-                        break;
-                    }
-                    // the stack must be still before the back-off (RB at load power may still push it): hold the
-                    // load and wait for it, at most preBackOffMaxS
+                    // the stack must be still - before a back-off AND before reusing a saved one (round 31): RB at load
+                    // power may still push it; hold the load (holdForBackOff) and wait, at most preBackOffMaxS
                     boolean moving = lastIndexer != 0
                             || (Double.isFinite(in.idxVel) && Math.abs(in.idxVel) > cfg.packStallTicksPerS);
                     if (Double.isNaN(preBackOffSince)) {
@@ -880,6 +873,17 @@ public class DriverMapLogic implements TeleOpBrain {
                         break;
                     }
                     preBackOffSince = Double.NaN;
+                    // rounds 30 / 31: the saved back-off counts only for a STILL stack that still HAS its clearance - RB
+                    // (storage) may have pushed it forward since, or it is still moving (the wait timed out): then a
+                    // fresh BACK_OFF from here (the reference is kept, so only the missing clearance is reversed)
+                    if (backedOff && (moving || !(Double.isFinite(in.idxTicks) && Double.isFinite(backOffRef)
+                            && in.idxTicks <= backOffRef - LR1Config.INDEXER_BACKOFF_TICKS + returnTolTicks))) {
+                        backedOff = false;
+                    }
+                    if (backedOff) {
+                        enter(Gate.OPENING, t);             // still backed off from the last try: no second back-off
+                        break;
+                    }
                     if (Double.isNaN(backOffRef)) {
                         backOffRef = in.idxTicks;           // an aborted try keeps its reference
                     }
@@ -993,7 +997,9 @@ public class DriverMapLogic implements TeleOpBrain {
         settling = t - closedT < closeStillS;
         if (!rb) {
             packed = false;
-            rbNeedsRelease = false;
+        }
+        if (!in.rb) {
+            rbNeedsRelease = false;                         // round 31: only a PHYSICAL release (not a START chord mask)
         }
         double idx = 0;
         boolean rbFeed = false;
@@ -1099,6 +1105,7 @@ public class DriverMapLogic implements TeleOpBrain {
 
     /** STACK EMPTY travel (every dip, RT, LB, entering OPEN) */
     private void resetEmpty() {
+        windowReadT0 = lastDwellReadT;                      // round 31: credit only intervals that start after this
         emptyTicks = 0;
         emptyMax = Double.NaN;
         emptyRollS = 0;
