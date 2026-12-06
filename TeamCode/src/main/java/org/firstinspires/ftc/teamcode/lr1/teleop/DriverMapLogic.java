@@ -134,7 +134,8 @@ public class DriverMapLogic implements TeleOpBrain {
     private double preBackOffSince = Double.NaN, reverseStartT = Double.NaN;
     private double lastT = Double.NaN, kickRunS = 0;
     /** STACK EMPTY: new forward travel beyond emptyMax (the highest verified position) since the last dip */
-    private double emptyTicks = 0, emptyMax = Double.NaN;
+    private double emptyTicks = 0, emptyMax = Double.NaN, emptyRollS = 0;
+    private boolean lastRollersIn = false;
     private int tries = 0, shots = 0;
     private String gateFault = "", interlock, note = null;
     private int loop = 0;
@@ -490,10 +491,21 @@ public class DriverMapLogic implements TeleOpBrain {
         if (gate == Gate.OPEN && lastKicker != 0 && ballReachable) {
             kickRunS += dt;                                 // the first-dip clock runs only while a ball can leave
         }
+        // RT intake this loop (decided BEFORE the STACK EMPTY check): a new ball may come in behind the stack
+        boolean rollersOk = in.hasRollers && in.rollerFault == null && !scoopBusy;
+        boolean rtIntake = rollersOk && rt && !lt;
+        if (rtIntake) {
+            resetEmpty();
+        }
         // STACK EMPTY by distance: only travel beyond the highest verified position counts (RB feeding, back at the
-        // kicker, not below where LB took the stack from); any rocking / standing still adds nothing
+        // kicker, not below where LB took the stack from); any rocking / standing still adds nothing. A ball left in
+        // the rollers' grip: the distance only starts counting once the rollers have run gripToNipS in this window
+        // (RB with the blocker open runs them in gently), so such a ball is at the nip before the window counts
         if (gate == Gate.OPEN && lastRbFeed && ballReachable && Double.isNaN(lbTop) && Double.isFinite(in.idxTicks)) {
-            if (Double.isNaN(emptyMax)) {
+            if (lastRollersIn) {
+                emptyRollS += dt;
+            }
+            if (emptyRollS < cfg.gripToNipS || Double.isNaN(emptyMax)) {
                 emptyMax = in.idxTicks;
             } else if (in.idxTicks > emptyMax) {
                 emptyTicks += in.idxTicks - emptyMax;
@@ -609,7 +621,7 @@ public class DriverMapLogic implements TeleOpBrain {
                         kickRunS = 0;
                         enter(Gate.OPENING, t);             // RETRACT again, dwell again
                     }
-                } else if (emptyTicks >= emptyTravelTicks()) {
+                } else if (emptyTicks >= emptyTravelTicks() && !rtIntake) {
                     emptyLatch = true;                      // the whole path moved with no ball: the stack is empty
                     stackMaybe = false;
                     ballAtTop = false;
@@ -706,15 +718,14 @@ public class DriverMapLogic implements TeleOpBrain {
         lastRbFeed = rbFeed;
         lastRbWant = gate == Gate.OPEN && rb && !lb && o.kicker != 0;
 
-        // ---------- rollers (manual; off while the scoop swings) ----------
-        boolean rollersOk = in.hasRollers && in.rollerFault == null && !scoopBusy;
-        o.rollers = !rollersOk || (rt && lt) ? 0 : rt ? rollerInPower : lt ? cfg.ejectRollerPower : 0;
-        if (o.rollers > 0 || (o.indexer > 0 && gate != Gate.OPEN)) {
+        // ---------- rollers (manual; off while the scoop swings; RB with the blocker open: gently IN) ----------
+        boolean feedRollers = gate == Gate.OPEN && rb && !lb && o.kicker != 0;
+        o.rollers = !rollersOk || (rt && lt) ? 0 : rt ? rollerInPower : lt ? cfg.ejectRollerPower
+                : feedRollers ? cfg.feedRollerPower : 0;
+        if (rtIntake || (o.indexer > 0 && gate != Gate.OPEN)) {
             stackMaybe = true;
         }
-        if (o.rollers > 0) {
-            resetEmpty();                                   // RT: a new ball may come in behind the stack
-        }
+        lastRollersIn = o.rollers > 0;
 
 
         // ---------- current reads (each is a hub command) ----------
@@ -739,6 +750,7 @@ public class DriverMapLogic implements TeleOpBrain {
     private void resetEmpty() {
         emptyTicks = 0;
         emptyMax = Double.NaN;
+        emptyRollS = 0;
     }
 
     /** every FEED STUCK timer (Y, entering OPEN, LB reverse) */
@@ -953,6 +965,15 @@ public class DriverMapLogic implements TeleOpBrain {
     /** a ball is believed to be at the kicker (the stack stalled there): its first dip is demanded */
     public boolean ballAtTop() {
         return ballAtTop;
+    }
+
+    /** STACK EMPTY window: forward travel credited so far (ticks) and the highest position it counts from */
+    public double emptyCreditTicks() {
+        return emptyTicks;
+    }
+
+    public double emptyMaxTicks() {
+        return emptyMax;
     }
 
     /** balls may be in the robot (scoop DEPLOY refused) */

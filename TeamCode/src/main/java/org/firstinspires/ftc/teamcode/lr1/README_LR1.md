@@ -216,7 +216,7 @@ One driver, **gamepad 1 only**. Pick the OpMode of your alliance (HIVE, start ma
 | right stick X | turn |
 | RT (hold) | rollers IN |
 | LT (hold) | rollers OUT (reverse) |
-| RB (hold) | indexer IN - flywheel on or off: stores balls behind the closed blocker; when the blocker is open it feeds the kicker (= shoots). Only with the turret zeroed and inside the LOAD RANGE (90..270); stops by itself on a packed stack (rests 0.3 s, tries again) |
+| RB (hold) | indexer IN - flywheel on or off: stores balls behind the closed blocker; when the blocker is open it feeds the kicker (= shoots) and runs the rollers IN gently (a ball left in their grip comes in too). Only with the turret zeroed and inside the LOAD RANGE (90..270); stops by itself on a packed stack (rests 0.3 s, tries again) |
 | LB (hold) | indexer REVERSE (only while the blocker is closed and settled) |
 | D-pad (hold) | **FULL speed**, FIELD-centric (up = away from the driver; robot-centric while the pose is unhealthy); sticks ignored while held; release = 0 power (BRAKE) and the sticks must go back to neutral before they drive again |
 | A | scoop deploy / stow, one press, also while driving (first command = STOW). DEPLOY refused while RB / LB / RT is held, while the blocker is not closed, or while balls may be inside (screen: "SCOOP: balls may be inside - hold A 1 s to deploy anyway") - then **HOLD A 1 s** = deploy anyway (still refused with RB / LB / RT held, the scoop swinging or the blocker not closed). On the command loop and during the swing the indexer and the rollers are off |
@@ -265,7 +265,11 @@ Details:
   kicker, not below where LB took the stack from), the indexer must travel the whole nip -> kicker path plus one ball
   pitch ((nipToKickerPitches + 1) x ballPitchMm x indexerTicksPerMm = ~970 ticks, from `TeleOpConfig`) BEYOND the
   highest position seen since the last dip, with no dip; rocking / standing still adds nothing, so RB taps against a
-  jam never clear "balls may be inside". The distance restarts on every dip, on RT, on LB and on every opening. There
+  jam never clear "balls may be inside". The distance restarts on every dip, on RT (decided before the check: a loop
+  with RT intake never declares STACK EMPTY), on LB and on every opening. RB with the blocker open also runs the
+  rollers IN gently (`TeleOpConfig.feedRollerPower` 0.3, VERIFY), so a ball left in the rollers' grip by a short RT tap
+  is carried to the nip; the distance only starts counting after the rollers have run `gripToNipS` (0.3 s, VERIFY) in
+  the window, so such a ball is in the indexer before STACK EMPTY can be decided. There
   is no time bound on it: a free-running empty indexer covers it in ~2 s, one that does not move trips FEED STUCK. Short RB taps (each release restarts the 1 s window) do NOT trip
   FEED STUCK either - the blocker then stays open until a gate, B or the pause grace closes it. "Ball at the kicker"
   (from a storage stall) is dropped once the stack goes more than 5 ticks past that stall place without a back-off

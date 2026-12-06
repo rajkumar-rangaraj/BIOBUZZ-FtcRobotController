@@ -102,6 +102,13 @@ public class TeleOpConfig {
     public double indexerLoadPower = LR1Config.INDEX_LOAD_POWER;
     public double feedIndexerPower = LR1Config.INDEX_LOAD_POWER;    // = AUTO's FEED power
     public double ejectRollerPower = -0.8;                           // LB held
+    /**
+     * DriverMapLogic: RB feeding with the blocker open also runs the rollers IN this gently, so a ball left in their grip
+     * (a short RT tap) is carried to the nip and shot before STACK EMPTY can be declared. VERIFY on the robot
+     */
+    public double feedRollerPower = 0.3;
+    /** grip -> nip time of a gripped ball at the rollers' power (STACK EMPTY waits this much roller running). VERIFY */
+    public double gripToNipS = 0.3;
     /** indexer encoder ticks per mm of ball travel: 145.1 t/rev x 1/(16/24 x 30/40) per shaft-0 rev / ~99 mm. VERIFY */
     public double indexerTicksPerMm = LR1Config.TICKS_1150 / (LR1Config.INDEX_MOTOR_TO_SHAFT1 * LR1Config.INDEX_SHAFT1_TO_SHAFT0) / 99.0;
     /** ball pitch in the stack (mm, SOFTWARE_PLAN: 72 mm per ball) */
