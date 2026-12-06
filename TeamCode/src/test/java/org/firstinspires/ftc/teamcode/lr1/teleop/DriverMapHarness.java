@@ -15,6 +15,8 @@ class DriverMapHarness {
     TeleOpLogic.Outputs out;
     /** runs after the sim filled the inputs (faults the sim has no model for) */
     Consumer<TeleOpLogic.Inputs> extra = i -> { };
+    /** runs after the logic, before the sim step (e.g. a loop stall: change sim.dt for this step) */
+    Consumer<TeleOpLogic.Outputs> beforeSim = o -> { };
     int poseResets = 0, clears = 0, turretClears = 0, opened = 0;
     final java.util.List<String> gateLog = new java.util.ArrayList<>();
     private boolean wasOpen = false;
@@ -129,6 +131,7 @@ class DriverMapHarness {
         }
         wasOpen = open;
         sim.cellTarget = FieldConstants.cell(alliance, logic.cell());
+        beforeSim.accept(out);
         sim.step(out, out.shooterRpm);
         return out;
     }

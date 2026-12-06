@@ -322,7 +322,11 @@ Details:
   paired speed) earn the clean dwell; a pull that turned but could not be judged may still let the window count (the
   blocker closes at STACK EMPTY) but never clears "maybe loaded". Round 28: the dwell is credited by the reading's
   OWN powered interval (its stamped power and paired speed): a reading taken under power counts even if it arrives
-  after the rollers stopped; the first powered loop, whose reading is still from the unpowered interval, earns none. The reverse-start
+  after the rollers stopped; the first powered loop, whose reading is still from the unpowered interval, earns none.
+  Round 29: the credit is the time between the reading's own READ stamp and the previous reading's (or the start of
+  its powered segment), at most 0.1 s per reading - not the loop time, so a stalled loop after the shutoff adds
+  nothing. STACK EMPTY waits while the pull's tail is unresolved (an unjudged reading pending): the tail is processed
+  first (a judged reading resolves it; else the distance restarts). The reverse-start
   taper exemption ends after 3 readings really turning forward (> 5 % of the free speed; standing does not count). Any
   OUTWARD roller motion (LT eject applied) restarts the STACK EMPTY window, incl. a fresh full gentle pull. Round 25:
   an inward reading with a current but no paired speed is UNKNOWN: "maybe loaded" at once (before that loop's scoop

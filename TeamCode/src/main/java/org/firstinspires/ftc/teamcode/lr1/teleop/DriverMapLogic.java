@@ -118,6 +118,8 @@ public class DriverMapLogic implements TeleOpBrain {
     public int taperFwdReadings = 3;
     /** a gentle pull whose readings cannot be judged runs at most this long (inward rolling, s) - round 28: restored */
     public double unjudgedPullMaxS = 1.0;
+    /** at most this much dwell per reading (s): a long gap between readings is not all rolling in */
+    public double maxDwellCreditS = 0.1;
     /** "turning forward" = at least this share of the nominal free speed at that power */
     public double fwdMinFrac = 0.05;
     /** runtime learning only refines the calibrated level within this band around the calibration (A, share) */
@@ -180,6 +182,8 @@ public class DriverMapLogic implements TeleOpBrain {
     private int segFwdN = 0, revFwdN = 0;
     /** the spin-up cap's time origin within the segment (round 27: where a reversal ended; 0 = the segment start) */
     private double capAge0 = 0;
+    /** round 29: the read stamp of the previous roller reading (dwell credit between readings) */
+    private double lastDwellReadT = Double.NaN;
     /** round 25: a pull started while turning out (or turned out) and has not yet turned forward for real */
     private boolean reversalPending = false, pullUnjudgedTail = false;
     private boolean pendingInSettled = false;
@@ -468,6 +472,14 @@ public class DriverMapLogic implements TeleOpBrain {
         double dwellVel = Double.isFinite(sampleVel) ? sampleVel : unjudgedIn ? in.rollerVel : Double.NaN;
         boolean sampleTurningIn = samplePower > 0 && Double.isFinite(dwellVel)
                 && dwellVel >= 0.5 * samplePower * LR1Config.freeTicksPerS(LR1Config.ROLLERS);
+        double dwellCredit = dt;
+        if (stamped) {
+            boolean newReading = in.rollerAmpsT != lastDwellReadT;
+            double from = Double.isFinite(lastDwellReadT) ? Math.max(lastDwellReadT, in.rollerAmpsSegT0)
+                    : in.rollerAmpsSegT0;
+            dwellCredit = newReading ? Math.max(0, Math.min(maxDwellCreditS, in.rollerAmpsT - from)) : 0;
+            lastDwellReadT = in.rollerAmpsT;
+        }
         if (unjudgedIn) {
             stackMaybe = true;
             pullUnjudgedTail = true;
@@ -799,10 +811,14 @@ public class DriverMapLogic implements TeleOpBrain {
             // power while turning in (its own paired speed, else - unjudged - the loop speed) earns raw dwell, a judged
             // one also the clean dwell - even when it arrives after the rollers were switched off; a loop whose reading
             // still belongs to the unpowered interval earns neither
+            // round 29: the credit is the time between this reading's own READ stamp and the previous reading's (or the
+            // start of its powered segment, whichever is later) - not the loop time: a stalled loop after the shutoff
+            // adds nothing (unstamped readings: the loop time)
             if (sampleTurningIn) {
-                emptyRollRawS += dt;                        // turning in (judged or not)
+                double credit = dwellCredit;
+                emptyRollRawS += credit;                    // turning in (judged or not)
                 if (judgedIn) {
-                    emptyRollS += dt;                       // round 24: CLEAN dwell - only judged readings
+                    emptyRollS += credit;                   // round 24: CLEAN dwell - only judged readings
                 }
             }
             // NO rollers at all: nothing can be in their grip - the wait counts as met. FAULTED rollers: a ball may be
@@ -928,7 +944,9 @@ public class DriverMapLogic implements TeleOpBrain {
                         kickRunS = 0;
                         enter(Gate.OPENING, t);             // RETRACT again, dwell again
                     }
-                } else if (emptyTicks >= emptyTravelTicks() && !rtIntake && !ltEject) {
+                } else if (emptyTicks >= emptyTravelTicks() && !rtIntake && !ltEject && !pullUnjudgedTail) {
+                    // (round 29: not while the pull's tail is unresolved - an unjudged reading is pending; the tail is
+                    // processed first, earlier in this loop)
                     emptyLatch = true;                      // the whole path moved with no ball: the stack is empty
                     rbNeedsRelease = rb;                    // RB held through it: no storage feed until a fresh press
                     // ... but "balls may be inside" is cleared only with a pit-CALIBRATED roller level (round 20: the
