@@ -260,7 +260,12 @@ Details:
   stops; every stuck timer restarts on Y, on opening and on LB). The back-off never starts while LB is held; it waits
   (RB load held, at most 0.4 s) until the stack is still in either direction, raises its reference while the stack
   still coasts up, and its 0.5 s timeout counts from the first real reverse motion (overall cap 1.2 s: a dead encoder
-  still faults); the deadlines are checked before the travel, so a late sample never completes an expired back-off. Tested with indexer spin-up 0.1 / 0.25 / 0.35 s and a
+  still faults); the deadlines are checked before the travel, so a late sample never completes an expired back-off.
+  STACK EMPTY counts only kicking time while the indexer really moves forward (>= 1 tick per reading), so RB taps
+  against a jam never clear "balls may be inside". Short RB taps (each release restarts the 1 s window) do NOT trip
+  FEED STUCK either - the blocker then stays open until a gate, B or the pause grace closes it. "Ball at the kicker"
+  (from a storage stall) is dropped once the stack goes more than 5 ticks past that stall place without a back-off
+  (the stall was not at the kicker); Y does not clear it. Tested with indexer spin-up 0.1 / 0.25 / 0.35 s and a
   reading one / two loops old. Open: any lost gate stops the kicker AND
   the indexer in the same loop; the blocker stays open up to 1.0 s (a steering correction / a ball's dip does not cost
   a full re-open), then closes. B / pose lost / out of range / a fault = close at once. A ball out = a flywheel dip

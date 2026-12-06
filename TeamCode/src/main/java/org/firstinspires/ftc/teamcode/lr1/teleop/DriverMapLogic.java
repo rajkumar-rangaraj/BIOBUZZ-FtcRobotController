@@ -131,6 +131,7 @@ public class DriverMapLogic implements TeleOpBrain {
     private boolean lastRbWant = false;
     /** where the stack was when LB started reversing it (NaN = not reversed since) */
     private double lbTop = Double.NaN, stuckRef = Double.NaN, stuckFeedS = 0;
+    private double topTicks = Double.NaN, prevIdxTicks = Double.NaN;
     private double preBackOffSince = Double.NaN, reverseStartT = Double.NaN;
     private double lastT = Double.NaN, kickRunS = 0, kickSinceDipS = 0;
     private int tries = 0, shots = 0;
@@ -463,6 +464,17 @@ public class DriverMapLogic implements TeleOpBrain {
         if (forwardNow && Double.isFinite(lbTop) && in.idxTicks >= lbTop - returnTolTicks) {
             lbTop = Double.NaN;                             // the stack is back where LB took it from
         }
+        // "a ball at the kicker" came from a stall at topTicks; a stack that went clearly past that place (not backed
+        // off) proves the stall was not at the kicker (or that ball has gone): no first-dip demand for it
+        if (ballAtTop && !backedOff && Double.isFinite(topTicks) && Double.isFinite(in.idxTicks)
+                && in.idxTicks > topTicks + returnTolTicks) {
+            ballAtTop = false;
+            firstDipPending = false;
+        }
+        // verified forward travel since the last reading (for STACK EMPTY: RB taps against a jam never count)
+        boolean movedForward = Double.isFinite(in.idxTicks) && Double.isFinite(prevIdxTicks)
+                && in.idxTicks - prevIdxTicks >= 1;
+        prevIdxTicks = in.idxTicks;
         // FEED STUCK (simple, no history): RB feeding with the blocker open and the indexer has not moved forward
         // stuckMoveTicks within stuckS of that commanded feeding (the window restarts on real motion or when the feed
         // command stops)
@@ -480,8 +492,8 @@ public class DriverMapLogic implements TeleOpBrain {
         boolean ballReachable = !backedOff;
         if (gate == Gate.OPEN && lastKicker != 0 && ballReachable) {
             kickRunS += dt;                                 // the first-dip clock runs only while a ball can leave
-            if (lastRbFeed && Double.isNaN(lbTop)) {
-                kickSinceDipS += dt;                        // "empty" only once the stack is back at the kicker
+            if (lastRbFeed && Double.isNaN(lbTop) && movedForward) {
+                kickSinceDipS += dt;                        // "empty": back at the kicker AND really moving forward
             }
         }
         if (feedOk) {
@@ -663,6 +675,7 @@ public class DriverMapLogic implements TeleOpBrain {
                 packedT = t;
                 if ((gate == Gate.CLOSED || gate == Gate.FAULT) && Double.isNaN(lbTop)) {
                     ballAtTop = true;                       // the stack stalled on the kicker / blocker
+                    topTicks = in.idxTicks;
                 }
                 idx = 0;
                 rbFeed = false;
@@ -916,6 +929,11 @@ public class DriverMapLogic implements TeleOpBrain {
 
     public FieldConstants.Cell cell() {
         return cell;
+    }
+
+    /** a ball is believed to be at the kicker (the stack stalled there): its first dip is demanded */
+    public boolean ballAtTop() {
+        return ballAtTop;
     }
 
     /** balls may be in the robot (scoop DEPLOY refused) */
