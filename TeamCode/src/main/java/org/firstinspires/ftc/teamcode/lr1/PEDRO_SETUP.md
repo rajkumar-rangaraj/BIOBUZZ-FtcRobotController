@@ -20,8 +20,8 @@ Measure on the robot (CAD v13 values already in `LR1Config`):
 
 | Value | Meaning (goBILDA convention) | LR1 |
 |---|---|---|
-| `PINPOINT_X_POD_OFFSET_MM` | how far **left** of the tracking centre the X (forward-rolling) pod is; left = + | **+30 mm** |
-| `PINPOINT_Y_POD_OFFSET_MM` | how far **forward** of the tracking centre the Y (strafe) pod is; forward = + | **-174 mm** (behind) |
+| `PINPOINT_X_POD_OFFSET_MM` | how far **left** of the tracking centre the X (forward-rolling) pod is; left = + | **+57.1 mm** (tuner 5 Dec; CAD +30) |
+| `PINPOINT_Y_POD_OFFSET_MM` | how far **forward** of the tracking centre the Y (strafe) pod is; forward = + | **-14.7 mm** (tuner 5 Dec; CAD -174) |
 | pod type | | `goBILDA_4_BAR_POD` |
 
 1. Run **LR1 Pinpoint Test** (group LR1 Test): push forward -> X must go **up**, push left -> Y must go **up**. If not,
