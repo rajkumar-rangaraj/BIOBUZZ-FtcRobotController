@@ -33,6 +33,8 @@ class DriverMapHarness {
         sim.coast = true;
         sim.realism = true;
         sim.rollerReadLag = true;
+        sim.rollerFreeSpeedFrac = 0.87;                    // a real roller: slower than the spec, spins up
+        sim.rollerSpinTauS = 0.05;
         if (warmUp) {
             step();
         }

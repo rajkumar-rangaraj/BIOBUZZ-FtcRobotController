@@ -50,10 +50,10 @@ public class DriverMapRound14Test {
         s.cfg.gripToNipS = 2.0;                              // a long gentle pull: the load lasts long enough to be learned
         s.sim.balls.clear();
         assertTrue(s.aimAndOpen(6));
-        s.sim.mouth.add(s.sim.t + 0.1);                      // a grip ...
+        s.sim.mouth.add(s.sim.t + 0.4);                      // a grip after a settled (learned) start ...
         s.sim.rollerLoadSpeed = 0.8;
         s.in.rb = true;
-        s.run(0.2);
+        s.run(0.5);
         s.sim.rollerLoad = true;                             // ... then a steady 1.1 A at 80 % speed
         s.run(1.6);
         s.in.rb = false;
@@ -79,8 +79,8 @@ public class DriverMapRound14Test {
         s.run(0.25);                                         // an unloaded gentle pull
         s.in.rb = false;
         s.extra = i -> {
-            if (i.rollerApplied < 0) {
-                i.rollerAmps = 1.1;                          // the reverse current
+            if (i.rollerAmpsPower < 0) {
+                i.rollerAmps = 1.1;                          // the reverse current (read under the reverse power)
             }
         };
         s.in.lt = 1;

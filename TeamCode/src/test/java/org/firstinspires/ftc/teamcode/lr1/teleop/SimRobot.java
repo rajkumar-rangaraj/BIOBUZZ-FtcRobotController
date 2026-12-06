@@ -193,11 +193,12 @@ class SimRobot {
         double rollers = rollerGuard.update(t, o.rollers, ampsRead, rollerVel);
         rollerSent = rollers;
         boolean turning = rollers != 0 && !stalledNow;
-        rollerVel = turning ? rollers * 2800 : 0;
-        rollerAmps = Math.abs(rollers) > 0 ? 0.2 + Math.abs(rollers) : 0;   // 0.5 A free at 0.3, 0.6 A at 0.4
+        // free speed = rollerFreeSpeedFrac x the motor spec (a real roller is slower), first-order spin-up
+        double targetVel = turning ? rollers * 2800 * rollerFreeSpeedFrac : 0;
+        rollerAmps = Math.abs(rollers) > 0 ? 0.2 + Math.abs(rollers) + rollerFreeAmpsExtra : 0;   // 0.5 A at 0.3
         if (rollerLoad && turning) {
             rollerAmps += rollerLoadAmps;                  // a steady extra load (e.g. a ball pressed against them)
-            rollerVel *= rollerLoadSpeed;
+            targetVel *= rollerLoadSpeed;
         }
         if (!gripped && !atNip && !mouth.isEmpty() && mouth.get(0) <= t && rollers > 0 && turning) {
             mouth.remove(0);
@@ -218,8 +219,10 @@ class SimRobot {
         }
         if (t < gripStepUntil) {
             rollerAmps += 0.6;
-            rollerVel *= 0.85;
+            targetVel *= 0.85;
         }
+        rollerVel = rollerSpinTauS > 0 ? rollerVel + (targetVel - rollerVel) * (1 - Math.exp(-dt / rollerSpinTauS))
+                : targetVel;
 
         // indexer
         double cmd = o.indexer;
@@ -339,6 +342,8 @@ class SimRobot {
     /** a steady extra load on the rollers while they turn (+0.6 A, 60 % speed) */
     boolean rollerLoad = false;
     double rollerLoadSpeed = 0.6, rollerLoadAmps = 0.6;
+    /** the real free speed as a share of the motor spec, extra free current (A), spin-up time constant (s; 0 = none) */
+    double rollerFreeSpeedFrac = 1.0, rollerFreeAmpsExtra = 0, rollerSpinTauS = 0;
     /** report the roller current like the robot does: read one loop earlier, under the power before (harness: on) */
     boolean rollerReadLag = false;
     double prevRollerAmps = 0, prevRollerVel = 0, prevRollerSent = 0;

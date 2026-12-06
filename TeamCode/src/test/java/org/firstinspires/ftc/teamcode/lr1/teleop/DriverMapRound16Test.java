@@ -77,7 +77,8 @@ public class DriverMapRound16Test {
         assertTrue(Double.isFinite(m.learnedRollerFreeAmps(0.3)));
         m.update(rollerSample(t += 0.02, 0.4, 0.60, 1.0)); // (a) ONE qualifying 0.4 reading
         assertTrue("one reading at a new power is no streak", Double.isNaN(m.learnedRollerFreeAmps(0.4)));
-        for (int i = 0; i < 5; i++) {                        // (b) five in a row at 0.4
+        // (b) at 0.4: settled first (round 17: rollerSettleSamples steady readings), then a five-reading streak
+        for (int i = 0; i < 3 + 5; i++) {
             m.update(rollerSample(t += 0.02, 0.4, 0.60, 1.0));
         }
         assertEquals(0.60, m.learnedRollerFreeAmps(0.4), 1e-9);
@@ -85,13 +86,16 @@ public class DriverMapRound16Test {
         DriverMapLogic slow = new DriverMapLogic(FieldConstants.Alliance.RED, new TeleOpConfig(), ShotTable.lr1());
         DriverMapLogic high = new DriverMapLogic(FieldConstants.Alliance.RED, new TeleOpConfig(), ShotTable.lr1());
         t = 0;
-        for (int i = 0; i < 50; i++) {                       // (c) 85 % speed / 0.25 A above the nominal: never learned
+        // (c) round 17 (self-referenced): below the component check's speed floor (50 % of spec) - never learned; a
+        // level that drifts up from 0.50 to 0.80 A - never learned above the first learned level + margin
+        for (int i = 0; i < 50; i++) {
             t += 0.02;
-            slow.update(rollerSample(t, 0.3, 0.50, 0.85));
-            high.update(rollerSample(t, 0.3, 0.75, 1.0));
+            slow.update(rollerSample(t, 0.3, 0.50, 0.45));
+            high.update(rollerSample(t, 0.3, 0.50 + 0.30 * i / 49.0, 1.0));
         }
-        assertTrue("below the 90 % speed floor", Double.isNaN(slow.learnedRollerFreeAmps(0.3)));
-        assertTrue("above nominal + margin", Double.isNaN(high.learnedRollerFreeAmps(0.3)));
+        assertTrue("below the speed floor", Double.isNaN(slow.learnedRollerFreeAmps(0.3)));
+        // the first level is learned after settle + streak (~0.55 A): it may follow up to that + 0.15 A, never to 0.80 A
+        assertTrue("no ratchet: " + high.learnedRollerFreeAmps(0.3), high.learnedRollerFreeAmps(0.3) <= 0.72);
     }
 
     /** #4: the sim honours readRollerAmps: a loop that did not read the current hands NaN to the next logic loop */

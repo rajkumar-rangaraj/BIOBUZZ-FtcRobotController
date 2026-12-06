@@ -277,27 +277,30 @@ Details:
   decided, so a grip on the pull's last loop is still seen. A grip = "balls may be inside" and a new window (the pull
   runs 0.3 s after the LAST grip, no credit before). A rising current when the rollers STOP (RB / LB / B / the gate) or
   seen in the watch after they stopped also counts as a grip. A grip on the very first reading of a pull is judged
-  against the free-running current / speed for that SAMPLE's power: learned only from verified UNLOADED readings (5
-  in a row AT THAT POWER - a power change or a skipped sample restarts the streak: no step, 0.05-3 A, >= 90 % of the
-  free speed (VERIFY), and never above the independent nominal + 0.15 A - no slow drift / load can ratchet it up),
-  else `TeleOpConfig.rollerFreeAmps` (0.5 A at the 0.3 feed power, scaled with the power - VERIFY) and the free
-  speed. The detector sees NORMALISED readings (current above the reference for the sample's power, speed as a share
-  of it), so a power change (gentle 0.3 <-> RT 0.4) neither looks like a grip nor hides one. When the rollers stop,
-  their final powered reading is also judged alone: half a threshold above its reference or under 90 % of its speed =
-  maybe loaded.
+  against this robot's OWN readings (round 17: no absolute nominal anywhere - a real roller may be slower than the spec
+  or draw more free current): the free level learned for that SAMPLE's power from earlier unloaded pulls (5 settled
+  readings in a row at that power - a power change or a skipped sample restarts the streak; no grip in that pull, no
+  step, >= the component check's 50 % speed floor, and never more than 0.15 A above the lowest level ever learned at
+  that power, or this pull's first settled reading - a load / slow drift cannot ratchet it up); without a learned
+  level a pull starts from its own first readings (a grip on the very first reading of a pull at a power never
+  learned is then not seen - see the risks). "Settled" = 3 readings in a row with the speed steady within 2 %
+  (VERIFY against the hub's velocity noise); during a spin-up / a power step the speed-dip criterion is off and only a
+  current rise counts. When the rollers stop, their final powered reading is judged alone, once, whenever it arrives
+  (no deadline: a slow loop cannot skip it), against THIS pull's settled readings at that power (>= 3: half a threshold
+  more current or 10 % less speed = maybe loaded), else a full threshold over its earlier readings (>= 2), else not
+  at all.
   Each grip sample is ONE consistent reading: current, speed and the power applied when they were read
   (`ProtectedMotor.lastAmps / lastAmpsVel / lastAmpsPower`: read BEFORE the new write); without a paired speed the
   loop-start speed is used only if the power did not change, else the sample is skipped. Only inward samples (power >
   0) go to the detector (not the power-0 first reading of a pull); a reverse (LT eject) sample is never a grip and
-  ends the watch. The applied power (`rollerApplied`) is kept for the dwell. The 0.3 s dwell counts only time the rollers really pulled and turned (the applied output after their
-  MotorGuard - 0 while it is OFF / retrying - and >= half the free speed); the pull resumes after a retry. A robot
+  ends the watch. The applied power (`rollerApplied`) is kept for the dwell: the 0.3 s dwell counts only time the
+  rollers really pulled and turned (the applied output after their MotorGuard - 0 while it is OFF / retrying - and >= half the free speed); the pull resumes after a retry. A robot
   WITHOUT rollers: the wait counts as met. FAULTED rollers (JAM): a ball may be stuck in their grip - the fault itself
   means "maybe loaded", the wait is never met (no STACK EMPTY), the volley can still go on / B still closes; the scoop
   then needs HOLD A until the fault is cleared (Y) and a clean window has completed. Working again = credit restarts,
-  maybe loaded. All of this is judged BEFORE the scoop's A press of
-  the same loop. There
-  is no time bound on it: a free-running empty indexer covers it in ~2 s, one that does not move trips FEED STUCK. Short RB taps (each release restarts the 1 s window) do NOT trip
-  FEED STUCK either - the blocker then stays open until a gate, B or the pause grace closes it. "Ball at the kicker"
+  maybe loaded. All of this is judged BEFORE the scoop's A press of the same loop.
+  STACK EMPTY has no time bound: a free-running empty indexer covers its distance in ~2 s, one that does not move
+  trips FEED STUCK. Short RB taps (each release restarts the 1 s window) do NOT trip FEED STUCK either - the blocker then stays open until a gate, B or the pause grace closes it. "Ball at the kicker"
   (from a storage stall) is dropped once the stack goes more than 5 ticks past that stall place without a back-off
   (the stall was not at the kicker); Y does not clear it. Tested with indexer spin-up 0.1 / 0.25 / 0.35 s and a
   reading one / two loops old. Open: any lost gate stops the kicker AND

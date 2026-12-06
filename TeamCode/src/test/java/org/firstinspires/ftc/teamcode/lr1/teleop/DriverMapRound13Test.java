@@ -81,8 +81,11 @@ public class DriverMapRound13Test {
         DriverMapHarness s = new DriverMapHarness();
         s.sim.balls.clear();
         assertTrue(s.aimAndOpen(6));
-        s.sim.rollerLoad = true;                             // first pull: a steady load all the time
+        // round 17 (self-referenced): a load present from a pull's very first reading cannot be told from free running;
+        // a load that STARTS during the pull is a step - that pull is never learned from
         s.in.rb = true;
+        s.run(0.3);
+        s.sim.rollerLoad = true;                             // first pull: then a steady load
         s.run(0.6);
         s.in.rb = false;
         s.sim.rollerLoad = false;
