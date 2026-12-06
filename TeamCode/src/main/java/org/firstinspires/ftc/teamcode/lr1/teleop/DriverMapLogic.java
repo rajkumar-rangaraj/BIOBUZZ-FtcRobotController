@@ -186,6 +186,8 @@ public class DriverMapLogic implements TeleOpBrain {
     /** round 32: the indexer last commanded / seen moving, and last seen moving FORWARD */
     private double lastIdxMoveT = -1e9, lastIdxFwdT = -1e9;
     private int idxFreshN = 1000, idxFwdFreshN = 1000;
+    /** round 35: BACK_OFF has the reported clearance and only waits for fresh readings to confirm it (no reverse power) */
+    private boolean backOffVerifying = false;
     private boolean lastTaperIn = false;
     private double lastLoopRollerVel = 0;
     /** forward-turning readings in this segment (after a reverse start: the plugging transient is over after a few) */
@@ -919,6 +921,10 @@ public class DriverMapLogic implements TeleOpBrain {
                     }
                     reverseStartT = Double.NaN;
                     enter(Gate.BACK_OFF, t);
+                    // round 35: the clearance already reported (a fallback from a saved back-off): no reverse power,
+                    // only verify it with fresh readings
+                    backOffVerifying = Double.isFinite(in.idxTicks) && Double.isFinite(backOffRef)
+                            && backOffRef - in.idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS;
                 } else {
                     preBackOffSince = Double.NaN;
                 }
@@ -934,17 +940,25 @@ public class DriverMapLogic implements TeleOpBrain {
                 }
                 // a cancel first (the blocker never left BLOCK: no fault), then the deadlines (an expired back-off
                 // faults even if this late sample shows the travel), then the travel
-                boolean expired = (!Double.isNaN(reverseStartT)
+                // (round 35: while only verifying - the reported clearance is there, fresh readings pending - the
+                // reverse-motion timeout does not apply, the overall cap does)
+                boolean expired = (!backOffVerifying && !Double.isNaN(reverseStartT)
                         && t - reverseStartT >= LR1Config.BLOCKER_BACKOFF_TIMEOUT_S) || t - gateT >= backOffCapS;
+                boolean clearNow = Double.isFinite(in.idxTicks) && Double.isFinite(backOffRef)
+                        && backOffRef - in.idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS;
                 if (!keepOpen) {
                     enter(Gate.CLOSED, t);
                 } else if (expired) {
                     gateFault = "BACK-OFF: indexer did not move back - jammed / encoder?";
                     enter(Gate.FAULT, t);
                     o.rumbleMs = Math.max(o.rumbleMs, 800);
-                } else if (Double.isFinite(in.idxTicks) && Double.isFinite(backOffRef)
-                        && backOffRef - in.idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS
-                        && t - lastIdxFwdT >= stillLagS && idxFwdFreshN >= stillFreshReadings) {
+                } else if (clearNow && !(t - lastIdxFwdT >= stillLagS && idxFwdFreshN >= stillFreshReadings)) {
+                    // round 35: the clearance is reported but not yet confirmed by fresh readings: STOP reversing (no
+                    // over-travel on slow loops), the blocker stays closed; a shortfall resumes the reverse
+                    backOffVerifying = true;
+                } else if (!clearNow) {
+                    backOffVerifying = false;               // short of the clearance: reverse (again)
+                } else if (clearNow) {
                     // (round 32: and no forward motion seen within stillLagS - after a stillness-wait timeout the stack
                     // may still be advancing: keep reversing, the blocker stays closed)
                     backedOff = true;
@@ -1041,7 +1055,7 @@ public class DriverMapLogic implements TeleOpBrain {
         double idx = 0;
         boolean rbFeed = false;
         if (gate == Gate.BACK_OFF) {
-            idx = -LR1Config.INDEXER_BACKOFF_POWER;
+            idx = backOffVerifying ? 0 : -LR1Config.INDEXER_BACKOFF_POWER;   // round 35: 0 while only verifying
         } else if (gate == Gate.OPEN) {
             if (rb && !lb && o.kicker != 0 && loadRange && !packedResting(t)) {
                 idx = cfg.feedIndexerPower;                 // feed only while the kicker takes the balls
@@ -1465,6 +1479,7 @@ public class DriverMapLogic implements TeleOpBrain {
     private void enter(Gate g, double t) {
         gate = g;
         gateT = t;
+        backOffVerifying = false;
     }
 
     @Override

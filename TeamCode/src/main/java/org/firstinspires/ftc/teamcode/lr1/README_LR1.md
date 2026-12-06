@@ -259,7 +259,9 @@ Details:
   one long loop is no substitute for readings still queued); and a BACK_OFF completes only once no forward motion was seen for 0.08 s (a
   stack still advancing after the stillness timeout keeps the blocker closed and is reversed further; round 34: and
   only after `stillFreshReadings` fresh readings since the last FORWARD command - a reverse back-off command does not
-  reset that count). Round 34: CLOSING BLOCKs only once the indexer is still by the same fresh-reading rule (besides
+  reset that count; round 35: while the clearance is reported but not yet confirmed by fresh readings the indexer is
+  OFF - no over-travel on slow loops - and a shortfall in fresh readings resumes the reverse; the 0.5 s reverse
+  timeout does not apply to that wait, the 1.2 s cap does). Round 34: CLOSING BLOCKs only once the indexer is still by the same fresh-reading rule (besides
   the 0.3 s without motion / dips); a dead encoder cannot hold it open: after `closeMaxWaitS` (1 s, VERIFY) it BLOCKs on
   the old rule. No new
   opening during the 0.3 s settle after a BLOCK. An aborted back-off keeps its reference: the next try
