@@ -76,6 +76,8 @@ public class TeleOpLogic implements TeleOpBrain {
         public double rollerAmps = Double.NaN, rollerVel = Double.NaN;
         /** the roller power really sent last loop (after its MotorGuard: 0 while OFF / retrying); NaN = unknown */
         public double rollerApplied = Double.NaN;
+        /** the roller power in effect when rollerAmps was sampled (NaN = unknown: use rollerApplied) */
+        public double rollerAmpsPower = Double.NaN;
     }
 
     /** one loop of commands */

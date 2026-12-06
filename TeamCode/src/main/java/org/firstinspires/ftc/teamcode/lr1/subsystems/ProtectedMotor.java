@@ -13,7 +13,7 @@ public class ProtectedMotor {
     public final String name;
     private final DcMotorEx motor;
     public final MotorGuard guard = new MotorGuard();
-    private double lastAmps = Double.NaN, lastOut = 0;
+    private double lastAmps = Double.NaN, lastOut = 0, lastAmpsPower = 0;
 
     public ProtectedMotor(String name, DcMotorEx motor) {
         this.name = name;
@@ -45,6 +45,7 @@ public class ProtectedMotor {
             return 0;
         }
         lastAmps = readAmps ? LR1Hardware.amps(motor) : Double.NaN;
+        lastAmpsPower = lastOut;                             // the current above was sampled under the previous output
         lastOut = guard.update(t, cmd, lastAmps, motor.getVelocity());
         LR1Hardware.power(motor, lastOut);
         return lastOut;
@@ -73,6 +74,11 @@ public class ProtectedMotor {
 
     public double lastOut() {
         return lastOut;
+    }
+
+    /** the output that was applied when {@link #lastAmps()} was read (the one before the last write) */
+    public double lastAmpsPower() {
+        return lastAmpsPower;
     }
 
     public DcMotorEx motor() {

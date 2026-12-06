@@ -103,6 +103,7 @@ class SimRobot {
         in.rollerAmps = rollerAmps;
         in.rollerVel = rollerVel;
         in.rollerApplied = rollerSent;
+        in.rollerAmpsPower = rollerSent;                   // the sim reads the current under that power
         if (rollerGuard.state() == MotorGuard.State.JAM && in.rollerFault == null) {
             in.rollerFault = "ROLLER JAM";
         }
@@ -182,7 +183,7 @@ class SimRobot {
         rollerAmps = Math.abs(rollers) > 0 ? 0.5 : 0;
         if (rollerLoad && turning) {
             rollerAmps += 0.6;                             // a steady extra load (e.g. a ball pressed against them)
-            rollerVel *= 0.6;
+            rollerVel *= rollerLoadSpeed;
         }
         if (!gripped && !atNip && !mouth.isEmpty() && mouth.get(0) <= t && rollers > 0 && turning) {
             mouth.remove(0);
@@ -323,6 +324,7 @@ class SimRobot {
     double rollerStallUntil = -1e9;
     /** a steady extra load on the rollers while they turn (+0.6 A, 60 % speed) */
     boolean rollerLoad = false;
+    double rollerLoadSpeed = 0.6;
     /** the indexer (and the stack) cannot move forward past this encoder count (NaN = no jam) */
     double idxForwardLimit = Double.NaN;
     double kickerOffT = -1e9, lastFeedMoveT = -1e9;

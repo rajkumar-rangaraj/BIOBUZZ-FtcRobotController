@@ -99,6 +99,8 @@ public class DriverMapLogic implements TeleOpBrain {
     public double stuckMoveTicks = 5;
     /** verified unloaded roller readings in a row before the free-running level is learned */
     public int freeRunLearnLoops = 5;
+    /** a reading more than this (A) above the known free level (or the nominal) is a load, never learned */
+    public double learnMarginA = 0.15;
 
     public final TeleOpConfig cfg;
     public final FieldConstants.Alliance alliance;
@@ -139,7 +141,7 @@ public class DriverMapLogic implements TeleOpBrain {
     private double emptyTicks = 0, emptyMax = Double.NaN, emptyRollS = 0;
     private boolean lastRollersIn = false, lastRollersHealthy = true;
     private double rollerWatchUntil = -1e9, lastRollerPower = 0;
-    private int freeRunLoops = 0;
+    private int freeRunLoops = 0, grips = 0;
     private boolean watchingGrips = false;
     /** free-running roller {amps, |vel|} per commanded power (0.05 steps), learned while no grip goes on */
     private final java.util.Map<Integer, double[]> rollerFree = new java.util.HashMap<>();
@@ -349,8 +351,9 @@ public class DriverMapLogic implements TeleOpBrain {
 
         // ---------- rollers: health + GRIPS by sensor (before the scoop: they count for this loop's A press) ----------
         boolean rollersHealthy = in.hasRollers && in.rollerFault == null;
-        if (rollersHealthy && !lastRollersHealthy) {
-            // the rollers work again: what was counted without them is void, and a ball may sit in their grip
+        if (rollersHealthy != lastRollersHealthy && in.hasRollers) {
+            // the rollers fault (a JAM mid-pull: a ball may be stuck in their grip) or work again (what was counted
+            // without them is void): maybe loaded, a new STACK EMPTY window
             markGrip();
         }
         lastRollersHealthy = rollersHealthy;
@@ -363,7 +366,13 @@ public class DriverMapLogic implements TeleOpBrain {
         // GRIPS (as IntakeControl): roller current step + speed dip while they pull IN (gentle pull or RT), watched for
         // two detector windows after they stop. A grip = a ball in the robot: "maybe loaded", and the STACK EMPTY window
         // (incl. the gentle pull) starts again, so the pull runs gripToNipS after the LAST grip
-        boolean watchGrips = rollersPulled || t <= rollerWatchUntil;
+        // the power in effect when this current was sampled (the OpMode reads the current BEFORE its new write);
+        // a REVERSE (eject) sample is never a grip and ends the watch
+        double samplePower = Double.isFinite(in.rollerAmpsPower) ? in.rollerAmpsPower : pulledPower;
+        if (samplePower < 0 || pulledPower < 0) {
+            rollerWatchUntil = -1e9;
+        }
+        boolean watchGrips = (rollersPulled || t <= rollerWatchUntil) && samplePower >= 0 && pulledPower >= 0;
         if (watchGrips && Double.isFinite(in.rollerAmps) && Double.isFinite(in.rollerVel)) {
             if (!watchingGrips) {
                 // the rollers just started: a ball may be gripped from the very first reading - give the detector the
@@ -376,12 +385,17 @@ public class DriverMapLogic implements TeleOpBrain {
                 freeRunLoops = 0;
             }
             watchingGrips = true;
+            double[] known = rollerFree.get(powerKey(pulledPower));
+            double refAmps = known != null ? known[0] : cfg.rollerFreeAmps;
             if (gripDetector.update(t, in.rollerAmps, in.rollerVel)) {
                 markGrip();
+                grips++;
                 freeRunLoops = 0;
-            } else if (rollersPulled && Double.isFinite(gripDetector.step())
+            } else if (rollersPulled && samplePower > 0 && Double.isFinite(gripDetector.step())
                     && Math.abs(gripDetector.step()) < 0.5 * gripDetector.thresholdA
-                    && in.rollerAmps > 0.05 && in.rollerAmps < 3.0 && Math.abs(in.rollerVel) >= 0.7 * freeVel) {
+                    && in.rollerAmps > 0.05 && in.rollerAmps < 3.0 && Math.abs(in.rollerVel) >= 0.7 * freeVel
+                    && in.rollerAmps <= refAmps + learnMarginA) {
+                // never learn a sustained LOAD: only readings close to the known free level (or the nominal)
                 // a verified UNLOADED interval: no step, a sane current, near the free speed for this power - learn
                 // the free-running level only after freeRunLearnLoops such readings in a row (never from a loaded pull)
                 if (++freeRunLoops >= freeRunLearnLoops) {
@@ -582,8 +596,9 @@ public class DriverMapLogic implements TeleOpBrain {
             if (rollersTurning) {
                 emptyRollS += dt;                           // only time the rollers really pulled and turned
             }
-            // no (healthy) rollers: nothing can be in their grip - the wait counts as met
-            boolean rollerWaitDone = !rollersHealthy || (emptyRollS >= cfg.gripToNipS && !gripSuspected);
+            // NO rollers at all: nothing can be in their grip - the wait counts as met. FAULTED rollers: a ball may be
+            // stuck in their grip - the wait is never met (no STACK EMPTY until they work again and a clean window ends)
+            boolean rollerWaitDone = !in.hasRollers || (emptyRollS >= cfg.gripToNipS && !gripSuspected);
             if (!rollerWaitDone || Double.isNaN(emptyMax)) {
                 emptyMax = in.idxTicks;
             } else if (in.idxTicks > emptyMax) {
@@ -661,7 +676,7 @@ public class DriverMapLogic implements TeleOpBrain {
                     backedOff = true;
                     // readiness again before RETRACT (review 1 #6) and no LB: else stay BLOCKED (backed off) and
                     // start over once LB is released
-                    enter(readyNow && shotGeomOk && !lb ? Gate.OPENING : Gate.CLOSED, t);
+                    enter(feedOk && !lb ? Gate.OPENING : Gate.CLOSED, t);   // the FULL opening gate
                 }
                 break;
             case OPENING:
@@ -1066,7 +1081,7 @@ public class DriverMapLogic implements TeleOpBrain {
 
     /** roller grips seen so far (current step + speed dip) */
     public int gripEdges() {
-        return gripDetector.edges();
+        return grips;
     }
 
     /** STACK EMPTY window: forward travel credited so far (ticks) and the highest position it counts from */

@@ -257,7 +257,7 @@ Details:
   kicker" knowledge (the next aim does a fresh back-off; no first-dip demand) and remembers where it started: no
   STACK EMPTY before RB has brought the stack back there. FEED STUCK (the only jam rule, no history): RB feeding with the
   blocker open for 1.0 s without 5 ticks of forward indexer motion (the window restarts on real motion or when the feed
-  stops; every stuck timer restarts on Y, on opening and on LB). No opening of any kind (back-off, the still-backed-off shortcut, or BACK_OFF -> OPENING) happens while LB is held; it waits
+  stops; every stuck timer restarts on Y, on opening and on LB). No opening of any kind (back-off, the still-backed-off shortcut, or BACK_OFF -> OPENING) happens while LB is held, and BACK_OFF -> OPENING needs the full opening gate (incl. a settled dip baseline); it waits
   (RB load held, at most 0.4 s) until the stack is still in either direction, raises its reference while the stack
   still coasts up, and its 0.5 s timeout counts from the first real reverse motion (overall cap 1.2 s: a dead encoder
   still faults); the deadlines are checked before the travel, so a late sample never completes an expired back-off.
@@ -278,11 +278,15 @@ Details:
   runs 0.3 s after the LAST grip, no credit before). A rising current when the rollers STOP (RB / LB / B / the gate) or
   seen in the watch after they stopped also counts as a grip. A grip on the very first reading of a pull is judged
   against the free-running current / speed for that power: learned only from verified UNLOADED readings (5 in a row:
-  no step, 0.05-3 A, >= 70 % of the free speed), else `TeleOpConfig.rollerFreeAmps` (0.5 A, VERIFY) and the free
-  speed. The 0.3 s dwell counts only time the rollers really pulled and turned (the applied output after their
-  MotorGuard - 0 while it is OFF / retrying - and >= half the free speed); the pull resumes after a retry. Rollers
-  missing or faulted: the wait counts as met (nothing can be pulled in); when they work again the credit restarts and
-  the robot counts as maybe loaded (a ball may sit in their grip). All of this is judged BEFORE the scoop's A press of
+  no step, 0.05-3 A, >= 70 % of the free speed, and at most 0.15 A above the known free level / the nominal - a
+  sustained load is never learned), else `TeleOpConfig.rollerFreeAmps` (0.5 A, VERIFY) and the free speed. Every
+  current sample is paired with the power it was read under (`ProtectedMotor.lastAmpsPower`: the OpMode reads the
+  current BEFORE the new write); a reverse (LT eject) sample is never a grip and ends the watch. The 0.3 s dwell counts only time the rollers really pulled and turned (the applied output after their
+  MotorGuard - 0 while it is OFF / retrying - and >= half the free speed); the pull resumes after a retry. A robot
+  WITHOUT rollers: the wait counts as met. FAULTED rollers (JAM): a ball may be stuck in their grip - the fault itself
+  means "maybe loaded", the wait is never met (no STACK EMPTY), the volley can still go on / B still closes; the scoop
+  then needs HOLD A until the fault is cleared (Y) and a clean window has completed. Working again = credit restarts,
+  maybe loaded. All of this is judged BEFORE the scoop's A press of
   the same loop. There
   is no time bound on it: a free-running empty indexer covers it in ~2 s, one that does not move trips FEED STUCK. Short RB taps (each release restarts the 1 s window) do NOT trip
   FEED STUCK either - the blocker then stays open until a gate, B or the pause grace closes it. "Ball at the kicker"

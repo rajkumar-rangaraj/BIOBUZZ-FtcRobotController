@@ -105,8 +105,7 @@ public class DriverMapRound13Test {
         s.shootEmpty();
         boolean[] fault = {true};
         s.extra = i -> i.rollerFault = fault[0] ? "ROLLER JAM: stall" : null;
-        s.run(0.3);
-        assertFalse(s.logic.stackMaybeLoaded());
+        s.run(0.3);                                          // (round 14: the fault itself already means maybe loaded)
         fault[0] = false;                                    // recovery ...
         s.set("a", true);                                    // ... and A on the same loop
         s.step();

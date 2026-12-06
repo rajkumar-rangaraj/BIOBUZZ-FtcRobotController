@@ -30,11 +30,14 @@ public class DriverMapRound11Test {
         }
     }
 
-    /** #2: rollers faulted: the roller wait cannot be met - it counts as met, STACK EMPTY still comes */
+    /**
+     * #2: a robot WITHOUT rollers: the roller wait cannot be met - it counts as met, STACK EMPTY still comes. (Round 14:
+     * FAULTED rollers keep the wait unmet - a ball may be stuck in their grip; DriverMapRound14Test.)
+     */
     @Test
-    public void withFaultedRollersStackEmptyStillComes() {
+    public void withoutRollersStackEmptyStillComes() {
         DriverMapHarness s = new DriverMapHarness();
-        s.extra = i -> i.rollerFault = "ROLLER JAM: stall";
+        s.extra = i -> i.hasRollers = false;
         s.preload(1);
         s.tap("x");
         s.in.rb = true;
