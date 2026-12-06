@@ -21,6 +21,11 @@ class DriverMapHarness {
     private DriverMapLogic.Gate lastGate = DriverMapLogic.Gate.CLOSED;
 
     DriverMapHarness(FieldConstants.Alliance alliance, boolean warmUp) {
+        this(alliance, warmUp, true);
+    }
+
+    /** calibrated = the pit calibration ("LR1 Roller Calibrate", rollers EMPTY) was run on this sim before the match */
+    DriverMapHarness(FieldConstants.Alliance alliance, boolean warmUp, boolean calibrated) {
         this.cfg = new TeleOpConfig();
         this.alliance = alliance;
         this.sim = new SimRobot(cfg);
@@ -38,9 +43,48 @@ class DriverMapHarness {
         sim.rollerSpeedNoise = 0.03;                       // sensor noise
         sim.rollerAmpsNoise = 0.05;
         sim.rollerSpinAmpsPerPower = 8.3;                  // DC-motor spin-up current (2.5 A from rest at 0.3)
+        if (calibrated) {
+            recalibrate();
+        }
         if (warmUp) {
             step();
         }
+    }
+
+    /** the pit calibration on the sim as it is now (after a roller change in a test: run it again, like the coach) */
+    void recalibrate() {
+        logic.setRollerCalibration(calibrate());
+    }
+
+    /** "LR1 Roller Calibrate" on the sim: rollers EMPTY, from rest, each power 2 s through the same measuring code */
+    org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration calibrate() {
+        java.util.List<org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration.Entry> list = new java.util.ArrayList<>();
+        TeleOpLogic.Outputs o = new TeleOpLogic.Outputs();
+        TeleOpLogic.Inputs ci = new TeleOpLogic.Inputs();
+        o.readRollerAmps = true;
+        for (double p : new double[]{cfg.feedRollerPower, logic.rollerInPower}) {
+            o.rollers = 0;
+            for (int i = 0; i < Math.round(1.5 / sim.dt); i++) {
+                sim.step(o, 0);
+            }
+            o.rollers = p;
+            org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration.Run run =
+                    new org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration.Run(p);
+            double t0 = sim.t;
+            for (int i = 0; i < Math.round(2.0 / sim.dt); i++) {
+                sim.step(o, 0);
+                sim.inputs(ci);
+                if (ci.rollerAmpsPower > 0) {
+                    run.add(sim.t - t0, ci.rollerAmps, ci.rollerSampleVel);
+                }
+            }
+            list.add(run.result());
+        }
+        o.rollers = 0;
+        for (int i = 0; i < Math.round(1.5 / sim.dt); i++) {
+            sim.step(o, 0);
+        }
+        return new org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration(0, list);
     }
 
     DriverMapHarness() {

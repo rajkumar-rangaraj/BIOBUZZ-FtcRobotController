@@ -1,0 +1,128 @@
+package org.firstinspires.ftc.teamcode.lr1.bench;
+
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+import org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration;
+import org.firstinspires.ftc.teamcode.lr1.subsystems.ProtectedMotor;
+import org.firstinspires.ftc.teamcode.lr1.teleop.DriverMapLogic;
+import org.firstinspires.ftc.teamcode.lr1.teleop.TeleOpConfig;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/*
+ * Review round 20: the KNOWN-CLEAR pit calibration of the intake rollers. The driver map's STACK EMPTY may clear
+ * "balls may be inside" ONLY against this calibration (the robot cannot prove by itself that its rollers ran empty).
+ * Run it with the rollers checked EMPTY before matches and after any roller change (belts, rollers, motor, gearing).
+ *
+ *   A   measure: from rest, the rollers run IN at the gentle-pull power and at the RT power, 2 s each (1.5 s rest
+ *       between): free current, free speed, spin-up time constant and spin-up current per unit of speed deficit
+ *   B   save /sdcard/lr1/roller_cal.json - refused outside the bench anchors (TeleOpConfig.rollerFreeAmpsMax /
+ *       rollerFreeSpeedMinFrac: a ball or drag in the rollers, a wrong encoder sign)
+ *
+ * The rollers run through ProtectedMotor (their MotorGuard): a stall stops the run ("rollers blocked").
+ */
+@TeleOp(name = "LR1 Roller Calibrate (rollers EMPTY)", group = "LR1 Bench")
+public class LR1RollerCalibrate extends LR1BenchBase {
+    private static final double RUN_S = 2.0, REST_S = 1.5;
+
+    @Override
+    protected void runBench() {
+        if (!setUp("LR1 Roller Calibrate", LR1Config.ROLLERS)) {
+            return;
+        }
+        TeleOpConfig cfg = new TeleOpConfig();
+        double[] powers = {cfg.feedRollerPower, DriverMapLogic.DEFAULT_ROLLER_IN_POWER};
+        File file = new File(new File(AppUtil.ROOT_FOLDER, LR1Config.LOG_DIR), RollerCalibration.FILE_NAME);
+        showIntro("LR1 Roller Calibrate (rollers EMPTY)",
+                "CHECK: NO ball in or at the rollers / intake mouth, nothing rubbing.",
+                "Rollers free to turn, hands clear. START, then A = measure (~8 s), B = save.",
+                "Run before matches and after any roller change.");
+        RollerCalibration cal = null;
+        String status = "A = measure";
+        List<String> lines = new ArrayList<>();
+        gamepad1.aWasPressed();
+        gamepad1.bWasPressed();
+        while (opModeIsActive()) {
+            if (gamepad1.aWasPressed()) {
+                lines.clear();
+                List<RollerCalibration.Entry> list = new ArrayList<>();
+                String err = null;
+                for (double p : powers) {
+                    RollerCalibration.Entry e = measure(p);
+                    if (e == null) {
+                        err = String.format(Locale.US, "power %.2f: run aborted (rollers blocked / stopped)", p);
+                        break;
+                    }
+                    list.add(e);
+                    lines.add(String.format(Locale.US, "power %.2f: %.2f A, %.0f t/s, tau %.3f s, spin %.2f A",
+                            e.power, e.amps, e.vel, e.tauS, e.spinK));
+                }
+                cal = err == null ? new RollerCalibration(System.currentTimeMillis(), list) : null;
+                String why = err != null ? err : DriverMapLogic.validateCalibration(cal, cfg);
+                if (why != null) {
+                    cal = null;
+                }
+                status = why == null ? "OK - B = save" : "NOT USABLE: " + why;
+            }
+            if (gamepad1.bWasPressed()) {
+                if (cal == null) {
+                    status = "nothing valid to save - A = measure (rollers EMPTY)";
+                } else {
+                    try {
+                        cal.save(file);
+                        status = "SAVED " + file.getPath();
+                    } catch (Exception ex) {
+                        status = "SAVE FAILED: " + ex.getMessage();
+                    }
+                }
+            }
+            telemetry.addLine("LR1 Roller Calibrate - rollers must be EMPTY");
+            for (String l : lines) {
+                telemetry.addLine(l);
+            }
+            telemetry.addLine(status);
+            telemetry.addLine("A = measure   B = save");
+            telemetry.update();
+            sleep(20);
+        }
+    }
+
+    /** from rest: REST_S off, then RUN_S at the power; null when aborted / stopped by the guard */
+    private RollerCalibration.Entry measure(double power) {
+        ProtectedMotor rollers = new ProtectedMotor(LR1Config.ROLLERS, hw.rollers);
+        rollers.stop();
+        pause(REST_S, String.format(Locale.US, "rollers at rest (%.2f next) ...", power));
+        RollerCalibration.Run run = new RollerCalibration.Run(power);
+        ElapsedTime on = new ElapsedTime();
+        boolean first = true;
+        try {
+            while (opModeIsActive() && on.seconds() < RUN_S) {
+                hw.refresh();
+                double t = on.seconds();
+                double out = rollers.set(t, power, true);
+                if (!first) {
+                    // read BEFORE this write, under the power applied since the last loop
+                    run.add(t, rollers.lastAmps(), rollers.lastAmpsVel());
+                }
+                first = false;
+                if (out == 0) {
+                    return null;
+                }
+                if (screenDue()) {
+                    telemetry.addLine(String.format(Locale.US, "measuring %.2f: %.1f s, %d readings", power, t,
+                            run.readings()));
+                    telemetry.update();
+                }
+            }
+        } finally {
+            rollers.stop();
+        }
+        return opModeIsActive() ? run.result() : null;
+    }
+}

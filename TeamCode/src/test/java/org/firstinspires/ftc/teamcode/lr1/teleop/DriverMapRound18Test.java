@@ -24,7 +24,7 @@ public class DriverMapRound18Test {
         s.run(0.3);
     }
 
-    /** #1 + #2: under 5 % speed / 0.08 A current noise two clean gentle pulls give a confirmed level */
+    /** #1 + #2 (round 20): the pit calibration measures the free level under 5 % speed / 0.08 A current noise */
     @Test
     public void noisyCleanPullsAreLearnedAfterTwoPulls() {
         for (long seed = 1; seed <= 5; seed++) {
@@ -32,37 +32,38 @@ public class DriverMapRound18Test {
             s.sim.rng.setSeed(seed);
             s.sim.rollerSpeedNoise = 0.05;
             s.sim.rollerAmpsNoise = 0.08;
-            s.sim.balls.clear();
-            emptyPull(s, 0.6);
-            assertTrue("seed " + seed + ": a provisional level after one pull",
-                    Double.isFinite(s.logic.rollerLevelAmps(0.3)));
-            emptyPull(s, 0.6);
-            assertTrue("seed " + seed + ": confirmed after two", s.logic.rollerLevelConfirmed(0.3));
-            assertEquals(0.2 + 0.3, s.logic.rollerLevelAmps(0.3), 0.08);
+            s.recalibrate();
+            assertTrue("seed " + seed, s.logic.rollerLevelConfirmed(0.3));
+            assertEquals("seed " + seed, 0.2 + 0.3, s.logic.rollerLevelAmps(0.3), 0.05);
         }
     }
 
-    /** #3: cold start, a ball pressing the rollers from the first reading: no false empty, no poisoned reference */
+    /** #3 (round 20): no pit calibration: a ball pressing the rollers or not, STACK EMPTY never clears "maybe" */
     @Test
     public void coldStartWithABallPressingTheRollers() {
-        DriverMapHarness s = new DriverMapHarness();
+        DriverMapHarness s = new DriverMapHarness(FieldConstants.Alliance.RED, true, false);
         s.preload(1);
         s.sim.rollerLoad = true;                             // pressing from the very first reading
         assertTrue(s.aimAndOpen(6));
         s.in.rb = true;
         assertTrue(s.runUntil(4, () -> s.sim.fired >= 1));
-        s.run(3);                                            // well past the STACK EMPTY distance
-        assertTrue("no 'empty' before the rollers are learned", s.logic.stackMaybeLoaded());
-        assertTrue(s.warning("ROLLERS LEARNING"));
+        s.run(3);
+        assertTrue(s.logic.stackMaybeLoaded());
+        assertTrue(s.warning("ROLLERS NOT CALIBRATED"));
         s.in.rb = false;
         s.tap("b");
         assertTrue(s.runUntil(3, () -> s.logic.gate() == DriverMapLogic.Gate.CLOSED));
-        s.sim.rollerLoad = false;                            // the ball is taken out
-        s.shootEmpty();                                      // clean pulls: learned, then "empty"
-        assertTrue(s.logic.rollerLevelConfirmed(0.3));
-        assertTrue("the reference is the free level, not the loaded one",
-                s.logic.rollerLevelAmps(0.3) < 0.2 + 0.3 + s.sim.rollerLoadAmps - 0.2);
-        assertFalse(s.warning("ROLLERS LEARNING"));
+        s.sim.rollerLoad = false;                            // the ball is taken out: still never "empty"
+        for (int k = 0; k < 3; k++) {
+            assertTrue(s.aimAndOpen(6));
+            s.in.rb = true;
+            s.runUntil(5, () -> s.logic.gate() != DriverMapLogic.Gate.OPEN);
+            s.in.rb = false;
+            s.tap("b");
+            s.run(1);
+        }
+        assertTrue(s.logic.stackMaybeLoaded());
+        assertTrue(Double.isNaN(s.logic.rollerLevelAmps(0.3)));
     }
 
     /** #4: an unloaded 20 ms RB tap after an empty volley: still "empty" */

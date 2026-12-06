@@ -2,6 +2,8 @@ package org.firstinspires.ftc.teamcode.lr1.teleop;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
@@ -14,24 +16,6 @@ import org.junit.Test;
  * calibration; learning at a 50 ms loop; early detector edges kept; the sim draws a DC-motor spin-up current
  */
 public class DriverMapRound19Test {
-    /** volleys of n balls (RB held until the blocker closes by itself, then B) until the rollers are learned */
-    private static int volleysUntilLearned(DriverMapHarness s, int n, int max) {
-        for (int k = 1; k <= max; k++) {
-            s.preload(n);
-            assertTrue(s.aimAndOpen(8));
-            s.in.rb = true;
-            s.runUntil(8, () -> s.logic.gate() != DriverMapLogic.Gate.OPEN);
-            s.in.rb = false;
-            s.tap("b");
-            s.runUntil(3, () -> s.logic.gate() == DriverMapLogic.Gate.CLOSED);
-            s.run(0.5);
-            if (s.logic.rollerLevelConfirmed(s.cfg.feedRollerPower)) {
-                return k;
-            }
-        }
-        return Integer.MAX_VALUE;
-    }
-
     /** #1: a ball gripping just as the spin-up ends is a grip ("maybe loaded") */
     @Test
     public void aGripAsTheSpinUpEndsIsCounted() {
@@ -41,6 +25,7 @@ public class DriverMapRound19Test {
                 String at = "tau " + tau + " arrival " + arrival;
                 DriverMapHarness s = new DriverMapHarness();
                 s.sim.rollerSpinTauS = tau;
+                s.recalibrate();
                 s.shootEmpty();
                 assertTrue(at, s.aimAndOpen(6));
                 assertFalse(at, s.logic.stackMaybeLoaded());
@@ -60,46 +45,55 @@ public class DriverMapRound19Test {
         assertTrue("cases with a grip: " + gripped, gripped >= 8);
     }
 
-    /** #2: a cold robot with slow-spinning rollers learns them within a few 3-ball volleys */
+    /** #2 (round 20: the pit calibration): slow-spinning rollers calibrate and still reach STACK EMPTY */
     @Test
     public void aColdRobotLearnsItsRollersWithinAFewVolleys() {
         for (double tau : new double[]{0.05, 0.2, 0.35, 0.5}) {
             DriverMapHarness s = new DriverMapHarness();
             s.sim.rollerSpinTauS = tau;
             s.sim.rollerSpeedNoise = 0.02;
-            int k = volleysUntilLearned(s, 3, 6);
-            assertTrue("tau " + tau + ": learned after " + k + " volleys " + s.gateLog, k <= 6);
+            assertNull("tau " + tau, DriverMapLogic.validateCalibration(s.calibrate(), s.cfg));
+            s.recalibrate();
+            s.shootEmpty();
+            assertFalse("tau " + tau, s.logic.stackMaybeLoaded());
         }
     }
 
-    /** #3: a ball pressing the rollers through two volleys (1.1 A at 90 % speed): never a reference, A refused */
+    /** #3 (round 20): a pit calibration with a ball pressing the rollers (1.1 A) is refused; uncalibrated: A refused */
     @Test
     public void aLoadedCalibrationIsRejectedByTheBenchAnchor() {
-        DriverMapHarness s = new DriverMapHarness();
+        DriverMapHarness s = new DriverMapHarness(FieldConstants.Alliance.RED, true, false);
         s.tap("a");
         s.run(LR1Config.SCOOP_MOVE_S + 0.1);
         s.sim.rollerLoad = true;
         s.sim.rollerLoadSpeed = 0.9;                         // 0.5 + 0.35 + motor curve 0.25 = 1.1 A
         s.sim.rollerLoadAmps = 0.35;
-        assertTrue(volleysUntilLearned(s, 3, 2) > 2);
-        assertFalse(s.logic.rollerLevelConfirmed(s.cfg.feedRollerPower));
+        assertNotNull(DriverMapLogic.validateCalibration(s.calibrate(), s.cfg));
+        s.sim.balls.clear();
+        assertTrue(s.aimAndOpen(6));
+        s.in.rb = true;
+        s.runUntil(6, () -> s.logic.gate() != DriverMapLogic.Gate.OPEN);
+        s.in.rb = false;
+        s.tap("b");
+        s.run(1);
         assertTrue(s.logic.stackMaybeLoaded());
-        assertTrue(s.warning("ROLLERS LEARNING"));
+        assertTrue(s.warning("ROLLERS NOT CALIBRATED"));
         s.tap("a");
         assertNotEquals(ScoopControl.Cmd.DEPLOY, s.out.scoop);
         s.run(0.2);
         assertNotEquals(ScoopControl.Cmd.DEPLOY, s.out.scoop);
     }
 
-    /** #4: at a 50 ms loop the rollers are still learned */
+    /** #4 (round 20): at a 50 ms loop the pit calibration works and STACK EMPTY is reached */
     @Test
     public void learningWorksAtA50msLoop() {
         for (double tau : new double[]{0.05, 0.2}) {
             DriverMapHarness s = new DriverMapHarness();
             s.sim.dt = 0.05;
             s.sim.rollerSpinTauS = tau;
-            int k = volleysUntilLearned(s, 3, 6);
-            assertTrue("tau " + tau + ": learned after " + k + " volleys " + s.gateLog, k <= 6);
+            s.recalibrate();
+            s.shootEmpty();
+            assertFalse("tau " + tau, s.logic.stackMaybeLoaded());
         }
     }
 

@@ -187,9 +187,15 @@ class SimRobot {
         // like ProtectedMotor.set(): the current is read (before the write) only when the logic asked for it - else
         // NaN reaches the guard and the next logic loop
         double ampsRead = !rollerReadLag || o.readRollerAmps ? rollerAmps : Double.NaN;
-        prevRollerAmps = ampsRead;
-        prevRollerVel = rollerVelReported;
-        prevRollerSent = rollerSent;
+        // the reading reaches the logic rollerReadLagLoops loops later (1 = ProtectedMotor's read-before-write)
+        rollerReadQueue.addLast(new double[]{ampsRead, rollerVelReported, rollerSent});
+        while (rollerReadQueue.size() > Math.max(1, rollerReadLagLoops)) {
+            rollerReadQueue.removeFirst();
+        }
+        double[] rd = rollerReadQueue.peekFirst();
+        prevRollerAmps = rd[0];
+        prevRollerVel = rd[1];
+        prevRollerSent = rd[2];
         double rollers = rollerGuard.update(t, o.rollers, ampsRead, rollerVel);
         rollerSent = rollers;
         boolean turning = rollers != 0 && !stalledNow;
@@ -376,6 +382,9 @@ class SimRobot {
     /** report the roller current like the robot does: read one loop earlier, under the power before (harness: on) */
     boolean rollerReadLag = false;
     double prevRollerAmps = 0, prevRollerVel = 0, prevRollerSent = 0;
+    /** loops between a roller reading and the logic seeing it (with rollerReadLag; 1 = the robot's normal case) */
+    int rollerReadLagLoops = 1;
+    final java.util.ArrayDeque<double[]> rollerReadQueue = new java.util.ArrayDeque<>();
     /** the indexer (and the stack) cannot move forward past this encoder count (NaN = no jam) */
     double idxForwardLimit = Double.NaN;
     double kickerOffT = -1e9, lastFeedMoveT = -1e9;

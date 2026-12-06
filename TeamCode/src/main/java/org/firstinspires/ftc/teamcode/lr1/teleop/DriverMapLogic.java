@@ -81,7 +81,8 @@ public class DriverMapLogic implements TeleOpBrain {
     /** a ball known at the kicker must give a dip within this much kicker-RUNNING time (BlockerSequence.firstDipS) */
     public double firstDipS = 0.40;
     /** RT: roller power IN (G407 load power) */
-    public double rollerInPower = 0.4;
+    public static final double DEFAULT_ROLLER_IN_POWER = 0.4;
+    public double rollerInPower = DEFAULT_ROLLER_IN_POWER;
     /** HOLD Y this long = switch the target CELL (a shorter press = clear faults) */
     public double cellHoldS = 1.0;
     /** HOLD A this long = deploy the scoop even when balls may be inside */
@@ -97,7 +98,7 @@ public class DriverMapLogic implements TeleOpBrain {
     /** RB feeding with the blocker open this long without stuckMoveTicks of forward motion = FEED STUCK */
     public double stuckS = 1.0;
     public double stuckMoveTicks = 5;
-    /** two clean pulls agree on a roller level within this (A) and rollerAgreeSpeedFrac -> CONFIRMED */
+    /** a clean pull agreeing with the calibrated level within this (A) and rollerAgreeSpeedFrac refines it (drift) */
     public double learnMarginA = 0.15;
     public double rollerAgreeSpeedFrac = 0.10;
     /** settled = the mean speed of the last 3 readings within this share of the 3 before, and not rising. VERIFY */
@@ -107,12 +108,14 @@ public class DriverMapLogic implements TeleOpBrain {
     /** the final powered reading: this much slower than this pull's settled readings = maybe loaded (at least; more
      * when the readings are noisier: 3 sigma of the settled readings' spread) */
     public double stopDipFrac = 0.10;
-    /** spin-up / power-step current spike allowed over the confirmed level (A) on top of the grip threshold. VERIFY */
+    /** spin-up / power-step current spike allowed over the calibrated level (A) on top of the grip threshold. VERIFY */
     public double startupAllowanceA = 0.5;
-    /** readings of a pull / power step that may still carry the spin-up current spike. VERIFY */
-    public int startupSamples = 3;
-    /** while the rollers are not learned the gentle pull may run this long (rolling time) to settle and learn */
-    public double rollerLearnMaxS = 1.5;
+    /** after the power went on (a pull / a power step) the startup allowance applies this long (s). VERIFY */
+    public double startupAllowanceS = 0.06;
+    /** slack on the spin-up deficit expected from the calibrated curve (share of the free speed) */
+    public double spinCapMargin = 0.05;
+    /** runtime learning only refines the calibrated level within this band around the calibration (A, share) */
+    public double calDriftA = 0.1, calDriftSpeedFrac = 0.05;
     /** spin-up: a reading this much below the free speed is judged on the current beyond the learned spin-up current */
     public double spinDeficitFrac = 0.05;
 
@@ -162,16 +165,22 @@ public class DriverMapLogic implements TeleOpBrain {
     private final java.util.ArrayDeque<Double> segVels = new java.util.ArrayDeque<>();
     private final java.util.ArrayDeque<double[]> segSettledReadings = new java.util.ArrayDeque<>();
     /** this segment's readings before it settled {amps, |vel|} (the spin-up: teaches the spin-up current) */
-    private final java.util.ArrayDeque<double[]> segPre = new java.util.ArrayDeque<>();
-    /** the free-running roller level per power (0.05 steps): provisional after one clean pull, confirmed by a second */
+    /** the last powered reading after the rollers stopped {amps, |vel|, power key, age}: judged once no more arrive */
+    private double[] pendingStop = null;
+    private double lastLoopDt = 0.02;
+    private boolean pendingInSettled = false;
+    /** segment start (power on / step) and the speed deficit it started from; the last reading's speed */
+    private double segT0 = 0, segD0 = 1, segStartVel = 0, lastSampleVel = 0;
+    /** the free-running roller level per power (0.05 steps): from the pit calibration only (round 20) */
     private static final class RollerLevel {
-        double amps, vel, spinK = Double.NaN;
-        boolean confirmed;
+        double amps, vel, spinK = Double.NaN, tauS = Double.NaN;
+        /** the pit calibration it came from (the drift band is around these) */
+        double calAmps, calVel;
     }
 
     private final java.util.Map<Integer, RollerLevel> rollerLevels = new java.util.HashMap<>();
     /** RB was held through a STACK EMPTY: no storage feed until it is released and pressed again */
-    private boolean rbNeedsRelease = false, lastHasRollers = true, rollerLearnRejected = false;
+    private boolean rbNeedsRelease = false, lastHasRollers = true;
     /** roller grips (current step + speed dip), configured like IntakeControl.gripDetector */
     private final org.firstinspires.ftc.teamcode.lr1.logic.CurrentStepDetector gripDetector =
             new org.firstinspires.ftc.teamcode.lr1.logic.CurrentStepDetector();
@@ -200,6 +209,9 @@ public class DriverMapLogic implements TeleOpBrain {
         o.turretLimp = false;
         double t = in.t;
         double dt = Double.isNaN(lastT) ? 0 : Math.max(0, Math.min(0.1, t - lastT));
+        if (dt > 0) {
+            lastLoopDt = dt;
+        }
         lastT = t;
         loop++;
         if (last == null) {
@@ -403,72 +415,44 @@ public class DriverMapLogic implements TeleOpBrain {
         if (samplePower < 0 || pulledPower < 0) {
             rollerWatchUntil = -1e9;
         }
-        boolean watchGrips = (rollersPulled || t <= rollerWatchUntil) && pulledPower >= 0 && samplePower >= 0;
         boolean sampleOk = samplePower > 0 && Double.isFinite(in.rollerAmps) && Double.isFinite(sampleVel);
         if (sampleOk && sampleVel < 0) {
             // still turning OUT after a reverse (LT): the reversing current is no grip, and nothing can be gripped yet
             sampleOk = false;
             gripDetector.reset();
-            newRollerSegment(powerKey(samplePower));
+            newRollerSegment(powerKey(samplePower), t, Math.abs(sampleVel));
         }
         double absVel = Math.abs(sampleVel);
         int key = powerKey(samplePower);
         double thr = gripDetector.thresholdA;
+        // round 20: the stop judgement runs on the LAST powered reading of the pull: once no further powered reading
+        // arrives (or a new pull starts) - delayed readings taken under power are watched like the pull's own
+        if (pendingStop != null && (rollersPulled || !sampleOk)) {
+            judgeStop(pendingStop, thr);
+            pendingStop = null;
+            stopJudged = true;
+        }
         if (rollersPulled && !lastRollersPulled) {
             // a NEW pull (as soon as power is applied, before its first paired reading): a fresh segment
-            newRollerSegment(powerKey(pulledPower));
+            newRollerSegment(powerKey(pulledPower), t, Math.abs(in.rollerVel));
             pullGripped = false;
             stopJudged = false;
-        }
-        // SELF-REFERENCED (rounds 17 / 18): judged against THIS robot's own readings - this pull's settled readings, or
-        // a CONFIRMED level (two clean pulls that agreed) for that power - never against absolute nominals.
-        // The FINAL powered reading after the rollers stopped is judged alone, once, whenever it arrives (no deadline)
-        if (sampleOk && !rollersPulled && !stopJudged) {
-            stopJudged = true;
-            RollerLevel lv = confirmedLevel(key);
-            boolean grip = false;
-            boolean ownRef = segKey == key && segSettledReadings.size() >= 3;
-            if (ownRef) {
-                double[] m = meanOf(segSettledReadings, segSettledReadings.size());
-                double[] sd = sdOf(segSettledReadings, m);
-                // half a threshold / stopDipFrac, or 3 sigma of this pull's own reading noise if that is more
-                double ampsLimit = Math.max(0.5 * thr, 3 * sd[0]);
-                double dipLimit = Math.max(stopDipFrac, m[1] > 0 ? 3 * sd[1] / m[1] : 0);
-                grip = in.rollerAmps - m[0] > ampsLimit || absVel < (1 - dipLimit) * m[1];
-            }
-            if (lv != null) {
-                if (segKey == key && segSettled) {
-                    grip |= in.rollerAmps - lv.amps > thr;  // round 19: the confirmed level too
-                } else {
-                    // still spinning up (a short tap): the current beyond the confirmed level AND the learned spin-up
-                    // current for that speed; a full threshold, + a quarter of the startup allowance in the first
-                    // readings (conservative: the stop reading is the last chance to see it)
-                    double limit = segKey == key && segAllN >= startupSamples ? thr : thr + 0.25 * startupAllowanceA;
-                    grip |= spinExcess(lv, in.rollerAmps, absVel) > limit;
-                }
-            } else if (!ownRef && segKey == key && segAllN >= 2 && in.rollerAmps - segAllAmps / segAllN > thr) {
-                grip = true;
-            }
-            if (grip) {
-                // maybe loaded - but the pull's settled readings before it were clean: they may still teach the level
-                markGrip();
-                grips++;
-            }
+            pendingStop = null;
         }
         if (!rollersPulled && lastRollersPulled) {
-            learnFromPull();                                // the pull ended: a CLEAN one teaches the free level
+            learnFromPull();                                // a CLEAN pull refines the calibrated level (drift only)
         }
         lastRollersPulled = rollersPulled;
+        boolean postStop = sampleOk && !rollersPulled && !stopJudged;
+        boolean watchGrips = (rollersPulled || t <= rollerWatchUntil || sampleOk) && pulledPower >= 0
+                && samplePower >= 0;
         boolean gripSuspected = false;
         if (watchGrips && sampleOk) {
             if (key != segKey) {
-                newRollerSegment(key);                      // a power step: settle again
+                newRollerSegment(key, t - dt, lastSampleVel); // a power step: settle again
             }
             segAllN++;
             segAllAmps += in.rollerAmps;
-            if (!segSettled && segPre.size() < 40) {
-                segPre.addLast(new double[]{in.rollerAmps, absVel});
-            }
             segVels.addLast(absVel);
             while (segVels.size() > 6) {
                 segVels.removeFirst();
@@ -487,35 +471,41 @@ public class DriverMapLogic implements TeleOpBrain {
                 }
                 segSettled = m1 - m0 <= 0.5 * settleSpeedFrac * m0 && m0 - m1 <= settleSpeedFrac * m0;
             }
-            // the detector always sees the readings (its windows are full when the speed settles); its speed-dip
-            // criterion and its edges count only once settled - before that (spin-up, a power step, a current
-            // spike) a grip is judged on the current against the CONFIRMED level for this power + the startup allowance
+            // judged against the CALIBRATED level for this power (round 20: the pit calibration, refined only within a
+            // small drift band): the current beyond it AND beyond the calibrated spin-up current for this speed - the
+            // deficit used is capped by the calibrated spin-up curve at this time since the power went on, so a ball's
+            // slow-down is not explained away as spin-up. The first startupAllowanceS after power-on: + the allowance
+            double age = t - segT0;
+            RollerLevel lv = rollerLevels.get(key);
+            double excess = lv == null ? Double.NaN : spinExcess(lv, in.rollerAmps, absVel, age);
+            boolean startup = age <= startupAllowanceS + 1e-9;
             gripDetector.requireVelDip = true;
             boolean edge = gripDetector.update(t, in.rollerAmps, absVel);
-            RollerLevel lv = confirmedLevel(key);
+            boolean grip;
             if (segSettled) {
-                // round 19: a reading a threshold over the CONFIRMED level is a grip too (a ball gripping as the
-                // spin-up ends gives no clean step against the falling spin-up current); never a settled reference
-                if (edge || (lv != null && in.rollerAmps - lv.amps > thr)) {
-                    rollerGrip();
-                } else {
+                // a detector edge, or a reading a threshold over the calibrated level (+ spin-up): never a reference
+                grip = edge || excess > thr;
+                if (!grip) {
                     segSettledReadings.addLast(new double[]{in.rollerAmps, absVel});
                     while (segSettledReadings.size() > 8) {
                         segSettledReadings.removeFirst();
                     }
                 }
+                pendingInSettled = postStop && !grip;
                 gripSuspected = Double.isFinite(gripDetector.step()) && gripDetector.step() > 0.5 * thr;
-            } else if (edge && (lv == null || in.rollerAmps - lv.amps > startupAllowanceA)) {
-                // round 19: an edge (current step AND speed dip - a spin-up gives no dip) before the speed settled is
-                // kept: over the expected transient (confirmed level + the startup allowance), or no level to judge
+            } else {
+                // an edge (current step AND speed dip - a spin-up gives no dip) before the speed settled is kept when
+                // over the expected transient (calibrated level + the allowance) or there is no level to judge
+                grip = (edge && (lv == null || in.rollerAmps - lv.amps > startupAllowanceA))
+                        || excess > (startup ? thr + startupAllowanceA : thr);
+                pendingInSettled = false;
+            }
+            if (grip) {
                 rollerGrip();
-            } else if (lv != null) {
-                // spinning up: the current beyond the confirmed level and the learned spin-up current for this speed;
-                // the first startupSamples readings may carry an extra spike: + the startup allowance
-                double limit = segAllN <= startupSamples ? thr + startupAllowanceA : thr;
-                if (spinExcess(lv, in.rollerAmps, absVel) > limit) {
-                    rollerGrip();
-                }
+            }
+            lastSampleVel = absVel;
+            if (postStop) {
+                pendingStop = new double[]{in.rollerAmps, absVel, key, age};
             }
         } else if (!watchGrips) {
             gripDetector.reset();
@@ -528,11 +518,6 @@ public class DriverMapLogic implements TeleOpBrain {
         if (gripSuspected && !rollersPulled) {
             rollerGrip();
         }
-
-        // while the rollers are not learned yet each window's gentle pull runs the full rollerLearnMaxS (rolling time):
-        // a slow spin-up looks "settled" within the speed noise long before it is free running, so the level is learned
-        // from the end of a long pull; STACK EMPTY waits for it - "maybe loaded" stays anyway until learned (round 19)
-        boolean learnPull = in.hasRollers && !rollersLearned() && emptyRollS < rollerLearnMaxS;
 
         // ---------- scoop (before the feed: its command loop and the whole swing stop the indexer + rollers) ----------
         boolean scoopBusy = false;
@@ -705,7 +690,7 @@ public class DriverMapLogic implements TeleOpBrain {
             }
             // NO rollers at all: nothing can be in their grip - the wait counts as met. FAULTED rollers: a ball may be
             // stuck in their grip - the wait is never met (no STACK EMPTY until they work again and a clean window ends)
-            boolean rollerWaitDone = !in.hasRollers || (emptyRollS >= cfg.gripToNipS && !gripSuspected && !learnPull);
+            boolean rollerWaitDone = !in.hasRollers || (emptyRollS >= cfg.gripToNipS && !gripSuspected);
             if (!rollerWaitDone || Double.isNaN(emptyMax)) {
                 emptyMax = in.idxTicks;
             } else if (in.idxTicks > emptyMax) {
@@ -826,13 +811,13 @@ public class DriverMapLogic implements TeleOpBrain {
                 } else if (emptyTicks >= emptyTravelTicks() && !rtIntake) {
                     emptyLatch = true;                      // the whole path moved with no ball: the stack is empty
                     rbNeedsRelease = rb;                    // RB held through it: no storage feed until a fresh press
-                    // ... but "balls may be inside" is cleared only when the rollers' grip judgement had a CONFIRMED
-                    // level (two clean pulls); while they are still learning the robot stays "maybe loaded"
-                    if (rollersLearned()) {
+                    // ... but "balls may be inside" is cleared only with a pit-CALIBRATED roller level (round 20: the
+                    // only proof of "nothing in the rollers"); uncalibrated the robot stays "maybe loaded"
+                    if (rollersCalibrated()) {
                         stackMaybe = false;
                         note(t, "STACK EMPTY: blocker closes (RB / X again to reopen)");
                     } else {
-                        note(t, "STACK EMPTY - ROLLERS LEARNING: still 'maybe loaded' (scoop: HOLD A)");
+                        note(t, "STACK EMPTY - ROLLERS NOT CALIBRATED: still 'maybe loaded' (scoop: HOLD A)");
                     }
                     ballAtTop = false;
                     enter(Gate.CLOSING, t);
@@ -932,7 +917,7 @@ public class DriverMapLogic implements TeleOpBrain {
         // one gentle pull per STACK EMPTY window (just long enough for a gripped ball to reach the nip); after that no
         // new ball can come in without RT, so the distance that follows is about the balls already inside
         boolean feedRollers = gate == Gate.OPEN && rb && !lb && o.kicker != 0
-                && (emptyRollS < cfg.gripToNipS || gripSuspected || learnPull);
+                && (emptyRollS < cfg.gripToNipS || gripSuspected);
         o.rollers = !rollersOk || (rt && lt) ? 0 : rt ? rollerInPower : lt ? cfg.ejectRollerPower
                 : feedRollers ? cfg.feedRollerPower : 0;
         if (rtIntake || (o.indexer > 0 && gate != Gate.OPEN)) {
@@ -982,26 +967,70 @@ public class DriverMapLogic implements TeleOpBrain {
         pullGripped = true;
     }
 
-    private RollerLevel confirmedLevel(int key) {
-        RollerLevel lv = rollerLevels.get(key);
-        return lv != null && lv.confirmed ? lv : null;
-    }
-
-    /** current over the confirmed level beyond the learned spin-up current for that speed (NaN spin-up: none known) */
-    private double spinExcess(RollerLevel lv, double amps, double vel) {
+    /**
+     * current over the calibrated level beyond the calibrated spin-up current. The deficit below the free speed counts
+     * as spin-up only up to what the calibrated spin-up curve expects at this age (segD0 x exp(-age / tau) + margin);
+     * NaN = unknown (a spin-up with no calibrated spin-up current is no evidence either way)
+     */
+    private double spinExcess(RollerLevel lv, double amps, double vel, double age) {
         double deficit = lv.vel > 0 ? Math.max(0, 1 - vel / lv.vel) : 0;
-        double spin = deficit > spinDeficitFrac && Double.isFinite(lv.spinK) ? lv.spinK * deficit : 0;
-        return amps - lv.amps - spin;
+        if (deficit <= spinDeficitFrac) {
+            return amps - lv.amps;
+        }
+        if (!Double.isFinite(lv.spinK)) {
+            return Double.NaN;
+        }
+        double d = deficit;
+        if (Double.isFinite(lv.tauS) && lv.tauS > 0) {
+            double d0 = lv.vel > 0 ? Math.min(2, Math.max(0, 1 - segStartVel / lv.vel)) : 1;
+            d = Math.min(d, d0 * Math.exp(-Math.max(0, age - lastLoopDt) / lv.tauS) + spinCapMargin);
+        }
+        return amps - lv.amps - lv.spinK * d;
     }
 
-    private void newRollerSegment(int key) {
-        segPre.clear();
+    private void newRollerSegment(int key, double t0, double startVel) {
+        segT0 = t0;
+        segStartVel = Double.isFinite(startVel) ? startVel : 0;
         segKey = key;
         segAllN = 0;
         segAllAmps = 0;
         segSettled = false;
         segVels.clear();
         segSettledReadings.clear();
+        pendingInSettled = false;
+    }
+
+    /** the last powered reading after a stop {amps, |vel|, key, age}: against this pull's settled readings + the level */
+    private void judgeStop(double[] s, double thr) {
+        double amps = s[0], vel = s[1], age = s[3];
+        int key = (int) s[2];
+        RollerLevel lv = rollerLevels.get(key);
+        java.util.ArrayDeque<double[]> ref = new java.util.ArrayDeque<>(segSettledReadings);
+        if (pendingInSettled && !ref.isEmpty()) {
+            ref.removeLast();                               // not against itself
+        }
+        boolean grip = false;
+        boolean ownRef = segKey == key && ref.size() >= 3;
+        if (ownRef) {
+            double[] m = meanOf(ref, ref.size());
+            double[] sd = sdOf(ref, m);
+            // half a threshold / stopDipFrac, or 3 sigma of this pull's own reading noise if that is more
+            double ampsLimit = Math.max(0.5 * thr, 3 * sd[0]);
+            double dipLimit = Math.max(stopDipFrac, m[1] > 0 ? 3 * sd[1] / m[1] : 0);
+            grip = amps - m[0] > ampsLimit || vel < (1 - dipLimit) * m[1];
+        }
+        if (lv != null) {
+            // the calibrated level + spin-up (capped by the calibrated curve); + a quarter of the allowance right after
+            // power-on (a very short tap: conservative, the stop reading is the last chance to see it)
+            double limit = age <= startupAllowanceS + 1e-9 ? thr + 0.25 * startupAllowanceA : thr;
+            grip |= spinExcess(lv, amps, vel, age) > limit;
+        } else if (!ownRef && segKey == key && segAllN >= 2 && amps - segAllAmps / segAllN > thr) {
+            grip = true;
+        }
+        if (grip) {
+            markGrip();                                     // maybe loaded (the settled readings before were clean)
+            grips++;
+        }
     }
 
     /** standard deviation {amps, vel} of the readings around their mean m */
@@ -1030,65 +1059,57 @@ public class DriverMapLogic implements TeleOpBrain {
     }
 
     /**
-     * A pull ended. A CLEAN one (no grip, settled, >= learnMinSettled settled readings, no step going on) gives a level
-     * from its last settled readings: the first is PROVISIONAL; a second clean pull agreeing within learnMarginA /
-     * rollerAgreeSpeedFrac CONFIRMS it (a disagreeing one replaces the provisional level - a load from the first reading
-     * of a cold start cannot become the reference on its own). A confirmed level only follows agreeing clean pulls.
+     * A pull ended. Round 20: only the pit calibration may be a reference ("no ball in the rollers" cannot be proven by
+     * watching them run); a CLEAN pull (no grip, settled, >= learnMinSettled settled readings, no step going on) that
+     * agrees with the current level only REFINES it, and only within calDriftA / calDriftSpeedFrac of the calibration
+     * (temperature / wear drift) - a drag can never become the reference.
      */
     private void learnFromPull() {
-        if (pullGripped || !segSettled || segSettledReadings.size() < learnMinSettled) {
+        RollerLevel lv = rollerLevels.get(segKey);
+        if (lv == null || pullGripped || !segSettled || segSettledReadings.size() < learnMinSettled) {
             return;
         }
         if (Double.isFinite(gripDetector.step()) && Math.abs(gripDetector.step()) >= 0.5 * gripDetector.thresholdA) {
             return;
         }
         double[] m = meanOf(segSettledReadings, segSettledReadings.size());
-        double power = segKey / 20.0, nominalVel = power * LR1Config.freeTicksPerS(LR1Config.ROLLERS);
-        double maxA = cfg.rollerFreeAmpsMax * power / cfg.feedRollerPower;
-        if (!(m[0] > 0.05 && m[0] <= maxA && m[1] >= cfg.rollerFreeSpeedMinFrac * nominalVel)) {
-            rollerLearnRejected = true;                     // round 19: outside the bench anchor - never a reference
+        boolean agrees = Math.abs(m[0] - lv.amps) <= learnMarginA && Math.abs(m[1] - lv.vel) <= rollerAgreeSpeedFrac * lv.vel;
+        if (!agrees) {
             return;
         }
-        rollerLearnRejected = false;
-        // the spin-up current per unit of speed deficit, from this clean pull's spin-up readings
-        double kSum = 0;
-        int kN = 0;
-        for (double[] r : segPre) {
-            double deficit = 1 - r[1] / m[1];
-            if (deficit >= 0.2) {
-                kSum += (r[0] - m[0]) / deficit;
-                kN++;
-            }
+        lv.amps = clamp(lv.amps + 0.2 * (m[0] - lv.amps), lv.calAmps - calDriftA, lv.calAmps + calDriftA);
+        lv.vel = clamp(lv.vel + 0.2 * (m[1] - lv.vel), lv.calVel * (1 - calDriftSpeedFrac),
+                lv.calVel * (1 + calDriftSpeedFrac));
+    }
+
+    private static double clamp(double v, double lo, double hi) {
+        return Math.max(lo, Math.min(hi, v));
+    }
+
+    /**
+     * Round 20: the KNOWN-CLEAR pit calibration ("LR1 Roller Calibrate (rollers EMPTY)", validated by the caller) -
+     * the only reference that lets STACK EMPTY clear "balls may be inside". null = not calibrated.
+     */
+    public void setRollerCalibration(org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration cal) {
+        rollerLevels.clear();
+        if (cal == null) {
+            return;
         }
-        double spinK = kN > 0 ? Math.max(0, kSum / kN) : Double.NaN;
-        RollerLevel lv = rollerLevels.get(segKey);
-        boolean agrees = lv != null && Math.abs(m[0] - lv.amps) <= learnMarginA
-                && Math.abs(m[1] - lv.vel) <= rollerAgreeSpeedFrac * lv.vel;
-        if (Double.isFinite(spinK) && lv != null) {
-            lv.spinK = Double.isFinite(lv.spinK) ? lv.spinK + 0.5 * (spinK - lv.spinK) : spinK;
+        for (org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration.Entry e : cal.entries()) {
+            RollerLevel lv = new RollerLevel();
+            lv.amps = lv.calAmps = e.amps;
+            lv.vel = lv.calVel = e.vel;
+            lv.spinK = e.spinK;
+            lv.tauS = e.tauS;
+            rollerLevels.put(powerKey(e.power), lv);
         }
-        if (lv == null) {
-            lv = new RollerLevel();
-            lv.amps = m[0];
-            lv.vel = m[1];
-            lv.spinK = spinK;
-            rollerLevels.put(segKey, lv);
-        } else if (!lv.confirmed) {
-            if (agrees) {
-                lv.amps = (lv.amps + m[0]) / 2;
-                lv.vel = (lv.vel + m[1]) / 2;
-                lv.confirmed = true;
-                if (segKey == powerKey(cfg.feedRollerPower)) {
-                    resetEmpty();                           // this window's (longer) pull came before the level
-                }
-            } else {
-                lv.amps = m[0];                             // a new provisional level, to be confirmed
-                lv.vel = m[1];
-            }
-        } else if (agrees) {
-            lv.amps += 0.2 * (m[0] - lv.amps);
-            lv.vel += 0.2 * (m[1] - lv.vel);
-        }
+    }
+
+    /** null = usable for this config; else why not (the bench anchors, the gentle-pull power present) */
+    public static String validateCalibration(org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration cal,
+                                             TeleOpConfig cfg) {
+        return org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration.validate(cal, cfg.feedRollerPower,
+                cfg.rollerFreeAmpsMax, cfg.rollerFreeSpeedMinFrac, LR1Config.freeTicksPerS(LR1Config.ROLLERS));
     }
 
     /** a ball is (or may be) in the rollers' grip: maybe loaded, and a new STACK EMPTY window */
@@ -1217,9 +1238,8 @@ public class DriverMapLogic implements TeleOpBrain {
         if (forceRobotCentric) {
             w.add("ROBOT-CENTRIC (BACK)");
         }
-        if (!rollersLearned() && in.hasRollers) {
-            w.add(rollerLearnRejected ? "ROLLERS LEARNING: free level too high / slow (ball pressing? check rollers)"
-                    : "ROLLERS LEARNING: shoot a volley; until then 'maybe loaded' (scoop: HOLD A)");
+        if (!rollersCalibrated() && in.hasRollers) {
+            w.add("ROLLERS NOT CALIBRATED - run LR1 Roller Calibrate (scoop: HOLD A)");
         }
         if (note != null && t - noteT < 2.0) {
             w.add(note);
@@ -1313,7 +1333,7 @@ public class DriverMapLogic implements TeleOpBrain {
         return ballAtTop;
     }
 
-    /** the roller level for a power (NaN = none yet) and whether two clean pulls confirmed it */
+    /** the roller level for a power (NaN = none) and whether there is a calibrated one */
     public double rollerLevelAmps(double power) {
         RollerLevel lv = rollerLevels.get(powerKey(power));
         return lv == null ? Double.NaN : lv.amps;
@@ -1321,17 +1341,17 @@ public class DriverMapLogic implements TeleOpBrain {
 
     public boolean rollerLevelConfirmed(double power) {
         RollerLevel lv = rollerLevels.get(powerKey(power));
-        return lv != null && lv.confirmed;
+        return lv != null;
     }
 
-    /** the gentle-pull level is confirmed (or there are no rollers): STACK EMPTY may clear "maybe loaded" */
+    /** the gentle-pull power is pit-calibrated (or there are no rollers): STACK EMPTY may clear "maybe loaded" */
     /** the learned spin-up current per unit speed deficit at that power (NaN = none) */
     public double rollerSpinK(double power) {
         RollerLevel lv = rollerLevels.get(powerKey(power));
         return lv == null ? Double.NaN : lv.spinK;
     }
 
-    public boolean rollersLearned() {
+    public boolean rollersCalibrated() {
         return !lastHasRollers || rollerLevelConfirmed(cfg.feedRollerPower);
     }
 

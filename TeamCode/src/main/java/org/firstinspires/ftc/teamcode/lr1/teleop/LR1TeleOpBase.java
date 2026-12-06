@@ -95,6 +95,35 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         }
     }
 
+    /**
+     * Round 20: the pit calibration of the rollers ("LR1 Roller Calibrate (rollers EMPTY)", /sdcard/lr1/roller_cal.json)
+     * into the driver map - the only reference that lets STACK EMPTY clear "balls may be inside". Returns the INIT line
+     * (null = old map / no rollers).
+     */
+    private String loadRollerCalibration(TeleOpBrain logic, TeleOpConfig cfg) {
+        if (!(logic instanceof DriverMapLogic) || hw.rollers == null) {
+            return null;
+        }
+        java.io.File f = new java.io.File(new java.io.File(org.firstinspires.ftc.robotcore.internal.system.AppUtil.ROOT_FOLDER,
+                LR1Config.LOG_DIR), org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration.FILE_NAME);
+        try {
+            org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration cal =
+                    org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration.load(f);
+            if (cal == null) {
+                return "!! ROLLERS NOT CALIBRATED - run LR1 Roller Calibrate (rollers EMPTY); scoop needs HOLD A";
+            }
+            String why = DriverMapLogic.validateCalibration(cal, cfg);
+            if (why != null) {
+                return "!! ROLLER CALIBRATION REJECTED (" + why + ") - run LR1 Roller Calibrate";
+            }
+            ((DriverMapLogic) logic).setRollerCalibration(cal);
+            return "Rollers calibrated " + new java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.US)
+                    .format(new java.util.Date(cal.timestampMs));
+        } catch (Exception ex) {
+            return "!! ROLLER CALIBRATION UNREADABLE (" + ex.getMessage() + ") - run LR1 Roller Calibrate";
+        }
+    }
+
     private void runTeleOp() {
         hw.driveSpeedControl();                                // 4 Dec: equal wheel speeds (robot curved right)
         TeleOpConfig cfg = new TeleOpConfig();
@@ -107,6 +136,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         TeleOpBrain logic = USE_DRIVER_MAP ? new DriverMapLogic(alliance(), cfg, ShotTable.lr1())
                 : new TeleOpLogic(alliance(), cfg, ShotTable.lr1());
         TeleOpLogic.Inputs in = new TeleOpLogic.Inputs();
+        String rollerCal = loadRollerCalibration(logic, cfg);
         if (hw.blocker != null) {
             hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
@@ -148,6 +178,9 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 telemetry.addLine("!! POSE NOT SET: robot on the start mark, HOLD A (else robot-centric, no aim)");
             }
             telemetry.addData("Start mark", FieldConstants.start(alliance()).toString());
+            if (rollerCal != null) {
+                telemetry.addLine(rollerCal);
+            }
             telemetry.addData("Localizer", loc.status());
             telemetry.addData("Not configured", hw.missingText());
             for (String w : hw.warnings) {

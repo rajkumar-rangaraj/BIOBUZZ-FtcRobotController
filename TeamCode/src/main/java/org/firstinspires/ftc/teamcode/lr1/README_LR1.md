@@ -113,6 +113,8 @@ it about its centre). "X/Y went DOWN" = flip that pod direction in `LR1Hardware.
 
 `LR1 System Check (wiring)`, `LR1 S2 Ball Count`, `LR1 I6 Indexer Run-in + Speed Step`, `LR1 S-cal Shooter Speed +
 Scatter`, `LR1 BL0 Blocker Back-drive Torque`, `LR1 BL1 Blocker 200 Cycles`, `LR1 Servo PWM-off Test`.
+`LR1 Roller Calibrate (rollers EMPTY)`: the pit calibration the driver map needs to call the stack EMPTY (see the
+driver map's STACK EMPTY rules) - run it with EMPTY rollers before matches and after any roller change.
 
 * System Check: the turret only moves through the `Turret` subsystem (guard on, <= 0.15 power) and only once zeroed
   (X on the mark) = soft limits. Not zeroed it does not move, except on the bench / with the harness free while LB + RB
@@ -276,37 +278,36 @@ Details:
   windows after they stop; a rising current (half the threshold) keeps the gentle pull running until the detector has
   decided, so a grip on the pull's last loop is still seen. A grip = "balls may be inside" and a new window (the pull
   runs 0.3 s after the LAST grip, no credit before). A rising current when the rollers STOP (RB / LB / B / the gate) or
-  seen in the watch after they stopped also counts as a grip. All judgements are against this robot's OWN readings
-  (no absolute nominal for the grip judgement - a real roller may be slower than the spec or draw more free current).
-  LEARNING (rounds 18 / 19): when a CLEAN pull ends (no grip in it, settled, >= 4 settled readings, detector step <
-  half a threshold) the mean of its last settled readings is a PROVISIONAL level for that power; a second clean pull
-  agreeing within 0.15 A / 10 % speed CONFIRMS it (a disagreeing one replaces the provisional level); a confirmed level
-  only follows agreeing clean pulls (slowly). BENCH ANCHOR (round 19, `TeleOpConfig.rollerFreeAmpsMax` 0.9 A at 0.3,
-  scaled with the power, and `rollerFreeSpeedMinFrac` 60 % of the motor's nominal free speed - VERIFY: measure the
-  free-running rollers on the bench): a level above / below is never taken (a ball pressing the rollers through two
-  calibration pulls stays "ROLLERS LEARNING: free level too high / slow"). The same pulls teach the SPIN-UP current
-  (extra current per unit of speed deficit from the pull's readings before it settled). Until the gentle-pull power
-  (0.3) has a CONFIRMED level: each window's gentle pull runs the full 1.5 s of rolling (a slow spin-up looks
-  "settled" within the speed noise long before it runs free, so the level is learned from the end of a long pull),
-  STACK EMPTY waits for that pull and then closes the blocker but does NOT clear "balls may be inside" (screen:
-  "ROLLERS LEARNING: shoot a volley; ..."; the scoop needs HOLD A) - typically the first one or two volleys of a run.
-  "Settled" = the mean speed of the last 3 readings within 4 % of the 3 before AND not rising by more than 2 % (window
-  means: robust to a few % of per-reading speed noise; VERIFY against the hub). Settled: a detector edge OR a reading a
-  threshold over the CONFIRMED level is a grip (such readings are never a settled reference). Before a segment (a pull,
-  a power step) has settled: a detector edge (current step AND speed dip - a spin-up gives no dip) is a grip when the
-  current is over the confirmed level + the 0.5 A startup allowance or there is no confirmed level; otherwise the
-  current beyond the confirmed level AND the learned spin-up current for that speed (applied only while > 5 % below
-  the free speed) over a threshold (+ the startup allowance in the first 3 readings) is a grip. Samples taken while
-  the rollers still turn OUT after an LT reverse are skipped. When the rollers stop, their final powered reading is
-  judged alone, once, whenever it arrives (no deadline): against THIS pull's settled readings (>= 3: half a threshold
-  more current or 10 % less speed, or 3 sigma of the pull's own reading noise if more = maybe loaded) AND against the
-  confirmed level (settled: a threshold over it; still spinning up: the spin-compensated excess over a threshold, +
-  a quarter of the startup allowance for a very short tap), else a full threshold over the pull's earlier readings
-  (>= 2). Such a stop reading means "maybe loaded" but does not stop the pull's clean settled readings teaching the
-  level. A new pull starts a fresh segment as soon as power is applied (before its first paired reading). BENCH
-  VERIFY: the DC-motor spin-up current (the sim draws up to ~2.5 A from rest at 0.3, gone after ~3 tau), the speed
-  noise and the roller velocity sign (positive with positive power - else no sample counts and the rollers stay
-  "LEARNING", the safe side).
+  seen in the watch after they stopped also counts as a grip.
+  PIT CALIBRATION (round 20) - the ONLY reference for "nothing in the rollers" (a robot cannot prove by watching its
+  rollers run that they ran empty): bench OpMode `LR1 Roller Calibrate (rollers EMPTY)` (group LR1 Bench). The coach
+  checks the rollers / intake mouth are EMPTY, A runs them from rest at the gentle-pull power (0.3) and at the RT power
+  (0.4), 2 s each, and measures the free current, free speed, spin-up time constant and spin-up current per unit of
+  speed deficit; B saves `/sdcard/lr1/roller_cal.json` - refused outside the bench anchors (`TeleOpConfig.
+  rollerFreeAmpsMax` 0.9 A at 0.3, scaled with the power; `rollerFreeSpeedMinFrac` 60 % of the nominal free speed -
+  VERIFY on the bench) or without a measured spin-up. **Run it before matches and after any roller change** (rollers,
+  belts, motor, gearing). The TeleOp loads it at INIT (INIT line "Rollers calibrated <date>"); clean pulls in play only
+  REFINE it within 0.1 A / 5 % of the calibration (drift) - a drag can never become the reference. WITHOUT a (valid)
+  calibration: STACK EMPTY still closes the blocker but never clears "balls may be inside" (screen "ROLLERS NOT
+  CALIBRATED - run LR1 Roller Calibrate"; the scoop needs HOLD A). No learning pull any more: the gentle pull is
+  always 0.3 s of rolling per window.
+  Grips are judged against the calibrated level for the reading's power: the current beyond it AND beyond the
+  calibrated spin-up current for the reading's speed deficit - the deficit counted as spin-up is capped by the
+  calibrated spin-up curve at that time since the power went on (start deficit x exp(-age / tau) + 5 %), so a ball's
+  slow-down is not explained away; kept also after the speed "settled" while it is still > 5 % below the free speed;
+  with no calibrated spin-up current such a reading is no evidence either way. The 0.5 A startup allowance applies only
+  in the first 0.06 s after the power went on (TIME, not a number of readings - VERIFY). "Settled" = the mean speed
+  of the last 3 readings within 4 % of the 3 before AND not rising by more than 2 %. Settled: a detector edge or a
+  reading a threshold over the level (+ spin-up) is a grip (never a settled reference). Before settling: a detector
+  edge (current step AND speed dip) is a grip when over the level + the allowance or there is no level; else the
+  compensated excess over a threshold (+ the allowance in the first 0.06 s). Samples taken while the rollers still turn
+  OUT after an LT reverse are skipped. Readings taken under power that arrive after the rollers stopped (a late hub
+  read) are still watched, and the LAST of them is the stop reading, judged once no further powered reading arrives
+  (no deadline): against THIS pull's settled readings (>= 3: half a threshold more current or 10 % less speed, or 3
+  sigma of the pull's own noise if more) AND the calibrated level (compensated excess over a threshold, + a quarter of
+  the allowance right after power-on). A stop-reading grip means "maybe loaded". BENCH VERIFY: the DC-motor spin-up
+  current (the sim draws up to ~2.5 A from rest at 0.3, gone after ~3 tau), the speed noise and the roller velocity
+  sign (positive with positive power - else no sample counts: the safe side).
   RB held through STACK EMPTY: no storage feed until RB is released and pressed again (holding RB through the close
   and the settle keeps "empty").
   Each grip sample is ONE consistent reading: current, speed and the power applied when they were read
@@ -353,7 +354,8 @@ Details:
   open?). Decide from that whether the driver must press B (blocker closed) before STOP at the end of a match.
 * After the back-off the top ball is out of the kicker's reach: nothing leaves until RB pushes the stack forward.
 * "Balls may be inside" (scoop DEPLOY needs HOLD A): set at the start (unknown), by RB storage and by RT; cleared only
-  by STACK EMPTY (RB moved the whole path with the blocker open and no ball came). Ejecting (LT / LB) does NOT clear it (nothing proves the
+  by STACK EMPTY (RB moved the whole path with the blocker open and no ball came) - and only with a pit roller
+  calibration (`LR1 Roller Calibrate`). Ejecting (LT / LB) does NOT clear it (nothing proves the
   robot is empty): shoot it empty, or HOLD A 1 s when you know it is empty.
 * No turret re-zero mode in the match (START is the pose reset): zero in INIT (HOLD X) or with the old map.
 * Pose unhealthy: robot-centric drive, flywheel 0, turret HOME, blocker shut; aim mode stays on and resumes when the
@@ -460,6 +462,8 @@ and `lr1.teleop`; `SimMatchTest` is a fast software sim of the TeleOp from intak
 
 ## Still to verify on the robot
 
+* `LR1 Roller Calibrate` on the real rollers (EMPTY): free current / speed inside the anchors (`rollerFreeAmpsMax`
+  0.9 A, `rollerFreeSpeedMinFrac` 0.6), a measured spin-up, the velocity sign; the 0.06 s startup allowance.
 * `TURRET_MIN_POWER` 0.10 starts the turret from rest everywhere in its range, including near 10 / 350 deg where the
   harness pulls and with a cold gearbox (else the watchdog latches TURRET ENC - pit only, and it ends turret use until
   a re-zero; raise it, keeping it < 0.15). Seek deadband 1.5 deg: check it does not hunt. TEST_PLAN T4: overshoot at

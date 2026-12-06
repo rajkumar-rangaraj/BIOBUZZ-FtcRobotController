@@ -83,29 +83,30 @@ public class DriverMapRound16Test {
     }
 
     /**
-     * #3 (round 18 semantics): a level comes from a CLEAN pull's settled readings - PROVISIONAL; a second agreeing
-     * clean pull CONFIRMS it; a disagreeing one replaces the provisional level; below the component check's speed
-     * floor nothing is learned
+     * #3 (round 20 semantics): only the pit calibration is a reference; clean pulls refine it within the drift band
+     * (0.1 A / 5 %), a disagreeing pull changes nothing, and without a calibration no pull makes a level
      */
     @Test
     public void learningNeedsAStreakAtThatPowerAndBothLimits() {
+        double free = LR1Config.freeTicksPerS(LR1Config.ROLLERS);
         DriverMapLogic m = new DriverMapLogic(FieldConstants.Alliance.RED, new TeleOpConfig(), ShotTable.lr1());
-        double t = pull(m, 0, 0.3, 0.50, 1.0, 25);
-        assertEquals(0.50, m.rollerLevelAmps(0.3), 1e-9);
-        assertFalse("one pull = provisional", m.rollerLevelConfirmed(0.3));
-        t = pull(m, t, 0.3, 0.75, 1.0, 25);                  // disagrees: replaces the provisional level
-        assertEquals(0.75, m.rollerLevelAmps(0.3), 1e-9);
-        assertFalse(m.rollerLevelConfirmed(0.3));
-        t = pull(m, t, 0.3, 0.52, 1.0, 25);
-        t = pull(m, t, 0.3, 0.50, 1.0, 25);                  // two agreeing clean pulls: confirmed
-        assertTrue(m.rollerLevelConfirmed(0.3));
-        assertEquals(0.51, m.rollerLevelAmps(0.3), 1e-9);
-        assertTrue("a pull at another power is no level here", Double.isNaN(m.rollerLevelAmps(0.4)));
+        m.setRollerCalibration(new org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration(0, java.util.Collections
+                .singletonList(new org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration.Entry(0.3, 0.50,
+                        0.3 * free, 2.5, 0.05))));
+        double t = 0;
+        for (int k = 0; k < 20; k++) {
+            t = pull(m, t, 0.3, 0.64, 1.0, 25);              // agrees (within 0.15 A): drifts up, but only to the band
+        }
+        assertEquals(0.60, m.rollerLevelAmps(0.3), 1e-9);
+        t = pull(m, t, 0.3, 1.10, 1.0, 25);                  // disagrees: nothing
+        assertEquals(0.60, m.rollerLevelAmps(0.3), 1e-9);
+        assertTrue("no calibration at 0.4: no level", Double.isNaN(m.rollerLevelAmps(0.4)));
 
-        DriverMapLogic slow = new DriverMapLogic(FieldConstants.Alliance.RED, new TeleOpConfig(), ShotTable.lr1());
-        t = pull(slow, 0, 0.3, 0.50, 0.45, 25);
-        pull(slow, t, 0.3, 0.50, 0.45, 25);
-        assertTrue("below the speed floor", Double.isNaN(slow.rollerLevelAmps(0.3)));
+        DriverMapLogic none = new DriverMapLogic(FieldConstants.Alliance.RED, new TeleOpConfig(), ShotTable.lr1());
+        t = pull(none, 0, 0.3, 0.50, 1.0, 25);
+        pull(none, t, 0.3, 0.50, 1.0, 25);
+        assertTrue("never a level without the pit calibration", Double.isNaN(none.rollerLevelAmps(0.3)));
+        assertFalse(none.rollersCalibrated());
     }
 
     /** #4: the sim honours readRollerAmps: a loop that did not read the current hands NaN to the next logic loop */

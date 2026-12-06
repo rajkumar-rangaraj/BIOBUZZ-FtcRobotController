@@ -21,6 +21,7 @@ public class DriverMapRound17Test {
                 DriverMapHarness s = new DriverMapHarness();
                 s.sim.rollerFreeSpeedFrac = speed;
                 s.sim.rollerFreeAmpsExtra = extraA;
+                s.recalibrate();                             // round 20: the pit calibration of THIS roller
                 s.shootEmpty();                              // throws if STACK EMPTY never comes
                 assertFalse(at, s.logic.stackMaybeLoaded());
                 assertTrue(at, s.aimAndOpen(6));
