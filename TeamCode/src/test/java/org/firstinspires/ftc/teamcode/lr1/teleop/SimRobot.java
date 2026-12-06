@@ -109,12 +109,18 @@ class SimRobot {
             in.rollerAmps = prevRollerAmps;
             in.rollerSampleVel = prevRollerVel;
             in.rollerAmpsPower = prevRollerSent;
+            if (rollerStamps) {
+                in.rollerAmpsCmd = prevRollerCmd;
+                in.rollerAmpsT = prevRollerReadT;
+                in.rollerAmpsSegT0 = prevRollerSegT0;
+            }
         } else {
             in.rollerAmps = rollerAmps;
             in.rollerSampleVel = rollerVelReported;
             in.rollerAmpsPower = rollerSent;
         }
         in.rollerFault = rollerGuard.state() == MotorGuard.State.JAM ? "ROLLER JAM" : null;
+        in.rollerTaper = rollerGuard.state() == MotorGuard.State.TAPER;
         return in;
     }
 
@@ -188,7 +194,12 @@ class SimRobot {
         // NaN reaches the guard and the next logic loop
         double ampsRead = !rollerReadLag || o.readRollerAmps ? rollerAmps : Double.NaN;
         // the reading reaches the logic rollerReadLagLoops loops later (1 = ProtectedMotor's read-before-write)
-        rollerReadQueue.addLast(new double[]{ampsRead, rollerVelReported, rollerSent});
+        // ... with its stamps like ProtectedMotor: the command in effect, the read time, when that command went on
+        rollerReadQueue.addLast(new double[]{ampsRead, rollerVelReported, rollerSent, simRollerCmd, t, simRollerCmdSince});
+        if (o.rollers != simRollerCmd || Double.isNaN(simRollerCmdSince)) {
+            simRollerCmdSince = t;
+        }
+        simRollerCmd = o.rollers;
         while (rollerReadQueue.size() > Math.max(1, rollerReadLagLoops)) {
             rollerReadQueue.removeFirst();
         }
@@ -196,6 +207,9 @@ class SimRobot {
         prevRollerAmps = rd[0];
         prevRollerVel = rd[1];
         prevRollerSent = rd[2];
+        prevRollerCmd = rd[3];
+        prevRollerReadT = rd[4];
+        prevRollerSegT0 = rd[5];
         double rollers = rollerGuard.update(t, o.rollers, ampsRead, rollerVel);
         rollerSent = rollers;
         boolean turning = rollers != 0 && !stalledNow;
@@ -384,6 +398,10 @@ class SimRobot {
     double prevRollerAmps = 0, prevRollerVel = 0, prevRollerSent = 0;
     /** loops between a roller reading and the logic seeing it (with rollerReadLag; 1 = the robot's normal case) */
     int rollerReadLagLoops = 1;
+    double simRollerCmd = 0, simRollerCmdSince = Double.NaN, prevRollerCmd = 0, prevRollerReadT = Double.NaN,
+            prevRollerSegT0 = Double.NaN;
+    /** give the logic the read stamps (round 21; off = the old unstamped inputs) */
+    boolean rollerStamps = true;
     final java.util.ArrayDeque<double[]> rollerReadQueue = new java.util.ArrayDeque<>();
     /** the indexer (and the stack) cannot move forward past this encoder count (NaN = no jam) */
     double idxForwardLimit = Double.NaN;

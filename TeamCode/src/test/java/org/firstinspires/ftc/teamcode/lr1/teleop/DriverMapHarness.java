@@ -51,6 +51,9 @@ class DriverMapHarness {
         }
     }
 
+    /** -1 = a roller encoder reversed during the calibration (round 21 #3) */
+    double calibrationVelSign = 1;
+
     /** the pit calibration on the sim as it is now (after a roller change in a test: run it again, like the coach) */
     void recalibrate() {
         logic.setRollerCalibration(calibrate());
@@ -75,7 +78,9 @@ class DriverMapHarness {
                 sim.step(o, 0);
                 sim.inputs(ci);
                 if (ci.rollerAmpsPower > 0) {
-                    run.add(sim.t - t0, ci.rollerAmps, ci.rollerSampleVel);
+                    // like LR1RollerCalibrate: the age from the read / command stamps; the speed signed
+                    double age = Double.isFinite(ci.rollerAmpsSegT0) ? ci.rollerAmpsT - ci.rollerAmpsSegT0 : sim.t - t0;
+                    run.add(age, ci.rollerAmps, ci.rollerSampleVel * calibrationVelSign);
                 }
             }
             list.add(run.result());

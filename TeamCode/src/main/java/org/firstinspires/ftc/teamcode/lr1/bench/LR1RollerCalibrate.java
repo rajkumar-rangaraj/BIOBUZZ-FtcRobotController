@@ -3,7 +3,7 @@ package org.firstinspires.ftc.teamcode.lr1.bench;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
-import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
+import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.ProtectedMotor;
@@ -21,9 +21,12 @@ import java.util.Locale;
  * Run it with the rollers checked EMPTY before matches and after any roller change (belts, rollers, motor, gearing).
  *
  *   A   measure: from rest, the rollers run IN at the gentle-pull power and at the RT power, 2 s each (1.5 s rest
- *       between): free current, free speed, spin-up time constant and spin-up current per unit of speed deficit
- *   B   save /sdcard/lr1/roller_cal.json - refused outside the bench anchors (TeleOpConfig.rollerFreeAmpsMax /
- *       rollerFreeSpeedMinFrac: a ball or drag in the rollers, a wrong encoder sign)
+ *       between): free current, free speed (SIGNED), dead time, spin-up time constant and spin-up current per unit
+ *       of speed deficit
+ *   B   save roller_cal.json in CsvLog.dir() (AppUtil.ROOT_FOLDER/lr1 = /storage/emulated/0/lr1 = /sdcard/lr1;
+ *       written to a temp file, synced, renamed over the old one) - refused outside the bench anchors
+ *       (TeleOpConfig.rollerFreeAmpsMax / rollerFreeSpeedMinFrac: a ball or drag in the rollers), with a negative
+ *       speed (reversed encoder / motor direction), without both powers, or with a spin-up peak near the taper
  *
  * The rollers run through ProtectedMotor (their MotorGuard): a stall stops the run ("rollers blocked").
  */
@@ -38,7 +41,7 @@ public class LR1RollerCalibrate extends LR1BenchBase {
         }
         TeleOpConfig cfg = new TeleOpConfig();
         double[] powers = {cfg.feedRollerPower, DriverMapLogic.DEFAULT_ROLLER_IN_POWER};
-        File file = new File(new File(AppUtil.ROOT_FOLDER, LR1Config.LOG_DIR), RollerCalibration.FILE_NAME);
+        File file = new File(CsvLog.dir(), RollerCalibration.FILE_NAME);
         showIntro("LR1 Roller Calibrate (rollers EMPTY)",
                 "CHECK: NO ball in or at the rollers / intake mouth, nothing rubbing.",
                 "Rollers free to turn, hands clear. START, then A = measure (~8 s), B = save.",
@@ -60,8 +63,8 @@ public class LR1RollerCalibrate extends LR1BenchBase {
                         break;
                     }
                     list.add(e);
-                    lines.add(String.format(Locale.US, "power %.2f: %.2f A, %.0f t/s, tau %.3f s, spin %.2f A",
-                            e.power, e.amps, e.vel, e.tauS, e.spinK));
+                    lines.add(String.format(Locale.US, "power %.2f: %.2f A, %.0f t/s, dead %.3f s, tau %.3f s, spin %.2f A",
+                            e.power, e.amps, e.vel, e.deadS, e.tauS, e.spinK));
                 }
                 cal = err == null ? new RollerCalibration(System.currentTimeMillis(), list) : null;
                 String why = err != null ? err : DriverMapLogic.validateCalibration(cal, cfg);
@@ -107,8 +110,9 @@ public class LR1RollerCalibrate extends LR1BenchBase {
                 double t = on.seconds();
                 double out = rollers.set(t, power, true);
                 if (!first) {
-                    // read BEFORE this write, under the power applied since the last loop
-                    run.add(t, rollers.lastAmps(), rollers.lastAmpsVel());
+                    // read BEFORE this write, under the power applied since the last loop; its age from the read
+                    // and command stamps (as in the TeleOp); the speed SIGNED (a reversed encoder is refused)
+                    run.add(rollers.lastAmpsT() - rollers.lastAmpsSegT0(), rollers.lastAmps(), rollers.lastAmpsVel());
                 }
                 first = false;
                 if (out == 0) {

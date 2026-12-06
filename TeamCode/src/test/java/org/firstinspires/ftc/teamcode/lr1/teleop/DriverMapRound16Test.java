@@ -92,7 +92,7 @@ public class DriverMapRound16Test {
         DriverMapLogic m = new DriverMapLogic(FieldConstants.Alliance.RED, new TeleOpConfig(), ShotTable.lr1());
         m.setRollerCalibration(new org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration(0, java.util.Collections
                 .singletonList(new org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration.Entry(0.3, 0.50,
-                        0.3 * free, 2.5, 0.05))));
+                        0.3 * free, 2.5, 0.05, 0))));
         double t = 0;
         for (int k = 0; k < 20; k++) {
             t = pull(m, t, 0.3, 0.64, 1.0, 25);              // agrees (within 0.15 A): drifts up, but only to the band

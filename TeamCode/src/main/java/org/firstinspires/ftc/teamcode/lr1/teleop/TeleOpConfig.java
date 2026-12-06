@@ -117,6 +117,9 @@ public class TeleOpConfig {
      */
     public double rollerFreeAmpsMax = 0.9;
     public double rollerFreeSpeedMinFrac = 0.6;
+    /** round 21: the gentle pull's spin-up peak (free + spin-up current from rest) must stay this far below the roller
+     * MotorGuard's taper (A) - a taper hides a grip's current */
+    public double rollerTaperMarginA = 0.3;
     /** indexer encoder ticks per mm of ball travel: 145.1 t/rev x 1/(16/24 x 30/40) per shaft-0 rev / ~99 mm. VERIFY */
     public double indexerTicksPerMm = LR1Config.TICKS_1150 / (LR1Config.INDEX_MOTOR_TO_SHAFT1 * LR1Config.INDEX_SHAFT1_TO_SHAFT0) / 99.0;
     /** ball pitch in the stack (mm, SOFTWARE_PLAN: 72 mm per ball) */

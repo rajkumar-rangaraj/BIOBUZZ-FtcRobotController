@@ -96,7 +96,8 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
     }
 
     /**
-     * Round 20: the pit calibration of the rollers ("LR1 Roller Calibrate (rollers EMPTY)", /sdcard/lr1/roller_cal.json)
+     * Round 20: the pit calibration of the rollers ("LR1 Roller Calibrate (rollers EMPTY)", roller_cal.json in
+     * CsvLog.dir() = /storage/emulated/0/lr1 = /sdcard/lr1)
      * into the driver map - the only reference that lets STACK EMPTY clear "balls may be inside". Returns the INIT line
      * (null = old map / no rollers).
      */
@@ -104,8 +105,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         if (!(logic instanceof DriverMapLogic) || hw.rollers == null) {
             return null;
         }
-        java.io.File f = new java.io.File(new java.io.File(org.firstinspires.ftc.robotcore.internal.system.AppUtil.ROOT_FOLDER,
-                LR1Config.LOG_DIR), org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration.FILE_NAME);
+        java.io.File f = new java.io.File(CsvLog.dir(), org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration.FILE_NAME);
         try {
             org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration cal =
                     org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration.load(f);
@@ -266,6 +266,10 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             in.rollerApplied = rollers.lastOut();            // after the roller MotorGuard (0 while it retries)
             in.rollerAmpsPower = rollers.lastAmpsPower();    // the power the current above was read under
             in.rollerSampleVel = rollers.lastAmpsVel();      // ... and the speed read with it
+        in.rollerAmpsCmd = rollers.lastAmpsCmd();        // ... the commanded power then (before a taper)
+        in.rollerAmpsT = rollers.lastAmpsT();            // ... when it was read
+        in.rollerAmpsSegT0 = rollers.lastAmpsSegT0();    // ... and when that command went on
+        in.rollerTaper = rollers.tapering();
             in.rollerFault = rollers.jammed() ? "ROLLER JAM: " + rollers.guard.lastReason() : null;
 
             TeleOpLogic.Outputs out = logic.update(in);

@@ -14,6 +14,9 @@ public class ProtectedMotor {
     private final DcMotorEx motor;
     public final MotorGuard guard = new MotorGuard();
     private double lastAmps = Double.NaN, lastOut = 0, lastAmpsPower = 0, lastAmpsVel = Double.NaN;
+    /** round 21: the COMMANDED power, read time and start of that commanded power with the reading */
+    private double lastCmd = 0, cmdSince = Double.NaN, lastAmpsCmd = 0, lastAmpsT = Double.NaN,
+            lastAmpsSegT0 = Double.NaN;
 
     public ProtectedMotor(String name, DcMotorEx motor) {
         this.name = name;
@@ -48,6 +51,13 @@ public class ProtectedMotor {
         lastAmps = readAmps ? LR1Hardware.amps(motor) : Double.NaN;
         lastAmpsPower = lastOut;                             // current + speed above: under the previous output
         lastAmpsVel = vel;
+        lastAmpsCmd = lastCmd;                               // ... the command in effect then (before any taper)
+        lastAmpsT = t;                                       // ... read now
+        lastAmpsSegT0 = cmdSince;                            // ... that command went on at this time
+        if (cmd != lastCmd || Double.isNaN(cmdSince)) {
+            cmdSince = t;                                    // a new command starts now
+        }
+        lastCmd = cmd;
         lastOut = guard.update(t, cmd, lastAmps, vel);
         LR1Hardware.power(motor, lastOut);
         return lastOut;
@@ -56,6 +66,30 @@ public class ProtectedMotor {
     public void stop() {
         LR1Hardware.power(motor, 0);
         lastOut = 0;
+        if (lastCmd != 0) {
+            lastCmd = 0;
+            cmdSince = Double.NaN;
+        }
+    }
+
+    /** the commanded power when {@link #lastAmps()} was read (the guard may have tapered what was applied) */
+    public double lastAmpsCmd() {
+        return lastAmpsCmd;
+    }
+
+    /** the time {@link #lastAmps()} was read */
+    public double lastAmpsT() {
+        return lastAmpsT;
+    }
+
+    /** when the command in effect at that reading went on (NaN = unknown) */
+    public double lastAmpsSegT0() {
+        return lastAmpsSegT0;
+    }
+
+    /** the guard is tapering the output now (current above its taper level) */
+    public boolean tapering() {
+        return guard.state() == MotorGuard.State.TAPER;
     }
 
     public boolean jammed() {

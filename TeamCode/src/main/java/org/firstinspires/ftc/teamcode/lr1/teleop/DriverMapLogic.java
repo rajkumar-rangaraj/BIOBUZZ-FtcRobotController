@@ -167,13 +167,15 @@ public class DriverMapLogic implements TeleOpBrain {
     /** this segment's readings before it settled {amps, |vel|} (the spin-up: teaches the spin-up current) */
     /** the last powered reading after the rollers stopped {amps, |vel|, power key, age}: judged once no more arrive */
     private double[] pendingStop = null;
-    private double lastLoopDt = 0.02;
+    private double lastLoopDt = 0.02, segStampT0 = Double.NaN;
+    private boolean lastTaperIn = false;
+    private double lastLoopRollerVel = 0;
     private boolean pendingInSettled = false;
     /** segment start (power on / step) and the speed deficit it started from; the last reading's speed */
     private double segT0 = 0, segD0 = 1, segStartVel = 0, lastSampleVel = 0;
     /** the free-running roller level per power (0.05 steps): from the pit calibration only (round 20) */
     private static final class RollerLevel {
-        double amps, vel, spinK = Double.NaN, tauS = Double.NaN;
+        double amps, vel, spinK = Double.NaN, tauS = Double.NaN, deadS = 0;
         /** the pit calibration it came from (the drift band is around these) */
         double calAmps, calVel;
     }
@@ -412,18 +414,24 @@ public class DriverMapLogic implements TeleOpBrain {
         double samplePower = Double.isFinite(in.rollerAmpsPower) ? in.rollerAmpsPower : pulledPower;
         double sampleVel = Double.isFinite(in.rollerSampleVel) ? in.rollerSampleVel
                 : samplePower == pulledPower ? in.rollerVel : Double.NaN;
-        if (samplePower < 0 || pulledPower < 0) {
+        // round 21 #4: only an EJECT (reverse) SAMPLE ends the watch - an inward sample that arrives when the output is
+        // already reversed is still judged (it was taken while pulling in); eject samples never count
+        if (samplePower < 0) {
             rollerWatchUntil = -1e9;
         }
         boolean sampleOk = samplePower > 0 && Double.isFinite(in.rollerAmps) && Double.isFinite(sampleVel);
+        // round 21 #1: a reading belongs to the COMMANDED power it was taken under (a MotorGuard taper changes only
+        // the applied power: no new segment, no new startup allowance, judged against the commanded power's level)
+        double keyPower = Double.isFinite(in.rollerAmpsCmd) && in.rollerAmpsCmd > 0 ? in.rollerAmpsCmd : samplePower;
+        // round 21 #2: its age from when it was READ and when that command went on (the OpMode's stamps), else the loop
+        boolean stamped = Double.isFinite(in.rollerAmpsT) && Double.isFinite(in.rollerAmpsSegT0);
         if (sampleOk && sampleVel < 0) {
             // still turning OUT after a reverse (LT): the reversing current is no grip, and nothing can be gripped yet
             sampleOk = false;
             gripDetector.reset();
-            newRollerSegment(powerKey(samplePower), t, Math.abs(sampleVel));
         }
         double absVel = Math.abs(sampleVel);
-        int key = powerKey(samplePower);
+        int key = powerKey(keyPower);
         double thr = gripDetector.thresholdA;
         // round 20: the stop judgement runs on the LAST powered reading of the pull: once no further powered reading
         // arrives (or a new pull starts) - delayed readings taken under power are watched like the pull's own
@@ -434,7 +442,9 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         if (rollersPulled && !lastRollersPulled) {
             // a NEW pull (as soon as power is applied, before its first paired reading): a fresh segment
-            newRollerSegment(powerKey(pulledPower), t, Math.abs(in.rollerVel));
+            // (its start speed: the speed read the loop BEFORE - this loop's read already has a loop of power in it)
+            newRollerSegment(powerKey(lastRollerPower > 0 ? lastRollerPower : pulledPower), t, lastLoopRollerVel);
+            gripDetector.reset();                           // never a step against the previous pull's readings
             pullGripped = false;
             stopJudged = false;
             pendingStop = null;
@@ -444,12 +454,14 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         lastRollersPulled = rollersPulled;
         boolean postStop = sampleOk && !rollersPulled && !stopJudged;
-        boolean watchGrips = (rollersPulled || t <= rollerWatchUntil || sampleOk) && pulledPower >= 0
-                && samplePower >= 0;
+        boolean watchGrips = (rollersPulled || t <= rollerWatchUntil || sampleOk) && samplePower >= 0;
         boolean gripSuspected = false;
         if (watchGrips && sampleOk) {
-            if (key != segKey) {
-                newRollerSegment(key, t - dt, lastSampleVel); // a power step: settle again
+            if (key != segKey || (stamped && Double.isFinite(segStampT0) && in.rollerAmpsSegT0 != segStampT0)) {
+                newRollerSegment(key, t - dt, lastSampleVel); // a power step / a new command: settle again
+            }
+            if (stamped && Double.isNaN(segStampT0)) {
+                segStampT0 = in.rollerAmpsSegT0;
             }
             segAllN++;
             segAllAmps += in.rollerAmps;
@@ -475,10 +487,11 @@ public class DriverMapLogic implements TeleOpBrain {
             // small drift band): the current beyond it AND beyond the calibrated spin-up current for this speed - the
             // deficit used is capped by the calibrated spin-up curve at this time since the power went on, so a ball's
             // slow-down is not explained away as spin-up. The first startupAllowanceS after power-on: + the allowance
-            double age = t - segT0;
+            double age = stamped ? in.rollerAmpsT - in.rollerAmpsSegT0 : t - segT0;
             RollerLevel lv = rollerLevels.get(key);
-            double excess = lv == null ? Double.NaN : spinExcess(lv, in.rollerAmps, absVel, age);
-            boolean startup = age <= startupAllowanceS + 1e-9;
+            double excess = lv == null ? Double.NaN : spinExcess(lv, in.rollerAmps, absVel, age, stamped);
+            // the allowance: the calibrated dead time + startupAllowanceS after the command went on
+            boolean startup = age <= (lv == null ? 0 : lv.deadS) + startupAllowanceS + 1e-9;
             gripDetector.requireVelDip = true;
             boolean edge = gripDetector.update(t, in.rollerAmps, absVel);
             boolean grip;
@@ -505,7 +518,7 @@ public class DriverMapLogic implements TeleOpBrain {
             }
             lastSampleVel = absVel;
             if (postStop) {
-                pendingStop = new double[]{in.rollerAmps, absVel, key, age};
+                pendingStop = new double[]{in.rollerAmps, absVel, key, age, stamped ? 1 : 0};
             }
         } else if (!watchGrips) {
             gripDetector.reset();
@@ -518,6 +531,15 @@ public class DriverMapLogic implements TeleOpBrain {
         if (gripSuspected && !rollersPulled) {
             rollerGrip();
         }
+        // round 21 #1: the roller MotorGuard TAPERS during a GENTLE pull (a current above its taper level; the calibrated
+        // spin-up peak stays rollerTaperMarginA below it): the taper hides the grip's current - conservatively a grip.
+        // (RT itself means "maybe loaded" anyway; its spin-up from rest / from a reverse may taper on its own)
+        boolean taperIn = in.rollerTaper && powerKey(lastRollerPower) == powerKey(cfg.feedRollerPower);
+        if (taperIn && !lastTaperIn) {
+            rollerGrip();
+        }
+        lastTaperIn = taperIn;
+        lastLoopRollerVel = Double.isFinite(in.rollerVel) ? in.rollerVel : 0;      // signed: a reverse start
 
         // ---------- scoop (before the feed: its command loop and the whole swing stop the indexer + rollers) ----------
         boolean scoopBusy = false;
@@ -972,7 +994,7 @@ public class DriverMapLogic implements TeleOpBrain {
      * as spin-up only up to what the calibrated spin-up curve expects at this age (segD0 x exp(-age / tau) + margin);
      * NaN = unknown (a spin-up with no calibrated spin-up current is no evidence either way)
      */
-    private double spinExcess(RollerLevel lv, double amps, double vel, double age) {
+    private double spinExcess(RollerLevel lv, double amps, double vel, double age, boolean stamped) {
         double deficit = lv.vel > 0 ? Math.max(0, 1 - vel / lv.vel) : 0;
         if (deficit <= spinDeficitFrac) {
             return amps - lv.amps;
@@ -981,19 +1003,24 @@ public class DriverMapLogic implements TeleOpBrain {
             return Double.NaN;
         }
         double d = deficit;
-        if (Double.isFinite(lv.tauS) && lv.tauS > 0) {
-            double d0 = lv.vel > 0 ? Math.min(2, Math.max(0, 1 - segStartVel / lv.vel)) : 1;
-            d = Math.min(d, d0 * Math.exp(-Math.max(0, age - lastLoopDt) / lv.tauS) + spinCapMargin);
+        // (from a REVERSE start - eject then intake - the plugging current tapers the guard and the calibrated curve
+        // does not hold: the measured deficit then; RT means "maybe loaded" anyway)
+        if (Double.isFinite(lv.tauS) && lv.tauS > 0 && segStartVel >= 0) {
+            double d0 = lv.vel > 0 ? Math.min(1, Math.max(0, 1 - segStartVel / lv.vel)) : 1;
+            // time since it started turning: the age (from the read stamps, else one loop generous) - the dead time
+            double turning = age - (stamped ? 0 : lastLoopDt) - lv.deadS;
+            d = Math.min(d, d0 * Math.exp(-Math.max(0, turning) / lv.tauS) + spinCapMargin);
         }
         return amps - lv.amps - lv.spinK * d;
     }
 
     private void newRollerSegment(int key, double t0, double startVel) {
         segT0 = t0;
-        segStartVel = Double.isFinite(startVel) ? startVel : 0;
+        segStartVel = Double.isFinite(startVel) ? startVel : 0;     // signed (< 0 = turning out at the start)
         segKey = key;
         segAllN = 0;
         segAllAmps = 0;
+        segStampT0 = Double.NaN;
         segSettled = false;
         segVels.clear();
         segSettledReadings.clear();
@@ -1003,6 +1030,7 @@ public class DriverMapLogic implements TeleOpBrain {
     /** the last powered reading after a stop {amps, |vel|, key, age}: against this pull's settled readings + the level */
     private void judgeStop(double[] s, double thr) {
         double amps = s[0], vel = s[1], age = s[3];
+        boolean stamped = s[4] != 0;
         int key = (int) s[2];
         RollerLevel lv = rollerLevels.get(key);
         java.util.ArrayDeque<double[]> ref = new java.util.ArrayDeque<>(segSettledReadings);
@@ -1022,8 +1050,8 @@ public class DriverMapLogic implements TeleOpBrain {
         if (lv != null) {
             // the calibrated level + spin-up (capped by the calibrated curve); + a quarter of the allowance right after
             // power-on (a very short tap: conservative, the stop reading is the last chance to see it)
-            double limit = age <= startupAllowanceS + 1e-9 ? thr + 0.25 * startupAllowanceA : thr;
-            grip |= spinExcess(lv, amps, vel, age) > limit;
+            double limit = age <= lv.deadS + startupAllowanceS + 1e-9 ? thr + 0.25 * startupAllowanceA : thr;
+            grip |= spinExcess(lv, amps, vel, age, stamped) > limit;
         } else if (!ownRef && segKey == key && segAllN >= 2 && amps - segAllAmps / segAllN > thr) {
             grip = true;
         }
@@ -1101,15 +1129,18 @@ public class DriverMapLogic implements TeleOpBrain {
             lv.vel = lv.calVel = e.vel;
             lv.spinK = e.spinK;
             lv.tauS = e.tauS;
+            lv.deadS = e.deadS;
             rollerLevels.put(powerKey(e.power), lv);
         }
     }
 
-    /** null = usable for this config; else why not (the bench anchors, the gentle-pull power present) */
+    /** null = usable for this config; else why not (the bench anchors, both powers present, the taper margin) */
     public static String validateCalibration(org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration cal,
                                              TeleOpConfig cfg) {
         return org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration.validate(cal, cfg.feedRollerPower,
-                cfg.rollerFreeAmpsMax, cfg.rollerFreeSpeedMinFrac, LR1Config.freeTicksPerS(LR1Config.ROLLERS));
+                DEFAULT_ROLLER_IN_POWER, cfg.rollerFreeAmpsMax, cfg.rollerFreeSpeedMinFrac,
+                LR1Config.freeTicksPerS(LR1Config.ROLLERS), new org.firstinspires.ftc.teamcode.lr1.logic.MotorGuard().taperA,
+                cfg.rollerTaperMarginA);
     }
 
     /** a ball is (or may be) in the rollers' grip: maybe loaded, and a new STACK EMPTY window */

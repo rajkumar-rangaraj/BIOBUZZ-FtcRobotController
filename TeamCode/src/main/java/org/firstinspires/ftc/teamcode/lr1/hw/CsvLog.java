@@ -22,11 +22,19 @@ public class CsvLog {
     private boolean closed = false;
     private long lastFlushMs = System.currentTimeMillis();
 
+    /**
+     * the LR1 folder on the hub: AppUtil.ROOT_FOLDER (Environment.getExternalStorageDirectory() =
+     * /storage/emulated/0, which /sdcard points to) + "lr1" - the CSV logs and roller_cal.json live here
+     */
+    public static File dir() {
+        return new File(AppUtil.ROOT_FOLDER, LR1Config.LOG_DIR);
+    }
+
     public CsvLog(String name, String... header) {
         String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
         fileName = name + "_" + stamp + ".csv";
         try {
-            File dir = new File(AppUtil.ROOT_FOLDER, LR1Config.LOG_DIR);
+            File dir = dir();
             if (!dir.exists() && !dir.mkdirs()) {
                 throw new IOException("cannot create " + dir);
             }
