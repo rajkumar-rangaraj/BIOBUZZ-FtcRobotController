@@ -1,0 +1,186 @@
+package org.firstinspires.ftc.teamcode.lr1.auto;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+import org.firstinspires.ftc.teamcode.auto.AutoField;
+import org.junit.Test;
+
+import java.util.List;
+
+public class ParkPlanTest {
+    private static final double HALF = 9.0;                       // LR1 inside the 18 in start cube
+    private static final double RADIUS = HALF * Math.sqrt(2);      // any heading
+    private static final double WALL = AutoField.WALL_IN;
+
+    @Test
+    public void parkedRobotIsPartlyInTheLoadingZoneAndOffTheWall() {
+        for (AutoField.Slot s : AutoField.Slot.values()) {
+            AutoField.Pose p = ParkPlan.park(AutoField.Alliance.RED, s);
+            double front = p.x - ParkPlan.FRONT_IN;               // heading 180: the intake points at -x
+            assertEquals(s + " LEAVE: intake off the wall", ParkPlan.PARK_WALL_GAP_IN, front + WALL, 1e-9);
+            double overlapY = Math.min(p.y + HALF, AutoField.ZONE_Y_MAX) - Math.max(p.y - HALF, AutoField.ZONE_Y_MIN);
+            assertTrue(s + " PARK overlap " + overlapY, overlapY >= 4.0);
+            assertTrue(s + " PARK x", front < AutoField.ZONE_INNER_X);
+        }
+        AutoField.Pose a = ParkPlan.park(AutoField.Alliance.RED, AutoField.Slot.A);
+        AutoField.Pose b = ParkPlan.park(AutoField.Alliance.RED, AutoField.Slot.B);
+        assertTrue("both robots fit", Math.abs(a.y - b.y) >= 2 * HALF + 2.0);
+    }
+
+    @Test
+    public void firstLegBacksStraightOutFromTheWall() {
+        for (AutoField.Start st : AutoField.Start.values()) {
+            AutoField.Pose s = ParkPlan.start(AutoField.Alliance.RED, st);
+            AutoField.Pose back = ParkPlan.legs(AutoField.Alliance.RED, st, AutoField.Slot.A).get(0);
+            assertEquals(st + " same heading", s.headingDeg, back.headingDeg, 1e-9);
+            assertEquals(st + " distance", ParkPlan.BACK_OFF_IN, s.distanceTo(back), 1e-9);
+            double h = Math.toRadians(s.headingDeg);
+            // moved opposite to where the intake (and the wall) is
+            assertEquals(st + " straight back", -ParkPlan.BACK_OFF_IN,
+                    (back.x - s.x) * Math.cos(h) + (back.y - s.y) * Math.sin(h), 1e-9);
+        }
+    }
+
+    @Test
+    public void routeStaysInTheFieldAndClearsTheHiveAndAPartnerInTheOtherSlot() {
+        for (AutoField.Start st : AutoField.Start.values()) {
+            for (AutoField.Slot slot : AutoField.Slot.values()) {
+                List<AutoField.Pose> legs = ParkPlan.legs(AutoField.Alliance.RED, st, slot);
+                assertEquals(ParkPlan.park(AutoField.Alliance.RED, slot).toString(),
+                        legs.get(legs.size() - 1).toString());
+                AutoField.Pose partner = ParkPlan.park(AutoField.Alliance.RED, slot.other());
+                // from the back-off point on (the start leg touches the wall by design); the last leg ends parked
+                for (int i = 1; i < legs.size(); i++) {
+                    AutoField.Pose a = legs.get(i - 1), b = legs.get(i);
+                    for (int k = 0; k <= 50; k++) {
+                        double x = a.x + (b.x - a.x) * k / 50.0, y = a.y + (b.y - a.y) * k / 50.0;
+                        String at = st + " " + slot + " leg " + i + " at " + x + "," + y;
+                        // turning legs: any heading; legs at the park heading: the robot's half width
+                        boolean fixed = a.headingDeg == AutoField.FACE_ALLIANCE_WALL
+                                && b.headingDeg == AutoField.FACE_ALLIANCE_WALL;
+                        double r = fixed ? HALF : RADIUS;
+                        // the last leg ends at the wall gap (checked above); before that the robot may turn anywhere
+                        assertTrue(at + " field", (i == legs.size() - 1 || Math.abs(x) <= WALL - r)
+                                && Math.abs(y) <= WALL - r);
+                        assertTrue(at + " HIVE", rectGap(x, y, 0, 0, AutoField.HIVE_HALF_X_IN,
+                                AutoField.HIVE_HALF_Y_IN) > r);
+                        assertTrue(at + " partner", rectGap(x, y, partner.x, partner.y, HALF, HALF) > r);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    public void blueIsRedTurnedAboutTheCentre() {
+        for (AutoField.Start st : AutoField.Start.values()) {
+            List<AutoField.Pose> red = ParkPlan.legs(AutoField.Alliance.RED, st, AutoField.Slot.B);
+            List<AutoField.Pose> blue = ParkPlan.legs(AutoField.Alliance.BLUE, st, AutoField.Slot.B);
+            for (int i = 0; i < red.size(); i++) {
+                assertEquals(red.get(i).mirror().toString(), blue.get(i).toString());
+            }
+            assertEquals(ParkPlan.start(AutoField.Alliance.RED, st).mirror().toString(),
+                    ParkPlan.start(AutoField.Alliance.BLUE, st).toString());
+        }
+    }
+
+    @Test
+    public void turnsTheShortWay() {
+        assertEquals(-90, Math.toDegrees(ParkPlan.shortTurnRad(Math.toRadians(-90), Math.toRadians(180))), 1e-9);
+        assertEquals(90, Math.toDegrees(ParkPlan.shortTurnRad(Math.toRadians(90), Math.toRadians(180))), 1e-9);
+        assertEquals(-90, Math.toDegrees(ParkPlan.shortTurnRad(Math.toRadians(90), 0)), 1e-9);
+    }
+
+    // ---------------- sequencer ----------------
+
+    private static List<AutoField.Pose> legs() {
+        return ParkPlan.legs(AutoField.Alliance.RED, AutoField.Start.CELL_WALL, AutoField.Slot.A);
+    }
+
+    @Test
+    public void parkOnlyWaitsThenBacksOffThenDrivesEveryLeg() {
+        List<AutoField.Pose> legs = legs();
+        ParkSequencer s = new ParkSequencer(legs, ParkPlan.Mode.PARK_ONLY, 5);
+        assertNull(s.update(0, true, null, false));
+        assertNull(s.update(4.9, true, null, false));
+        assertSame(legs.get(0), s.update(5.0, true, null, false));
+        assertSame(ParkSequencer.Step.BACK_OFF, s.step());
+        double t = runLegs(s, legs, 5.0, 1);
+        assertSame(ParkSequencer.Step.DONE, s.step());
+        assertNull(s.update(t + 1, true, null, false));
+    }
+
+    @Test
+    public void leaveBallsBacksOffAtOnceThenWaitsThenParks() {
+        List<AutoField.Pose> legs = legs();
+        ParkSequencer s = new ParkSequencer(legs, ParkPlan.Mode.LEAVE_BALLS, 15);
+        assertSame(legs.get(0), s.update(0, true, null, false));
+        assertNull(s.update(0.1, true, null, true));
+        assertNull(s.update(2.0, true, null, false));          // back-off done -> wait
+        assertSame(ParkSequencer.Step.WAIT, s.step());
+        assertNull(s.update(14.9, true, null, false));
+        assertSame(legs.get(1), s.update(15.0, true, null, false));
+        runLegs(s, legs, 15.0, 2);
+        assertSame(ParkSequencer.Step.DONE, s.step());
+    }
+
+    @Test
+    public void leaveBallsWithAShortWaitDrivesOnRightAfterTheBackOff() {
+        List<AutoField.Pose> legs = legs();
+        ParkSequencer s = new ParkSequencer(legs, ParkPlan.Mode.LEAVE_BALLS, 0);
+        assertSame(legs.get(0), s.update(0, true, null, false));
+        assertSame(legs.get(1), s.update(1.0, true, null, false));
+    }
+
+    @Test
+    public void unhealthyLegIsRestartedAndALatchedLossStopsForGood() {
+        List<AutoField.Pose> legs = legs();
+        ParkSequencer s = new ParkSequencer(legs, ParkPlan.Mode.PARK_ONLY, 0);
+        assertSame(legs.get(0), s.update(0, true, null, false));
+        assertNull(s.update(0.5, false, null, true));
+        assertTrue(!s.legActive());
+        assertSame("restarted from the real pose", legs.get(0), s.update(0.6, true, null, false));
+        assertNull(s.update(0.7, false, "Pinpoint not READY", true));
+        assertSame(ParkSequencer.Step.FAULT, s.step());
+        assertNull(s.update(5, true, null, false));
+    }
+
+    @Test
+    public void aStuckLegIsGivenUpAfterTheTimeout() {
+        List<AutoField.Pose> legs = legs();
+        ParkSequencer s = new ParkSequencer(legs, ParkPlan.Mode.PARK_ONLY, 0);
+        s.update(0, true, null, false);
+        assertNull(s.update(ParkSequencer.LEG_TIMEOUT_S - 0.1, true, null, true));
+        assertSame(legs.get(1), s.update(ParkSequencer.LEG_TIMEOUT_S + 0.1, true, null, true));
+    }
+
+    @Test
+    public void waitIsClamped() {
+        assertEquals(ParkPlan.MAX_WAIT_S, new ParkSequencer(legs(), ParkPlan.Mode.PARK_ONLY, 99).waitS(), 1e-9);
+        assertEquals(0, new ParkSequencer(legs(), ParkPlan.Mode.PARK_ONLY, -3).waitS(), 1e-9);
+    }
+
+    /** each remaining leg: started, busy, then done; returns the time at the end */
+    private static double runLegs(ParkSequencer s, List<AutoField.Pose> legs, double t, int nextLeg) {
+        for (int i = nextLeg; i <= legs.size(); i++) {
+            assertNull(s.update(t + 0.1, true, null, true));
+            t += 1.0;
+            AutoField.Pose p = s.update(t, true, null, false);
+            if (i < legs.size()) {
+                assertSame(legs.get(i), p);
+            } else {
+                assertNull(p);
+            }
+        }
+        return t;
+    }
+
+    /** distance from a point to an axis-aligned rectangle (0 inside) */
+    private static double rectGap(double x, double y, double cx, double cy, double hx, double hy) {
+        double dx = Math.max(0, Math.abs(x - cx) - hx), dy = Math.max(0, Math.abs(y - cy) - hy);
+        return Math.hypot(dx, dy);
+    }
+}

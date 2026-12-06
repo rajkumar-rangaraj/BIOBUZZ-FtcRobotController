@@ -176,6 +176,25 @@ intake stays stopped. Grip reject (SOFTWARE_PLAN rules 1 + 2, fixed 1 Dec): BURS
 reaches 4; SINGLE (held 2-3) a SECOND grip in 0.3 s; FULL any grip (before, one grip at held 3 - the legal 4th
 ball - was rejected, so the robot could never fill to 4).
 
+## LR1 PARK AUTOs (group "LR1") - no shooting
+
+`LR1 PARK RED/BLUE` and `LR1 LEAVE BALLS + PARK RED/BLUE` (`auto/ParkPlan`, `auto/ParkSequencer`, `LR1ParkAutoBase`).
+The turret never moves; Pedro drives.
+
+INIT (gamepad 1): **A / B** = park slot (A = corner end of the LOADING ZONE, B = FLOWER end - the partner takes the
+other), **Y** = start spot (CELL wall = audience wall in front of our up CELL, the TeleOp START pose; ALLIANCE wall =
+middle of our wall), **D-pad up / down** = wait 0-20 s, **HOLD X 1 s** = turret zero on the mark (for the TeleOp).
+
+* PARK: waits (default 0 s), backs 12 in straight out from the wall (LEAVE), then parks.
+* LEAVE BALLS: the 4 preloads are on the floor against the wall BESIDE the robot, touching it (G304.G). It backs 12 in
+  straight out at once (never pushes them), waits (default 15 s, from the AUTO start) so the partner can collect them,
+  then parks. ALLIANCE-wall start + slot B: put the balls on the FLOWER side (slot B is on the LOADING ZONE side).
+
+Route: back-off -> `AutoField.LANE_X` (between the HIVE and a partner in the other slot, turning the short way to face
+our wall) -> along the lane -> straight into the slot, intake 3 in off the wall (LEAVE still counts). A 0.1 s
+localization loss stops the robot for the rest of AUTO; a leg stuck for 6 s is given up. A healthy end marks the pose
+as set for the TeleOp. Log: `/sdcard/lr1/park_*.csv`. VERIFY on the field: both start poses on the tape, the slot rows.
+
 ## LR1 TeleOp MANUAL (backup) (group "LR1")
 
 For testing and as a match fallback when the main TeleOp cannot be used (turret not zeroed, Pinpoint / camera / pose
