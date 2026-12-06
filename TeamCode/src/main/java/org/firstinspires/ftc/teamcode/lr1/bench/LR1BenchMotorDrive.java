@@ -6,19 +6,12 @@ import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
-import com.qualcomm.robotcore.hardware.IMU;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
-import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
-import org.firstinspires.ftc.robotcore.external.navigation.AngularVelocity;
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
-import org.firstinspires.ftc.robotcore.external.navigation.YawPitchRollAngles;
-import org.firstinspires.ftc.teamcode.lr1.hw.GyroYaw;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
-import org.firstinspires.ftc.teamcode.lr1.logic.DriveRamp;
-import org.firstinspires.ftc.teamcode.lr1.logic.HeadingHold;
 
 /**
  * Hand test of every mounted motor with the LR1 config (names in {@link LR1Config}; any motor that is not configured
@@ -78,19 +71,12 @@ public class LR1BenchMotorDrive extends LinearOpMode {
         try { blocker = hardwareMap.get(Servo.class, LR1Config.BLOCKER); } catch (Exception e) { blocker = null; }
         if (shooter != null) shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         VoltageSensor battery = hardwareMap.voltageSensor.iterator().next();
-        // 5 Dec: Control Hub gyro (hub on its side: robot turn = IMU Y rate, see GyroYaw); all 3 axes are logged
-        GyroYaw gyro = GyroYaw.create(hardwareMap);
-        IMU imu = gyro == null ? null : gyro.imu();
-        HeadingHold hold = new HeadingHold();   // 5 Dec: same start-turn fix as the TeleOps (gyro hold + speed-up ramp)
-        DriveRamp ramp = new DriveRamp();
 
         telemetry.addLine("LR1 Motor + Drive Test - robot ON BLOCKS or room to drive!");
         for (int i = 0; i < all.length; i++) telemetry.addData(names[i], all[i] == null ? "MISSING (not in config)" : "ok");
         telemetry.addLine("Point the shooter to the BACK, then START.");
         telemetry.update();
         waitForStart();
-        if (imu != null) imu.resetYaw();
-        ElapsedTime runT = new ElapsedTime();
 
         boolean shooterOn = false, lastRb = false, blockOpen = false, lastLsb = false;
         if (blocker != null) blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
@@ -100,7 +86,7 @@ public class LR1BenchMotorDrive extends LinearOpMode {
         // 4 Dec: drive diagnostics for the laptop (adb pull /sdcard/lr1): every loop, wheels fl bl fr br
         org.firstinspires.ftc.teamcode.lr1.hw.CsvLog log = new org.firstinspires.ftc.teamcode.lr1.hw.CsvLog("drivediag",
                 "t", "mode", "sy", "sx", "sr", "pFL", "pBL", "pFR", "pBR", "eFL", "eBL", "eFR", "eBR",
-                "vFL", "vBL", "vFR", "vBR", "aFL", "aBL", "aFR", "aBR", "volts", "yaw", "pitch", "roll", "wx", "wy", "wz", "gyroDeg", "holdR");
+                "vFL", "vBL", "vFR", "vBR", "aFL", "aBL", "aFR", "aBR", "volts");
         ElapsedTime logT = new ElapsedTime();
         try {
             while (opModeIsActive()) {
@@ -112,17 +98,12 @@ public class LR1BenchMotorDrive extends LinearOpMode {
                 else if (gamepad1.dpad_down) { y = -1; x = 0; r = 0; max = DPAD; driveMode = "BACK"; }
                 else if (gamepad1.dpad_left) { y = 0; x = -1; r = 0; max = DPAD; driveMode = "SLIDE LEFT"; }
                 else if (gamepad1.dpad_right) { y = 0; x = 1; r = 0; max = DPAD; driveMode = "SLIDE RIGHT"; }
-                double now = runT.seconds();
-                double gyroRad = gyro == null ? Double.NaN : gyro.update();
-                r = hold.update(now, gyroRad, r, Math.abs(x) > 0.05 || Math.abs(y) > 0.05, 0.05);
-                double holdR = r;
                 double pfl = y + x + r, pbl = y - x + r, pfr = y - x - r, pbr = y + x - r;
                 double n = Math.max(1.0, Math.max(Math.max(Math.abs(pfl), Math.abs(pbl)), Math.max(Math.abs(pfr), Math.abs(pbr))));
-                double[] wp = ramp.apply(now, new double[]{pfl / n * max, pbl / n * max, pfr / n * max, pbr / n * max});
-                set(fl, wp[0]);
-                set(bl, wp[1]);
-                set(fr, wp[2]);
-                set(br, wp[3]);
+                set(fl, pfl / n * max);
+                set(bl, pbl / n * max);
+                set(fr, pfr / n * max);
+                set(br, pbr / n * max);
 
                 // ---- collector, indexer
                 set(rollers, gamepad1.a ? ROLLERS_P : gamepad1.b ? -ROLLERS_P : 0);
@@ -160,7 +141,7 @@ public class LR1BenchMotorDrive extends LinearOpMode {
                     for (int i = 0; i < all.length; i++) amps[i] = all[i] == null ? 0 : all[i].getCurrent(CurrentUnit.AMPS);
                 }
                 DcMotorEx[] w = {fl, bl, fr, br};
-                Object[] row = new Object[30];
+                Object[] row = new Object[22];
                 row[0] = logT.seconds();
                 row[1] = driveMode;
                 row[2] = y;
@@ -173,23 +154,6 @@ public class LR1BenchMotorDrive extends LinearOpMode {
                     row[17 + i] = amps[i];                        // all[] order starts fl, bl, fr, br
                 }
                 row[21] = battery.getVoltage();
-                double yawDeg = Double.NaN;
-                if (imu != null) {
-                    YawPitchRollAngles a = imu.getRobotYawPitchRollAngles();
-                    AngularVelocity av = imu.getRobotAngularVelocity(AngleUnit.DEGREES);
-                    yawDeg = a.getYaw(AngleUnit.DEGREES);
-                    row[22] = yawDeg;
-                    row[23] = a.getPitch(AngleUnit.DEGREES);
-                    row[24] = a.getRoll(AngleUnit.DEGREES);
-                    row[25] = av.xRotationRate;
-                    row[26] = av.yRotationRate;
-                    row[27] = av.zRotationRate;
-                } else {
-                    for (int i = 22; i < 28; i++) row[i] = "";
-                }
-                row[28] = Math.toDegrees(gyroRad);
-                row[29] = holdR;
-                telemetry.addData("Gyro heading", gyro == null ? "MISSING" : String.format(java.util.Locale.US, "%.1f deg (CCW +)  hold: %s", Math.toDegrees(gyroRad), hold.status()));
                 log.row(row);
                 telemetry.addData("Drive", "%s  (max %.2f)", driveMode, max);
                 telemetry.addData("Turret", "%.0f deg from INIT (limit +-%.0f)", tdeg, TURRET_LIMIT_DEG);

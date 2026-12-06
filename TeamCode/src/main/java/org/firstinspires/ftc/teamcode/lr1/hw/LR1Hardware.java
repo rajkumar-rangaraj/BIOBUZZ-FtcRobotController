@@ -37,8 +37,6 @@ public class LR1Hardware {
     public final Servo scoop, blocker;
     public final GoBildaPinpointDriver pinpoint;
     public final WebcamName webcam;
-    /** Control Hub gyro (on its side - see GyroYaw); null when missing */
-    public final GyroYaw gyro;
     public final VoltageSensor battery;
     public final List<LynxModule> hubs;
     public final List<String> found = new ArrayList<>();
@@ -82,7 +80,6 @@ public class LR1Hardware {
             configurePinpoint(pinpoint);
         }
         webcam = note(LR1Config.WEBCAM, hw.tryGet(WebcamName.class, LR1Config.WEBCAM));
-        gyro = note("imu", GyroYaw.create(hw));
         if (hubs.isEmpty()) {
             warnings.add("no REV hub found");
         }
@@ -111,23 +108,6 @@ public class LR1Hardware {
                 m.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
             }
         }
-    }
-
-    /**
-     * 5 Dec: robot rotation since INIT from the 4 drive encoders (CCW +, rad; LR1Config.DRIVE_TICKS_PER_RAD). Only
-     * for the heading hold (relative, slips with the wheels); NaN when a drive motor is missing.
-     */
-    public double encoderHeadingRad() {
-        if (fl == null || bl == null || fr == null || br == null) {
-            return Double.NaN;
-        }
-        return (-fl.getCurrentPosition() + fr.getCurrentPosition() - bl.getCurrentPosition() + br.getCurrentPosition())
-                / LR1Config.DRIVE_TICKS_PER_RAD;
-    }
-
-    /** 5 Dec: heading since INIT from the Control Hub gyro (CCW +, rad), NaN without it. Call once per loop. */
-    public double gyroHeadingRad() {
-        return gyro == null ? Double.NaN : gyro.update();
     }
 
     private <T> T note(String name, T device) {

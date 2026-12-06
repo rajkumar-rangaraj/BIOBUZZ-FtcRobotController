@@ -14,8 +14,6 @@ public class TeleOpConfig {
     public double slowScale = 0.35;
     /** turn stick scale (full stick = this much turn power) */
     public double turnScale = 0.8;
-    /** 5 Dec: hold the heading from the drive encoders while driving without turning (logic.HeadingHold) */
-    public boolean headingHold = true;
 
     // ---- turret aim ----
     public double turretKp = 0.01;                  // power per deg (same as AUTO), TUNE
