@@ -250,12 +250,12 @@ Details:
   walks down; the flag clears once the indexer brought it 40 ticks forward again), RETRACT, 0.71 s dwell, then the
   kicker. No new opening during the 0.3 s settle after a BLOCK. An aborted back-off keeps its reference: the next try
   only reverses the rest (never more than 40 ticks + coast in all). The stack counts as back at the kicker when the
-  indexer is within 5 ticks of where it was before the back-off; if RB cannot bring it back within 0.6 s of feeding
-  (a jam) = FAULT "FEED STUCK" (closes, Y clears) and the robot still counts as maybe loaded (never "empty"). The
+  indexer is within 5 ticks of where it was before the back-off; a stack that does not come back (a jam) is caught by
+  the FEED STUCK rule below (closes, Y clears) and the robot still counts as maybe loaded (never "empty"). The
   reference is kept through an active or interrupted back-off (its first encoder readings may not have moved yet) and
   cleared only after the indexer was driven forward back to it. LB (reverse) drops the reference and the "ball at the
   kicker" knowledge (the next aim does a fresh back-off; no first-dip demand) and remembers where it started: no
-  STACK EMPTY before RB has brought the stack back there. FEED STUCK (simple rule, no history): RB feeding with the
+  STACK EMPTY before RB has brought the stack back there. FEED STUCK (the only jam rule, no history): RB feeding with the
   blocker open for 1.0 s without 5 ticks of forward indexer motion (the window restarts on real motion or when the feed
   stops; every stuck timer restarts on Y, on opening and on LB). The back-off never starts while LB is held; it waits
   (RB load held, at most 0.4 s) until the stack is still in either direction, raises its reference while the stack
