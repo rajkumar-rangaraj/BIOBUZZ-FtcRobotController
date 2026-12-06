@@ -5,6 +5,7 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+import org.firstinspires.ftc.teamcode.lr1.logic.StillWait;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretGuard;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretZeroMemory;
@@ -201,10 +202,13 @@ public class Turret {
      * reads and remember THAT reading - a turret that coasted after the last loop must not break the zero carry-over.
      *
      * @param refresh clears the bulk cache (LR1Hardware::refresh) so every read is fresh
+     * @return true = an interrupt (STOP) was seen and cleared: the caller restores it when it is done. The wait is not
+     *         cut short by it (no interruptible sleep: {@link StillWait#PARK}) and the flag is clear for the writes
      */
-    public void settleAndRemember(Runnable refresh, double maxS) {
+    public boolean settleAndRemember(Runnable refresh, double maxS) {
+        boolean interrupted = Thread.interrupted();
         if (motor == null || !zeroed) {
-            return;
+            return interrupted;
         }
         try {
             motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
@@ -218,13 +222,12 @@ public class Turret {
                 still = !Double.isNaN(last) && Math.abs(ticks - last) <= 1 ? still + 1 : 0;
                 last = ticks;
                 TurretZeroMemory.remember(ticks);
-                Thread.sleep(20);
+                interrupted |= StillWait.PARK.pause(20_000_000L);
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
         } catch (RuntimeException ignored) {
             // the last remembered reading stays
         }
+        return interrupted | Thread.interrupted();
     }
 
     public TurretGuard guard() {

@@ -18,6 +18,7 @@ import com.qualcomm.robotcore.util.Range;
 import org.firstinspires.ftc.robotcore.external.hardware.camera.WebcamName;
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.teamcode.lr1.logic.StillWait;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -280,35 +281,21 @@ public class LR1Hardware {
     /**
      * After {@code stopAll(false)} with the blocker RETRACTED: wait until the indexer encoder has been still
      * (< 20 ticks/s) for {@code stillS} - the kicker has no feedback, so the same wait covers its coast - then BLOCK.
-     * Never longer than {@code maxS} (the OpMode must finish stopping; then it BLOCKs anyway). Interrupted = BLOCK now.
+     * Never longer than {@code maxS} (one absolute deadline; the OpMode must finish stopping, then it BLOCKs anyway).
+     * The STOP interrupt does not cut the wait short ({@link StillWait}: no interruptible sleep, the flag is cleared
+     * so the Lynx writes go out); the caller restores the interrupt at the very end.
+     *
+     * @return true = an interrupt arrived meanwhile (restore it when done)
      */
-    public void blockWhenFeedStill(double stillS, double maxS) {
+    public boolean blockWhenFeedStill(double stillS, double maxS) {
         if (blocker == null) {
-            return;
+            return Thread.interrupted();
         }
-        try {
-            long start = System.nanoTime(), end = start + (long) (maxS * 1e9);
-            long stillSince = start;
-            while (System.nanoTime() < end) {
-                refresh();
-                double v = indexer == null ? 0 : indexer.getVelocity();
-                long now = System.nanoTime();
-                if (!(Math.abs(v) < 20)) {
-                    stillSince = now;
-                }
-                if ((now - stillSince) / 1e9 >= stillS) {
-                    break;
-                }
-                Thread.sleep(10);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (RuntimeException ignored) {
-            // BLOCK below anyway
-        }
+        StillWait.Result r = StillWait.waitStill(StillWait.SYSTEM, StillWait.PARK, this::refresh,
+                () -> indexer == null ? 0 : indexer.getVelocity(), 20, stillS, maxS);
         safely(() -> blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS));
+        return r.interrupted | Thread.interrupted();
     }
-
     private static void safely(Runnable r) {
         try {
             r.run();

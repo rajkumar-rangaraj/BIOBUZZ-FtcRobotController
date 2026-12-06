@@ -43,18 +43,7 @@ public class ScoopControl {
      * @return what to do to the servo THIS loop (NONE = leave it)
      */
     public Cmd update(double t, boolean pressed, int held, boolean shooting, boolean robotSlow, boolean gripActive) {
-        Cmd out = Cmd.NONE;
-        if (!refused.isEmpty() && t - refusedT >= REFUSED_SHOW_S) {
-            refused = "";
-        }
-        if (state == State.DEPLOYING && t - stateT >= LR1Config.SCOOP_MOVE_S) {
-            state = State.DEPLOYED;
-            stateT = t;
-            out = Cmd.PWM_OFF;
-        } else if (state == State.STOWING && t - stateT >= LR1Config.SCOOP_MOVE_S) {
-            state = State.STOWED;
-            stateT = t;
-        }
+        Cmd out = advance(t);
         if (!pressed) {
             return out;
         }
@@ -96,6 +85,26 @@ public class ScoopControl {
         return Cmd.DEPLOY;
     }
 
+    /**
+     * The timed part only (DEPLOYING -> DEPLOYED, STOWING -> STOWED); {@link #update} calls it first. A caller that
+     * must judge a press on the state of THIS loop calls it before (then update's own call is a no-op).
+     *
+     * @return PWM_OFF on the loop the scoop reaches DEPLOYED (rests on the stop), else NONE
+     */
+    public Cmd advance(double t) {
+        if (!refused.isEmpty() && t - refusedT >= REFUSED_SHOW_S) {
+            refused = "";
+        }
+        if (state == State.DEPLOYING && t - stateT >= LR1Config.SCOOP_MOVE_S) {
+            state = State.DEPLOYED;
+            stateT = t;
+            return Cmd.PWM_OFF;
+        } else if (state == State.STOWING && t - stateT >= LR1Config.SCOOP_MOVE_S) {
+            state = State.STOWED;
+            stateT = t;
+        }
+        return Cmd.NONE;
+    }
     private void refuse(double t, String why) {
         refused = why;
         refusedT = t;

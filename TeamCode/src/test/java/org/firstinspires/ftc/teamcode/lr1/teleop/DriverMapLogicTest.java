@@ -90,7 +90,8 @@ public class DriverMapLogicTest {
         s.extra = i -> i.shooterRpm = i.shooterTargetRpm * 0.95;
         s.tap("x");
         assertFalse(everOpened(s, 3));
-        // readiness lost during the back-off: back to BLOCKED, never RETRACT
+        // readiness lost during the back-off: back to BLOCKED, not RETRACT (the next try opens without a second
+        // back-off: DriverMapRound2Test.backOffIsNotRepeated)
         DriverMapHarness r = new DriverMapHarness();
         r.extra = i -> {
             if (r.logic.gate() == DriverMapLogic.Gate.BACK_OFF) {
@@ -98,7 +99,8 @@ public class DriverMapLogicTest {
             }
         };
         r.tap("x");
-        assertFalse(everOpenedRetract(r, 3));
+        assertTrue(r.runUntil(3, () -> r.gateLog.size() >= 2));
+        assertTrue(r.gateLog.toString(), r.gateLog.get(0).endsWith("BACK_OFF") && r.gateLog.get(1).endsWith("CLOSED"));
     }
 
     private static boolean everOpenedRetract(DriverMapHarness s, double seconds) {
@@ -121,7 +123,7 @@ public class DriverMapLogicTest {
         s.set("b", true);
         s.step();
         assertFalse(s.logic.aimMode());
-        assertEquals(0, s.out.shooterRpm, EPS);
+        assertTrue("flywheel kept until BLOCKED (a coasting ball gets a real shot)", s.out.shooterRpm > 2000);
         assertEquals("kicker stops at once", 0, s.out.kicker, EPS);
         assertEquals("indexer stops at once (RB still held)", 0, s.out.indexer, EPS);
         assertTrue("blocker stays open while the feed may still move", s.out.blockerRetract);
@@ -134,6 +136,7 @@ public class DriverMapLogicTest {
         }));
         s.step();
         assertEquals("settle after BLOCK: no indexer", 0, s.out.indexer, EPS);
+        assertEquals("flywheel off once BLOCKED", 0, s.out.shooterRpm, EPS);
         s.run(0.4);
         assertEquals("then LB works", -s.cfg.indexerLoadPower, s.out.indexer, EPS);
         s.in.lb = false;
@@ -224,7 +227,7 @@ public class DriverMapLogicTest {
         assertTrue("unknown at the start = maybe loaded", s.logic.stackMaybeLoaded());
         s.tap("a");
         assertEquals("DEPLOY refused: balls may be in", ScoopControl.State.STOWED, s.logic.scoop.state());
-        assertTrue(s.warning("balls may be in the robot"));
+        assertTrue(s.warning("balls may be inside - hold A 1 s"));
         s.shootEmpty();
         assertFalse(s.logic.stackMaybeLoaded());
         s.in.rt = 1;
@@ -425,11 +428,13 @@ public class DriverMapLogicTest {
         s.step();
         s.sim.blockerStuck = true;                           // the pin does not move: no ball can leave
         s.tap("x");
+        s.in.rb = true;                                      // RB brings the backed-off ball back to the kicker
         assertTrue(s.logic.gateFault(), s.runUntil(8, () -> s.logic.gate() == DriverMapLogic.Gate.FAULT));
         assertTrue(s.logic.gateFault().startsWith("BLOCKER?"));
         assertFalse(s.out.blockerRetract);
         assertTrue(s.warning("BLOCKER?"));
         s.sim.blockerStuck = false;
+        s.in.rb = false;
         s.tap("b");
         s.tap("y");
         assertEquals(DriverMapLogic.Gate.CLOSED, s.logic.gate());

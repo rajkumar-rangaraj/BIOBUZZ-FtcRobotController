@@ -154,8 +154,8 @@ public class DriverMapPedroAimTest {
     public void shotsFromSeveralPedroPosesScoreStillAndMoving() {
         // end to end on SimRobot: aim mode from a pose only (no camera), the blocker opens by itself, RB feeds;
         // {dx, dy, dHeading deg, vx in/s} from the start pose (BLUE mirrored)
-        double[][] spots = {{0, 0, 0, 0}, {-15, 8, 40, 0}, {18, 2, -20, 0}, {20, 4, 30, 0}, {-10, 6, 0, 6},
-                {10, 4, 20, -6}};
+        double[][] spots = {{0, 0, 0, 0}, {-15, 8, 40, 0}, {18, 2, -20, 0}, {20, 4, 30, 0}, {-10, 0, 0, 6},
+                {10, 0, 20, -6}};
         for (FieldConstants.Alliance a : FieldConstants.Alliance.values()) {
             for (double[] sp : spots) {
                 DriverMapHarness s = new DriverMapHarness(a, true);
@@ -169,7 +169,7 @@ public class DriverMapPedroAimTest {
                 s.in.rb = true;
                 String at = a + " spot " + java.util.Arrays.toString(sp);
                 boolean two = s.runUntil(8, () -> s.sim.fired == 2);
-                assertTrue(at + ": 2 shots " + s.out.warnings, two);
+                assertTrue(at + ": 2 shots " + s.out.warnings + s.gateLog + " fired " + s.sim.fired, two);
                 assertEquals(at + s.badShots(), "", s.badShots());
                 assertTrue(at + s.sim.violations, s.sim.violations.isEmpty());
             }

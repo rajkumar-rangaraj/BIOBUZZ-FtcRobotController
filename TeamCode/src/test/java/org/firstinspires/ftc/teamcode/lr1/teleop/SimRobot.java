@@ -193,7 +193,7 @@ class SimRobot {
         idxSent = sent;
         double free = sent * LR1Config.freeTicksPerS(LR1Config.INDEXER);
         if (sent == 0 && coast) {
-            free = idxVel * Math.exp(-dt / IDX_COAST_TAU_S);   // BRAKE: the indexer and the stack coast to a stop
+            free = idxVel * Math.exp(-dt / idxCoastTauS);   // BRAKE: the indexer and the stack coast to a stop
             if (Math.abs(free) < 1) {
                 free = 0;
             }
@@ -264,7 +264,9 @@ class SimRobot {
     double rangeIn = Double.NaN;
 
     // ---- coast + close checks (review round 1 #9) ----
-    static final double BLOCK_STILL_S = 0.30, KICKER_COAST_S = 0.15, IDX_COAST_TAU_S = 0.04;
+    static final double BLOCK_STILL_S = 0.30, KICKER_COAST_S = 0.15;
+    /** indexer coast time constant (s); small = a hard BRAKE (the encoder shows no motion while the kicker coasts) */
+    double idxCoastTauS = 0.04;
     /** model the kicker / indexer coasting after the command goes to 0 (DriverMapHarness: on; the old map's tests: off) */
     boolean coast = false;
     boolean kickerOn = false;

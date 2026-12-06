@@ -196,9 +196,11 @@ public class DriverMapSimTest {
         s.step();
         assertEquals(0, s.out.kicker, 0);
         assertEquals(0, s.out.indexer, 0);
-        assertEquals(0, s.out.shooterRpm, 0);
+        assertTrue("flywheel kept until BLOCKED", s.out.shooterRpm > 2000);
         assertTrue(s.warning("POSE UNHEALTHY"));
         assertTrue(s.runUntil(1.0, () -> !s.out.blockerRetract));
+        s.step();
+        assertEquals(0, s.out.shooterRpm, 0);
         s.run(1.0);
         assertEquals(TurretMath.MARK_DEG, s.logic.turretTargetDeg(), 0);
         assertTrue("aim mode stays on", s.logic.aimMode());

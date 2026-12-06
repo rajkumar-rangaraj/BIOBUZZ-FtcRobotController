@@ -89,10 +89,12 @@ public abstract class LR1AutoBase extends LinearOpMode {
         try {
             runAuto();
         } finally {
+            // STOP interrupts this thread: clear the flag for the stop writes / the settle, restore it afterwards
+            boolean interrupted = Thread.interrupted();
             // feed first, then motors, then the blocker to BLOCK - also on an exception
             hw.stopAll();
             if (turret != null) {
-                turret.settleAndRemember(hw::refresh, 0.3);  // the zero carried to the TeleOp = a settled reading
+                interrupted |= turret.settleAndRemember(hw::refresh, 0.3);  // the zero carried to the TeleOp
             }
             if (follower != null) {
                 follower.stop();
@@ -103,6 +105,9 @@ public abstract class LR1AutoBase extends LinearOpMode {
             }
             if (log != null) {
                 log.close();
+            }
+            if (interrupted || Thread.interrupted()) {
+                Thread.currentThread().interrupt();
             }
         }
     }

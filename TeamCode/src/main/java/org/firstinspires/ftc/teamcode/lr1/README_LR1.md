@@ -219,13 +219,13 @@ One driver, **gamepad 1 only**. Pick the OpMode of your alliance (HIVE, start ma
 | RB (hold) | indexer IN - flywheel on or off: stores balls behind the closed blocker; when the blocker is open it feeds the kicker (= shoots). Only with the turret zeroed and inside the LOAD RANGE (90..270); stops by itself on a packed stack (rests 0.3 s, tries again) |
 | LB (hold) | indexer REVERSE (only while the blocker is closed and settled) |
 | D-pad (hold) | **FULL speed**, FIELD-centric (up = away from the driver; robot-centric while the pose is unhealthy); sticks ignored while held; release = 0 power (BRAKE) and the sticks must go back to neutral before they drive again |
-| A | scoop deploy / stow, one press, also while driving (first command = STOW). DEPLOY refused while RB / LB / RT is held or balls may be in the robot (see below); not while the blocker is open. While it swings the indexer and the rollers are off |
+| A | scoop deploy / stow, one press, also while driving (first command = STOW). DEPLOY refused while RB / LB / RT is held, while the blocker is not closed, or while balls may be inside (screen: "SCOOP: balls may be inside - hold A 1 s to deploy anyway") - then **HOLD A 1 s** = deploy anyway (still refused with RB / LB / RT held, the scoop swinging or the blocker not closed). On the command loop and during the swing the indexer and the rollers are off |
 | **X** | **AIM MODE ON**: flywheel to the shot-table RPM for the distance from the pose; the turret tracks the target CELL from the pose (no tag needed), also while driving. The blocker opens BY ITSELF only when every gate below passes - then the kicker runs and RB shoots |
-| **B** | **AIM MODE OFF**: flywheel 0, blocker closes (kicker + indexer stop first, BLOCK once still), turret to HOME = the alignment mark (180, straight back) and held there (CHECK: "turret at 0 deg" = HOME; code 0 = shooter forward is the forbidden gap) |
+| **B** | **AIM MODE OFF**: blocker closes (kicker + indexer stop first, BLOCK once still), the flywheel keeps its RPM until BLOCKED (a ball on the coasting kicker gets a real shot and its dip is seen), then 0; turret to HOME = the alignment mark (180, straight back) and held there (CHECK: "turret at 0 deg" = HOME; code 0 = shooter forward is the forbidden gap) |
 | L3 | slow drive on / off (35 %) (CHECK) |
 | R3 | driver "forward" = where the robot front points now (drive frame only, the pose is not touched) (CHECK) |
 | START (hold 1.5 s, robot still, no other button) | **RESET POSE**: the robot is on the start mark (CHECK). "Still" = Pinpoint speed <= 2 in/s AND turn rate <= 10 deg/s, each measured whenever the Pinpoint gives a number (also with the pose not set); without one: sticks idle 0.5 s |
-| Y (tap, < 1 s) | clear faults (CHECK; later: auto collect + score): not while the blocker is open or RT / LT / RB / LB is held, at most every 2 s; turret CURRENT fault: only with a trusted zero, max 2 per run; ENCODER / LIMIT / JUMP: pit only. Acts on RELEASE |
+| Y (tap, released before 1 s) | clear faults (CHECK; later: auto collect + score): not while the blocker is open or RT / LT / RB / LB is held, at most every 2 s; turret CURRENT fault: only with a trusted zero, max 2 per run; ENCODER / LIMIT / JUMP: pit only. Acts on RELEASE. One gesture: armed only by a fresh Y press outside START (after a START chord Y must be released first); a release that crossed 1 s counts as the HOLD |
 | **HOLD Y 1 s** | **target CELL AUDIENCE <-> REAR** (the driver selects the UP CELL after a TIP; the robot does not sense it). Rumble + "TARGET: REAR" on the screen; the hold does not clear faults |
 | BACK | field-centric <-> robot-centric (CHECK) |
 
@@ -236,7 +236,7 @@ pose, BACK field/robot, Y tap clear faults / HOLD Y CELL.
 **Blocker gates** (review round 1): it opens only in aim mode with no interlock (devices, turret zeroed, no fault,
 pose healthy, scoop not swinging) AND the turret aimed (AimGate 2 deg / 0.2 s) AND the CELL inside the turret range
 (10..350) AND the turret inside the LOAD RANGE 90..270 (else RB could not feed) AND the flywheel ready for the CURRENT
-target with THIS loop's reading in the band and a settled dip baseline AND robot speed <= 17.7 in/s, turn rate <= 60
+target with THIS loop's reading in the band and a settled dip baseline - all of it for 0.15 s in a row - AND robot speed <= 17.7 in/s, turn rate <= 60
 deg/s, <= 35 deg off the CELL axis, distance >= 36 in (closer: the ball still rises). Beyond 78 in = warning only
 (clamped RPM). Each failing gate has its own screen line (TOO FAST / TURNING / off the CELL axis / TOO CLOSE /
 beyond the table / OUT OF TURRET RANGE / TURRET outside 90..270). NOTE: with these gates only a small zone in front of
@@ -246,22 +246,30 @@ fail the 35 deg off-axis gate - drive into the cone in front of the opening).
 Details:
 
 * Blocker sequence (as `BlockerSequence`, with manual feeding): indexer back-off (40 ticks, 0.5 s timeout = BLOCKER
-  fault), readiness checked again, RETRACT, 0.71 s dwell, then the kicker. Open: any lost gate stops the kicker AND
+  fault), readiness checked again (fails = BLOCKED, still backed off: the next try skips the back-off - the stack never
+  walks down; the flag clears once the indexer brought it 40 ticks forward again), RETRACT, 0.71 s dwell, then the
+  kicker. No new opening during the 0.3 s settle after a BLOCK. Open: any lost gate stops the kicker AND
   the indexer in the same loop; the blocker stays open up to 1.0 s (a steering correction / a ball's dip does not cost
   a full re-open), then closes. B / pose lost / out of range / a fault = close at once. A ball out = a flywheel dip
   (`DipDetector`, as ShootControl). A ball known at the kicker (the stack stalled there during storage) must give a
-  dip within 0.40 s of kicker-running time: none = RETRACT + dwell again once, then FAULT "BLOCKER?" (closes, Y
+  dip within 0.40 s of kicker-running time - counted only once the indexer has brought the backed-off ball 40 ticks
+  forward again (RB), so X without RB never trips it: none = RETRACT + dwell again once, then FAULT "BLOCKER?" (closes, Y
   clears). 1.0 s of kicking with RB held and no dip = STACK EMPTY: the blocker closes and does not reopen until RB or
   X is pressed again.
 * CLOSING: kicker + indexer stopped first; BLOCK only after the kicker command, the indexer encoder AND the flywheel
   dips have been still for 0.3 s; both indexer directions stay off while backing off / opening / paused / closing and
   for 0.3 s after the BLOCK. The kicker has no feedback: the 0.3 s after its command covers its coast (sim: 0.15 s).
-* STOP / crash (`LR1TeleOpBase` finally): every motor and the kicker off at once; if the blocker was open it BLOCKs
-  only once the indexer encoder has been still for 0.3 s (at most 0.35 s, then BLOCK anyway: the OpMode must finish
-  stopping); a closed blocker is BLOCKed at once as before. VERIFY with a ball in flight on the bench.
-* Opening the blocker with a stored stack shoots the top ball (the kicker runs); RB brings the next ones.
-* "Balls may be in the robot" (scoop DEPLOY refused): set at the start (unknown), by RB storage and by RT; cleared only
-  by STACK EMPTY (1 s of RB with the blocker open and no ball). Shoot the robot empty before deploying the scoop.
+* STOP / crash (`LR1TeleOpBase` finally): the SDK interrupts the OpMode thread on STOP, so the finally first saves
+  and CLEARS the interrupt flag (the Lynx writes go out, nothing is cut short; `logic/StillWait`: no interruptible
+  sleep, one absolute deadline) and restores it at the very end. Every motor and the kicker off at once; if the
+  blocker was open it BLOCKs only once the indexer encoder has been still for 0.3 s (at most 0.35 s, then BLOCK
+  anyway); a closed blocker is BLOCKed at once. Then the turret settle (0.3 s, 0.1 s after a blocker wait) and the
+  localizer / log close: about 0.45 s + close time, under the SDK's 900 ms stop watchdog. LR1 AUTO's finally does the
+  same for its turret settle. VERIFY with a ball in flight on the bench.
+* After the back-off the top ball is out of the kicker's reach: nothing leaves until RB pushes the stack forward.
+* "Balls may be inside" (scoop DEPLOY needs HOLD A): set at the start (unknown), by RB storage and by RT; cleared only
+  by STACK EMPTY (1 s of RB with the blocker open and no ball). Ejecting (LT / LB) does NOT clear it (nothing proves the
+  robot is empty): shoot it empty, or HOLD A 1 s when you know it is empty.
 * No turret re-zero mode in the match (START is the pose reset): zero in INIT (HOLD X) or with the old map.
 * Pose unhealthy: robot-centric drive, flywheel 0, turret HOME, blocker shut; aim mode stays on and resumes when the
   pose is healthy again. Turret not zeroed: the turret never moves, nothing shoots.

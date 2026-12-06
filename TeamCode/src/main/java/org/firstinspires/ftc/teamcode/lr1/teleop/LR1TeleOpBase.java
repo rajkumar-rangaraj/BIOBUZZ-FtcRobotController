@@ -51,20 +51,30 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         try {
             runTeleOp();
         } finally {
-            // feed first, every motor off at once, scoop safe; the blocker: BLOCK at once unless it was open - then
-            // only once the indexer has been still for 0.3 s (max 0.35 s; a coasting ball is never pinched)
-            hw.stopAll(!blockerOpen);
-            if (blockerOpen) {
-                hw.blockWhenFeedStill(0.30, 0.35);
-            }
-            if (turret != null) {
-                turret.settleAndRemember(hw::refresh, 0.3); // the zero for the next OpMode = a settled reading
-            }
-            if (loc != null) {
-                loc.close();                                // the vision portal on every exit (review 1 Dec #9)
-            }
-            if (log != null) {
-                log.close();
+            // STOP interrupts this thread (SDK): save + clear the flag so the waits below are not cut short and the
+            // Lynx writes go out; restore it at the very end. Budget (msStuckDetectStop 900 ms): blocker wait <= 0.35 s
+            // + turret settle 0.3 s (0.1 s after a blocker wait) + loc / log close
+            boolean interrupted = Thread.interrupted();
+            try {
+                // feed first, every motor off at once, scoop safe; the blocker: BLOCK at once unless it was open -
+                // then only once the indexer has been still for 0.3 s (max 0.35 s; a coasting ball is never pinched)
+                hw.stopAll(!blockerOpen);
+                if (blockerOpen) {
+                    interrupted |= hw.blockWhenFeedStill(0.30, 0.35);
+                }
+                if (turret != null) {                       // the zero for the next OpMode = a settled reading
+                    interrupted |= turret.settleAndRemember(hw::refresh, blockerOpen ? 0.1 : 0.3);
+                }
+                if (loc != null) {
+                    loc.close();                            // the vision portal on every exit (review 1 Dec #9)
+                }
+                if (log != null) {
+                    log.close();
+                }
+            } finally {
+                if (interrupted || Thread.interrupted()) {
+                    Thread.currentThread().interrupt();
+                }
             }
         }
     }

@@ -1,0 +1,46 @@
+package org.firstinspires.ftc.teamcode.lr1.logic;
+
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+/** review round 2 #1: the STOP interrupt must not cut the end-of-OpMode waits short */
+public class StillWaitTest {
+    @Test
+    public void anInterruptedThreadStillWaitsForTheFeedToStop() {
+        long[] now = {0};
+        Thread.currentThread().interrupt();                 // STOP was pressed
+        StillWait.Result r = StillWait.waitStill(() -> now[0], nanos -> {
+            now[0] += nanos;
+            return false;
+        }, () -> { }, () -> now[0] < 200_000_000L ? 500 : 0, 20, 0.30, 0.35);
+        assertFalse("the flag is cleared during the wait", Thread.interrupted());
+        assertTrue("the interrupt is reported back", r.interrupted);
+        assertFalse("moving until 0.2 s, deadline 0.35 s: not still", r.still);
+        assertTrue("waited to the deadline, not cut short: " + now[0], now[0] >= 350_000_000L);
+        assertTrue(now[0] < 361_000_000L);
+    }
+
+    @Test
+    public void stillFeedEndsTheWaitEarly() {
+        long[] now = {0};
+        StillWait.Result r = StillWait.waitStill(() -> now[0], nanos -> {
+            now[0] += nanos;
+            return false;
+        }, () -> { }, () -> now[0] < 30_000_000L ? 500 : 0, 20, 0.30, 0.35);
+        assertTrue(r.still);
+        assertTrue("ended at " + now[0], now[0] >= 300_000_000L && now[0] < 350_000_000L);
+    }
+
+    @Test
+    public void parkDoesNotThrowAndReallyPausesWhenInterrupted() {
+        Thread.currentThread().interrupt();
+        long t0 = System.nanoTime();
+        boolean seen = StillWait.PARK.pause(20_000_000L);   // Thread.sleep would throw at once here
+        long took = System.nanoTime() - t0;
+        assertTrue(seen);
+        assertFalse(Thread.interrupted());
+        assertTrue("paused " + took / 1e6 + " ms", took >= 15_000_000L);
+    }
+}
