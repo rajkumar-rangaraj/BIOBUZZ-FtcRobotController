@@ -55,8 +55,10 @@ import java.util.Locale;
  *       counted only once the indexer has brought the backed-off ball forward again:
  *       none = RETRACT + dwell again once, then FAULT "BLOCKER?" (closes, Y clears). RB feeding with the blocker
  *       open but less than {@link #stuckMoveTicks} of forward indexer motion for {@link #stuckS} = FAULT "FEED STUCK"
- *       (the only jam rule, also for a backed-off stack that does not come back; stays "maybe loaded"). {@link #emptyKickS} of kicking
- *       with RB held and no dip = the stack is empty: close, no reopen until RB or X is pressed again;</li>
+ *       (the only jam rule, also for a backed-off stack that does not come back; stays "maybe loaded"). STACK EMPTY
+ *       is decided by DISTANCE: RB feeding with the blocker open has moved the indexer {@link #emptyTravelTicks()}
+ *       (the whole nip -> kicker path + one ball pitch) beyond the highest position seen since the last dip, with no
+ *       dip (only new forward travel counts - rocking never adds); then close, no reopen until RB or X again;</li>
  *   <li>CLOSING: kicker and indexer stopped first; BLOCK only once the kicker command, the indexer encoder AND the
  *       flywheel dips have been still for {@link #closeStillS}; both indexer directions stay off while backing off,
  *       opening, paused, closing and for {@link #closeStillS} after the BLOCK. The flywheel keeps its RPM while the
@@ -66,8 +68,7 @@ import java.util.Locale;
  * (before MotorGuard's 0.3 s stall rule; rests, then retries). On the scoop's command loop and while it swings the
  * indexer and the rollers are off; DEPLOY (judged on the state of THIS loop) is refused while RB / LB / RT is held or
  * the stack may hold balls - HOLD A 1 s deploys anyway (not with RB / LB / RT held or the blocker not closed) ({@link #stackMaybeLoaded()}: set by
- * RB storage and RT, unknown = set at the start; cleared only when an open blocker kicked {@link #emptyKickS} with RB
- * held and no ball came). Every button held when the TeleOp starts must be released first; while START is held nothing
+ * RB storage and RT, unknown = set at the start; cleared only by STACK EMPTY). Every button held when the TeleOp starts must be released first; while START is held nothing
  * else reacts (START + A / B are Driver Station chords).
  */
 public class DriverMapLogic implements TeleOpBrain {
@@ -79,8 +80,6 @@ public class DriverMapLogic implements TeleOpBrain {
     public double closeStillS = 0.30;
     /** a ball known at the kicker must give a dip within this much kicker-RUNNING time (BlockerSequence.firstDipS) */
     public double firstDipS = 0.40;
-    /** kicking with RB held this long without a dip = the stack is empty (BlockerSequence.noDipCloseS) */
-    public double emptyKickS = 1.0;
     /** RT: roller power IN (G407 load power) */
     public double rollerInPower = 0.4;
     /** HOLD Y this long = switch the target CELL (a shorter press = clear faults) */
@@ -131,9 +130,11 @@ public class DriverMapLogic implements TeleOpBrain {
     private boolean lastRbWant = false;
     /** where the stack was when LB started reversing it (NaN = not reversed since) */
     private double lbTop = Double.NaN, stuckRef = Double.NaN, stuckFeedS = 0;
-    private double topTicks = Double.NaN, prevIdxTicks = Double.NaN;
+    private double topTicks = Double.NaN;
     private double preBackOffSince = Double.NaN, reverseStartT = Double.NaN;
-    private double lastT = Double.NaN, kickRunS = 0, kickSinceDipS = 0;
+    private double lastT = Double.NaN, kickRunS = 0;
+    /** STACK EMPTY: new forward travel beyond emptyMax (the highest verified position) since the last dip */
+    private double emptyTicks = 0, emptyMax = Double.NaN;
     private int tries = 0, shots = 0;
     private String gateFault = "", interlock, note = null;
     private int loop = 0;
@@ -471,10 +472,6 @@ public class DriverMapLogic implements TeleOpBrain {
             ballAtTop = false;
             firstDipPending = false;
         }
-        // verified forward travel since the last reading (for STACK EMPTY: RB taps against a jam never count)
-        boolean movedForward = Double.isFinite(in.idxTicks) && Double.isFinite(prevIdxTicks)
-                && in.idxTicks - prevIdxTicks >= 1;
-        prevIdxTicks = in.idxTicks;
         // FEED STUCK (simple, no history): RB feeding with the blocker open and the indexer has not moved forward
         // stuckMoveTicks within stuckS of that commanded feeding (the window restarts on real motion or when the feed
         // command stops)
@@ -492,8 +489,15 @@ public class DriverMapLogic implements TeleOpBrain {
         boolean ballReachable = !backedOff;
         if (gate == Gate.OPEN && lastKicker != 0 && ballReachable) {
             kickRunS += dt;                                 // the first-dip clock runs only while a ball can leave
-            if (lastRbFeed && Double.isNaN(lbTop) && movedForward) {
-                kickSinceDipS += dt;                        // "empty": back at the kicker AND really moving forward
+        }
+        // STACK EMPTY by distance: only travel beyond the highest verified position counts (RB feeding, back at the
+        // kicker, not below where LB took the stack from); any rocking / standing still adds nothing
+        if (gate == Gate.OPEN && lastRbFeed && ballReachable && Double.isNaN(lbTop) && Double.isFinite(in.idxTicks)) {
+            if (Double.isNaN(emptyMax)) {
+                emptyMax = in.idxTicks;
+            } else if (in.idxTicks > emptyMax) {
+                emptyTicks += in.idxTicks - emptyMax;
+                emptyMax = in.idxTicks;
             }
         }
         if (feedOk) {
@@ -576,7 +580,7 @@ public class DriverMapLogic implements TeleOpBrain {
                     packed = false;                         // a stack packed in storage may move now
                     idxStallSince = Double.NaN;
                     kickRunS = 0;
-                    kickSinceDipS = 0;
+                    resetEmpty();
                     resetStuck();
                     firstDipPending = ballAtTop;
                     o.rumbleMs = Math.max(o.rumbleMs, 100);   // "shoot now"
@@ -585,7 +589,7 @@ public class DriverMapLogic implements TeleOpBrain {
             case OPEN:
                 if (dip) {
                     firstDipPending = false;
-                    kickSinceDipS = 0;
+                    resetEmpty();
                     tries = 0;
                 }
                 if (hardClose) {
@@ -605,8 +609,8 @@ public class DriverMapLogic implements TeleOpBrain {
                         kickRunS = 0;
                         enter(Gate.OPENING, t);             // RETRACT again, dwell again
                     }
-                } else if (kickSinceDipS >= emptyKickS) {
-                    emptyLatch = true;                      // RB held, kicking, no ball: the stack is empty
+                } else if (emptyTicks >= emptyTravelTicks()) {
+                    emptyLatch = true;                      // the whole path moved with no ball: the stack is empty
                     stackMaybe = false;
                     ballAtTop = false;
                     note(t, "STACK EMPTY: blocker closes (RB / X again to reopen)");
@@ -696,6 +700,7 @@ public class DriverMapLogic implements TeleOpBrain {
             backedOff = false;
             ballAtTop = false;
             resetStuck();
+            resetEmpty();
         }
         o.indexer = idx;
         lastRbFeed = rbFeed;
@@ -706,6 +711,9 @@ public class DriverMapLogic implements TeleOpBrain {
         o.rollers = !rollersOk || (rt && lt) ? 0 : rt ? rollerInPower : lt ? cfg.ejectRollerPower : 0;
         if (o.rollers > 0 || (o.indexer > 0 && gate != Gate.OPEN)) {
             stackMaybe = true;
+        }
+        if (o.rollers > 0) {
+            resetEmpty();                                   // RT: a new ball may come in behind the stack
         }
 
 
@@ -720,6 +728,17 @@ public class DriverMapLogic implements TeleOpBrain {
         warnings(in, o, healthy, t, rb, rt, loadRange, turretOk, tooClose);
         last = copyButtons(in);
         return o;
+    }
+
+    /** STACK EMPTY distance: the whole nip -> kicker path plus one ball pitch, in indexer encoder ticks */
+    public double emptyTravelTicks() {
+        return (cfg.nipToKickerPitches + 1) * cfg.ballPitchMm * cfg.indexerTicksPerMm;
+    }
+
+    /** STACK EMPTY travel (every dip, RT, LB, entering OPEN) */
+    private void resetEmpty() {
+        emptyTicks = 0;
+        emptyMax = Double.NaN;
     }
 
     /** every FEED STUCK timer (Y, entering OPEN, LB reverse) */

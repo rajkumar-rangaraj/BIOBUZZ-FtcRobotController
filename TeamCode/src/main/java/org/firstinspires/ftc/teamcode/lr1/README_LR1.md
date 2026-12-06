@@ -261,8 +261,12 @@ Details:
   (RB load held, at most 0.4 s) until the stack is still in either direction, raises its reference while the stack
   still coasts up, and its 0.5 s timeout counts from the first real reverse motion (overall cap 1.2 s: a dead encoder
   still faults); the deadlines are checked before the travel, so a late sample never completes an expired back-off.
-  STACK EMPTY counts only kicking time while the indexer really moves forward (>= 1 tick per reading), so RB taps
-  against a jam never clear "balls may be inside". Short RB taps (each release restarts the 1 s window) do NOT trip
+  STACK EMPTY is decided by verified forward DISTANCE, not time: with the blocker open and RB feeding (back at the
+  kicker, not below where LB took the stack from), the indexer must travel the whole nip -> kicker path plus one ball
+  pitch ((nipToKickerPitches + 1) x ballPitchMm x indexerTicksPerMm = ~970 ticks, from `TeleOpConfig`) BEYOND the
+  highest position seen since the last dip, with no dip; rocking / standing still adds nothing, so RB taps against a
+  jam never clear "balls may be inside". The distance restarts on every dip, on RT, on LB and on every opening. There
+  is no time bound on it: a free-running empty indexer covers it in ~2 s, one that does not move trips FEED STUCK. Short RB taps (each release restarts the 1 s window) do NOT trip
   FEED STUCK either - the blocker then stays open until a gate, B or the pause grace closes it. "Ball at the kicker"
   (from a storage stall) is dropped once the stack goes more than 5 ticks past that stall place without a back-off
   (the stall was not at the kicker); Y does not clear it. Tested with indexer spin-up 0.1 / 0.25 / 0.35 s and a
@@ -272,8 +276,8 @@ Details:
   (`DipDetector`, as ShootControl). A ball known at the kicker (the stack stalled there during storage) must give a
   dip within 0.40 s of kicker-running time - counted only once the indexer has brought the backed-off ball 40 ticks
   forward again (RB), so X without RB never trips it: none = RETRACT + dwell again once, then FAULT "BLOCKER?" (closes, Y
-  clears). 1.0 s of kicking with RB held and no dip = STACK EMPTY: the blocker closes and does not reopen until RB or
-  X is pressed again.
+  clears). STACK EMPTY (the distance rule above): the blocker closes and does not reopen until RB or X is pressed
+  again.
 * CLOSING: kicker + indexer stopped first; BLOCK only after the kicker command, the indexer encoder AND the flywheel
   dips have been still for 0.3 s; both indexer directions stay off while backing off / opening / paused / closing and
   for 0.3 s after the BLOCK. The kicker has no feedback: the 0.3 s after its command covers its coast (sim: 0.15 s).
@@ -295,7 +299,7 @@ Details:
   open?). Decide from that whether the driver must press B (blocker closed) before STOP at the end of a match.
 * After the back-off the top ball is out of the kicker's reach: nothing leaves until RB pushes the stack forward.
 * "Balls may be inside" (scoop DEPLOY needs HOLD A): set at the start (unknown), by RB storage and by RT; cleared only
-  by STACK EMPTY (1 s of RB with the blocker open and no ball). Ejecting (LT / LB) does NOT clear it (nothing proves the
+  by STACK EMPTY (RB moved the whole path with the blocker open and no ball came). Ejecting (LT / LB) does NOT clear it (nothing proves the
   robot is empty): shoot it empty, or HOLD A 1 s when you know it is empty.
 * No turret re-zero mode in the match (START is the pose reset): zero in INIT (HOLD X) or with the old map.
 * Pose unhealthy: robot-centric drive, flywheel 0, turret HOME, blocker shut; aim mode stays on and resumes when the
