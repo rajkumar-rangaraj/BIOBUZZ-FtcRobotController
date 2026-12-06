@@ -32,6 +32,7 @@ class DriverMapHarness {
         sim.scoreFromRpm = true;
         sim.coast = true;
         sim.realism = true;
+        sim.rollerReadLag = true;
         if (warmUp) {
             step();
         }
@@ -55,6 +56,7 @@ class DriverMapHarness {
         if (out.clearFaults) {
             clears++;
             sim.idxGuard.reset();
+            sim.rollerGuard.reset();
         }
         if (out.clearTurretFault) {
             turretClears++;

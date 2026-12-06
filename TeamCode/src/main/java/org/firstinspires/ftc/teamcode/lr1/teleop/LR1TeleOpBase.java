@@ -232,6 +232,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             in.rollerVel = rollers.vel();
             in.rollerApplied = rollers.lastOut();            // after the roller MotorGuard (0 while it retries)
             in.rollerAmpsPower = rollers.lastAmpsPower();    // the power the current above was read under
+            in.rollerSampleVel = rollers.lastAmpsVel();      // ... and the speed read with it
             in.rollerFault = rollers.jammed() ? "ROLLER JAM: " + rollers.guard.lastReason() : null;
 
             TeleOpLogic.Outputs out = logic.update(in);

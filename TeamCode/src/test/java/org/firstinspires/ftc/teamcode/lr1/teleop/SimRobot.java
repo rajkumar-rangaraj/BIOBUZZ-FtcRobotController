@@ -100,13 +100,21 @@ class SimRobot {
         in.idxAmps = idxAmps;
         in.idxSent = idxSent;
         in.indexerFault = idxGuard.state() == MotorGuard.State.JAM ? "INDEXER JAM" : null;
-        in.rollerAmps = rollerAmps;
+        // the speed of the loop-start bulk read and the power sent last loop
         in.rollerVel = rollerVel;
         in.rollerApplied = rollerSent;
-        in.rollerAmpsPower = rollerSent;                   // the sim reads the current under that power
-        if (rollerGuard.state() == MotorGuard.State.JAM && in.rollerFault == null) {
-            in.rollerFault = "ROLLER JAM";
+        if (rollerReadLag) {
+            // like ProtectedMotor.set(): the current (and the speed / power with it) was read one loop earlier,
+            // BEFORE that loop's write - under the power of the step before
+            in.rollerAmps = prevRollerAmps;
+            in.rollerSampleVel = prevRollerVel;
+            in.rollerAmpsPower = prevRollerSent;
+        } else {
+            in.rollerAmps = rollerAmps;
+            in.rollerSampleVel = rollerVel;
+            in.rollerAmpsPower = rollerSent;
         }
+        in.rollerFault = rollerGuard.state() == MotorGuard.State.JAM ? "ROLLER JAM" : null;
         return in;
     }
 
@@ -176,13 +184,16 @@ class SimRobot {
         // rollers + grip + nip
         // the real MotorGuard on the rollers too (a stall / over-current: OFF for 0.5 s, then a retry)
         boolean stalledNow = t < rollerStallUntil;
+        prevRollerAmps = rollerAmps;
+        prevRollerVel = rollerVel;
+        prevRollerSent = rollerSent;
         double rollers = rollerGuard.update(t, o.rollers, rollerAmps, rollerVel);
         rollerSent = rollers;
         boolean turning = rollers != 0 && !stalledNow;
         rollerVel = turning ? rollers * 2800 : 0;
-        rollerAmps = Math.abs(rollers) > 0 ? 0.5 : 0;
+        rollerAmps = Math.abs(rollers) > 0 ? 0.2 + Math.abs(rollers) : 0;   // 0.5 A free at 0.3, 0.6 A at 0.4
         if (rollerLoad && turning) {
-            rollerAmps += 0.6;                             // a steady extra load (e.g. a ball pressed against them)
+            rollerAmps += rollerLoadAmps;                  // a steady extra load (e.g. a ball pressed against them)
             rollerVel *= rollerLoadSpeed;
         }
         if (!gripped && !atNip && !mouth.isEmpty() && mouth.get(0) <= t && rollers > 0 && turning) {
@@ -324,7 +335,10 @@ class SimRobot {
     double rollerStallUntil = -1e9;
     /** a steady extra load on the rollers while they turn (+0.6 A, 60 % speed) */
     boolean rollerLoad = false;
-    double rollerLoadSpeed = 0.6;
+    double rollerLoadSpeed = 0.6, rollerLoadAmps = 0.6;
+    /** report the roller current like the robot does: read one loop earlier, under the power before (harness: on) */
+    boolean rollerReadLag = false;
+    double prevRollerAmps = 0, prevRollerVel = 0, prevRollerSent = 0;
     /** the indexer (and the stack) cannot move forward past this encoder count (NaN = no jam) */
     double idxForwardLimit = Double.NaN;
     double kickerOffT = -1e9, lastFeedMoveT = -1e9;

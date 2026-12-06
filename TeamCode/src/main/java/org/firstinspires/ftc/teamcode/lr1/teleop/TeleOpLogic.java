@@ -78,6 +78,8 @@ public class TeleOpLogic implements TeleOpBrain {
         public double rollerApplied = Double.NaN;
         /** the roller power in effect when rollerAmps was sampled (NaN = unknown: use rollerApplied) */
         public double rollerAmpsPower = Double.NaN;
+        /** the roller speed read together with rollerAmps (same moment, same power); NaN = unknown */
+        public double rollerSampleVel = Double.NaN;
     }
 
     /** one loop of commands */
