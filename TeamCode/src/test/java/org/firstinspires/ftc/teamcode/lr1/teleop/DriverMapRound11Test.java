@@ -1,0 +1,66 @@
+package org.firstinspires.ftc.teamcode.lr1.teleop;
+
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+/** review round 11: one test per bug (each failed before its fix) */
+public class DriverMapRound11Test {
+    /** #1: a ball reaching the intake late in the STACK EMPTY window: never pulled in, or never called "empty" */
+    @Test
+    public void aLateBallAtTheIntakeIsNeverInsideAnEmptyStack() {
+        for (double k : new double[]{0.5, 1.0, 2.5}) {
+            DriverMapHarness s = new DriverMapHarness();
+            s.preload(1);
+            s.tap("x");
+            s.in.rb = true;
+            assertTrue(s.runUntil(8, () -> s.sim.fired == 1));
+            double pitchTicks = s.cfg.ballPitchMm * s.cfg.indexerTicksPerMm;
+            assertTrue(s.runUntil(6, () -> s.logic.emptyCreditTicks() >= k * pitchTicks));
+            s.sim.mouth.add(s.sim.t);                        // a ball rolls up to the intake now
+            boolean[] bad = {false};
+            s.runUntil(6, () -> {
+                boolean inside = !s.sim.balls.isEmpty() || s.sim.gripped || s.sim.atNip;
+                bad[0] |= inside && !s.logic.stackMaybeLoaded();
+                return false;
+            });
+            assertFalse("k " + k + ": STACK EMPTY with a ball inside", bad[0]);
+            assertTrue(s.sim.violations.toString(), s.sim.violations.isEmpty());
+        }
+    }
+
+    /** #2: rollers faulted: the roller wait cannot be met - it counts as met, STACK EMPTY still comes */
+    @Test
+    public void withFaultedRollersStackEmptyStillComes() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.extra = i -> i.rollerFault = "ROLLER JAM: stall";
+        s.preload(1);
+        s.tap("x");
+        s.in.rb = true;
+        assertTrue(s.runUntil(8, () -> s.sim.fired == 1));
+        assertTrue(s.runUntil(6, () -> !s.logic.stackMaybeLoaded()));
+        assertTrue(s.sim.violations.toString(), s.sim.violations.isEmpty());
+    }
+
+    /** seconds from the RB press (blocker open) until the first STACK EMPTY credit, and the travel meanwhile */
+    private static double[] creditDelay(double gripToNipS) {
+        DriverMapHarness s = new DriverMapHarness();
+        s.cfg.gripToNipS = gripToNipS;
+        s.sim.balls.clear();
+        assertTrue(s.aimAndOpen(6));
+        double t0 = s.sim.t, ticks0 = s.sim.idxTicks;
+        s.in.rb = true;
+        assertTrue(s.runUntil(4, () -> s.logic.emptyCreditTicks() > 0));
+        return new double[]{s.sim.t - t0, s.sim.idxTicks - ticks0};
+    }
+
+    /** #3 (round 10 dwell): forward travel earns no credit before the rollers ran gripToNipS, then it does */
+    @Test
+    public void forwardTravelEarnsNoCreditBeforeTheRollerDwell() {
+        double[] withDwell = creditDelay(0.3), none = creditDelay(0);
+        assertTrue("travel " + withDwell[1] + " ticks before any credit", withDwell[1] >= 100);
+        assertTrue("credit starts later with the dwell: " + withDwell[0] + " vs " + none[0],
+                withDwell[0] >= none[0] + 0.25);
+    }
+}

@@ -492,7 +492,8 @@ public class DriverMapLogic implements TeleOpBrain {
             kickRunS += dt;                                 // the first-dip clock runs only while a ball can leave
         }
         // RT intake this loop (decided BEFORE the STACK EMPTY check): a new ball may come in behind the stack
-        boolean rollersOk = in.hasRollers && in.rollerFault == null && !scoopBusy;
+        boolean rollersHealthy = in.hasRollers && in.rollerFault == null;
+        boolean rollersOk = rollersHealthy && !scoopBusy;
         boolean rtIntake = rollersOk && rt && !lt;
         if (rtIntake) {
             resetEmpty();
@@ -505,7 +506,9 @@ public class DriverMapLogic implements TeleOpBrain {
             if (lastRollersIn) {
                 emptyRollS += dt;
             }
-            if (emptyRollS < cfg.gripToNipS || Double.isNaN(emptyMax)) {
+            // no (healthy) rollers: nothing can be in their grip - the wait counts as met
+            boolean rollerWaitDone = !rollersHealthy || emptyRollS >= cfg.gripToNipS;
+            if (!rollerWaitDone || Double.isNaN(emptyMax)) {
                 emptyMax = in.idxTicks;
             } else if (in.idxTicks > emptyMax) {
                 emptyTicks += in.idxTicks - emptyMax;
@@ -719,7 +722,9 @@ public class DriverMapLogic implements TeleOpBrain {
         lastRbWant = gate == Gate.OPEN && rb && !lb && o.kicker != 0;
 
         // ---------- rollers (manual; off while the scoop swings; RB with the blocker open: gently IN) ----------
-        boolean feedRollers = gate == Gate.OPEN && rb && !lb && o.kicker != 0;
+        // one gentle pull per STACK EMPTY window (just long enough for a gripped ball to reach the nip); after that no
+        // new ball can come in without RT, so the distance that follows is about the balls already inside
+        boolean feedRollers = gate == Gate.OPEN && rb && !lb && o.kicker != 0 && emptyRollS < cfg.gripToNipS;
         o.rollers = !rollersOk || (rt && lt) ? 0 : rt ? rollerInPower : lt ? cfg.ejectRollerPower
                 : feedRollers ? cfg.feedRollerPower : 0;
         if (rtIntake || (o.indexer > 0 && gate != Gate.OPEN)) {
