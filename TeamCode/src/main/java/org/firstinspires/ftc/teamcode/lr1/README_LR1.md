@@ -278,8 +278,13 @@ Details:
   runs 0.3 s after the LAST grip, no credit before). A rising current when the rollers STOP (RB / LB / B / the gate) or
   seen in the watch after they stopped also counts as a grip. A grip on the very first reading of a pull is judged
   against the free-running current / speed for that SAMPLE's power: learned only from verified UNLOADED readings (5
-  in a row: no step, 0.05-3 A, >= 90 % of the free speed (VERIFY), and never above the independent nominal + 0.15 A -
-  no slow drift / load can ratchet it up), else `TeleOpConfig.rollerFreeAmps` (0.5 A, VERIFY) and the free speed.
+  in a row AT THAT POWER - a power change or a skipped sample restarts the streak: no step, 0.05-3 A, >= 90 % of the
+  free speed (VERIFY), and never above the independent nominal + 0.15 A - no slow drift / load can ratchet it up),
+  else `TeleOpConfig.rollerFreeAmps` (0.5 A at the 0.3 feed power, scaled with the power - VERIFY) and the free
+  speed. The detector sees NORMALISED readings (current above the reference for the sample's power, speed as a share
+  of it), so a power change (gentle 0.3 <-> RT 0.4) neither looks like a grip nor hides one. When the rollers stop,
+  their final powered reading is also judged alone: half a threshold above its reference or under 90 % of its speed =
+  maybe loaded.
   Each grip sample is ONE consistent reading: current, speed and the power applied when they were read
   (`ProtectedMotor.lastAmps / lastAmpsVel / lastAmpsPower`: read BEFORE the new write); without a paired speed the
   loop-start speed is used only if the power did not change, else the sample is skipped. Only inward samples (power >

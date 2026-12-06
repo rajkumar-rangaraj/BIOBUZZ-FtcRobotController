@@ -184,10 +184,13 @@ class SimRobot {
         // rollers + grip + nip
         // the real MotorGuard on the rollers too (a stall / over-current: OFF for 0.5 s, then a retry)
         boolean stalledNow = t < rollerStallUntil;
-        prevRollerAmps = rollerAmps;
+        // like ProtectedMotor.set(): the current is read (before the write) only when the logic asked for it - else
+        // NaN reaches the guard and the next logic loop
+        double ampsRead = !rollerReadLag || o.readRollerAmps ? rollerAmps : Double.NaN;
+        prevRollerAmps = ampsRead;
         prevRollerVel = rollerVel;
         prevRollerSent = rollerSent;
-        double rollers = rollerGuard.update(t, o.rollers, rollerAmps, rollerVel);
+        double rollers = rollerGuard.update(t, o.rollers, ampsRead, rollerVel);
         rollerSent = rollers;
         boolean turning = rollers != 0 && !stalledNow;
         rollerVel = turning ? rollers * 2800 : 0;

@@ -143,7 +143,7 @@ public class DriverMapLogic implements TeleOpBrain {
     private double emptyTicks = 0, emptyMax = Double.NaN, emptyRollS = 0;
     private boolean lastRollersIn = false, lastRollersHealthy = true;
     private double rollerWatchUntil = -1e9, lastRollerPower = 0;
-    private int freeRunLoops = 0, grips = 0;
+    private int freeRunLoops = 0, grips = 0, streakKey = Integer.MIN_VALUE;
     private boolean watchingGrips = false;
     /** free-running roller {amps, |vel|} per commanded power (0.05 steps), learned while no grip goes on */
     private final java.util.Map<Integer, double[]> rollerFree = new java.util.HashMap<>();
@@ -379,36 +379,45 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         boolean watchGrips = (rollersPulled || t <= rollerWatchUntil) && pulledPower >= 0 && samplePower >= 0;
         boolean sampleOk = samplePower > 0 && Double.isFinite(in.rollerAmps) && Double.isFinite(sampleVel);
+        // the free-running reference FOR THIS SAMPLE'S POWER: learned, else the nominal scaled with the power (VERIFY)
+        // and the free speed for that power; the detector sees NORMALISED readings (current above that reference,
+        // speed as a share of it x 1000), so a power change between samples is no step / no dip by itself
         double sampleFreeVel = samplePower * LR1Config.freeTicksPerS(LR1Config.ROLLERS);
-        if (watchGrips && sampleOk) {
+        double[] known = sampleOk ? rollerFree.get(powerKey(samplePower)) : null;
+        double refAmps = known != null ? known[0] : nominalRollerAmps(samplePower);
+        double refVel = known != null ? known[1] : sampleFreeVel;
+        double normAmps = in.rollerAmps - refAmps;
+        double normVel = refVel > 1 ? 1000 * Math.abs(sampleVel) / refVel : Double.NaN;
+        if (watchGrips && sampleOk && Double.isFinite(normVel)) {
             if (!watchingGrips) {
-                // the first inward sample of a pull: a ball may be gripped from it on - give the detector the
-                // free-running current / speed learned for THIS sample's power, else the configured nominal one
-                double[] base = rollerFree.get(powerKey(samplePower));
-                double baseAmps = base != null ? base[0] : cfg.rollerFreeAmps;
-                double baseVel = base != null ? base[1] : sampleFreeVel;
+                // the first inward sample of a pull: a ball may be gripped from it on - the detector starts from the
+                // free-running reference (normalised: 0 A above it, 100 % speed)
                 for (double dt0 = 2 * gripDetector.windowS; dt0 > 1e-9; dt0 -= 0.02) {
-                    gripDetector.update(t - dt0, baseAmps, baseVel);
+                    gripDetector.update(t - dt0, 0, 1000);
                 }
                 freeRunLoops = 0;
             }
             watchingGrips = true;
-            if (gripDetector.update(t, in.rollerAmps, sampleVel)) {
+            int key = powerKey(samplePower);
+            if (key != streakKey) {
+                freeRunLoops = 0;                           // a learning streak is per sampled power
+                streakKey = key;
+            }
+            if (gripDetector.update(t, normAmps, normVel)) {
                 markGrip();
                 grips++;
                 freeRunLoops = 0;
             } else if (Double.isFinite(gripDetector.step())
                     && Math.abs(gripDetector.step()) < 0.5 * gripDetector.thresholdA
                     && in.rollerAmps > 0.05 && in.rollerAmps < 3.0 && Math.abs(sampleVel) >= learnMinSpeedFrac * sampleFreeVel
-                    && in.rollerAmps <= cfg.rollerFreeAmps + learnMarginA) {
+                    && in.rollerAmps <= nominalRollerAmps(samplePower) + learnMarginA) {
                 // a verified UNLOADED interval: no step, a sane current, near the free speed for this power, and never
                 // above the independent nominal + margin (no ratcheting up a slow drift / load) - learned per SAMPLE
-                // power after freeRunLearnLoops such readings in a row
+                // power after freeRunLearnLoops such readings in a row at that power
                 if (++freeRunLoops >= freeRunLearnLoops) {
-                    int k = powerKey(samplePower);
-                    double[] b = rollerFree.get(k);
+                    double[] b = rollerFree.get(key);
                     if (b == null) {
-                        rollerFree.put(k, new double[]{in.rollerAmps, Math.abs(sampleVel)});
+                        rollerFree.put(key, new double[]{in.rollerAmps, Math.abs(sampleVel)});
                     } else {
                         b[0] += 0.2 * (in.rollerAmps - b[0]);
                         b[1] += 0.2 * (Math.abs(sampleVel) - b[1]);
@@ -417,7 +426,14 @@ public class DriverMapLogic implements TeleOpBrain {
             } else {
                 freeRunLoops = 0;
             }
-        } else if (!watchGrips) {
+            // the FINAL powered reading (the rollers already stopped): judged alone against its own reference - a
+            // current half a threshold above it or a clearly slow roller = maybe loaded (the detector has no time left)
+            if (!rollersPulled && (normAmps > 0.5 * gripDetector.thresholdA || normVel < 900)) {
+                markGrip();
+            }
+        } else if (watchGrips) {
+            freeRunLoops = 0;                               // a skipped sample breaks a learning streak
+        } else {
             gripDetector.reset();
             watchingGrips = false;
             freeRunLoops = 0;
@@ -873,6 +889,11 @@ public class DriverMapLogic implements TeleOpBrain {
         resetEmpty();
     }
 
+    /** the configured free-running roller current, scaled with the power from feedRollerPower (VERIFY) */
+    private double nominalRollerAmps(double power) {
+        return cfg.rollerFreeAmps * Math.abs(power) / Math.max(1e-6, cfg.feedRollerPower);
+    }
+
     private static int powerKey(double power) {
         return (int) Math.round(power * 20);
     }
@@ -1083,6 +1104,12 @@ public class DriverMapLogic implements TeleOpBrain {
     /** a ball is believed to be at the kicker (the stack stalled there): its first dip is demanded */
     public boolean ballAtTop() {
         return ballAtTop;
+    }
+
+    /** the free-running roller current learned for a power (NaN = none learned yet) */
+    public double learnedRollerFreeAmps(double power) {
+        double[] b = rollerFree.get(powerKey(power));
+        return b == null ? Double.NaN : b[0];
     }
 
     /** the back-off reference (ticks; NaN = none) */
