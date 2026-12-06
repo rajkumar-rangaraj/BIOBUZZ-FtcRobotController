@@ -10,6 +10,7 @@ public class DriveRampTest {
     @Test
     public void speedingUpIsLimitedAndKeepsTheDirection() {
         DriveRamp r = new DriveRamp();
+        r.ratePerS = 3.0;
         assertEquals(0.0, r.apply(0.0, new double[]{0.5, 0.25, -0.5, 0})[0], E);   // first call: from rest
         double[] p = r.apply(0.05, new double[]{0.5, 0.25, -0.5, 0});              // 3/s x 0.05 s = 0.15
         assertEquals(0.15, p[0], E);
@@ -22,6 +23,7 @@ public class DriveRampTest {
     @Test
     public void stoppingIsImmediate() {
         DriveRamp r = new DriveRamp();
+        r.ratePerS = 3.0;
         r.apply(0.0, new double[]{0, 0, 0, 0});
         r.apply(1.0, new double[]{0.6, 0.6, 0.6, 0.6});
         assertEquals(0.0, r.apply(1.02, new double[]{0, 0, 0, 0})[0], E);

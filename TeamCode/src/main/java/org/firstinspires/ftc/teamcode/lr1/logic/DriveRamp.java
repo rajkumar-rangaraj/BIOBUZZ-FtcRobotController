@@ -7,7 +7,7 @@ package org.firstinspires.ftc.teamcode.lr1.logic;
  * are scaled by the same factor, so the direction of travel is unchanged. Pure Java (DriveRampTest).
  */
 public class DriveRamp {
-    public double ratePerS = 3.0;
+    public double ratePerS = 1.5;   // 5 Dec: 3.0 left a 3-5 deg twitch (2/3 of it wheel slip) - gentler start
     private double mag = 0, lastT = Double.NaN;
 
     /** @param p wheel powers (any order); returns a new array */
