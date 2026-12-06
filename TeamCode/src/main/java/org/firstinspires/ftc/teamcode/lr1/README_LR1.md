@@ -263,7 +263,10 @@ Details:
   OFF - no over-travel on slow loops - and a shortfall in fresh readings resumes the reverse; round 36: the 0.5 s
   reverse-motion timer is PAUSED during that wait and continues from there when the reverse resumes; round 37: it
   counts REAL elapsed time - a slow loop or one long interval across the deadline faults, even if that update reports
-  the clearance; the 1.2 s cap is never paused). Round 34: CLOSING BLOCKs only once the indexer is still by the same fresh-reading rule (besides
+  the clearance; round 38: only intervals with reverse power really APPLIED count - not while the indexer's MotorGuard
+  is OFF / retrying; the 1.2 s cap is never paused). FEED STUCK's 1 s and the first-dip 0.4 s clocks count REAL
+  elapsed time of their eligible intervals too (round 38: a slow loop does not stretch them; a pause still resets
+  FEED STUCK). Round 34: CLOSING BLOCKs only once the indexer is still by the same fresh-reading rule (besides
   the 0.3 s without motion / dips); a dead encoder cannot hold it open: after `closeMaxWaitS` (1 s, VERIFY) it BLOCKs on
   the old rule. No new
   opening during the 0.3 s settle after a BLOCK. An aborted back-off keeps its reference: the next try

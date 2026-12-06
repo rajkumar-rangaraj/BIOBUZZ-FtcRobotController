@@ -818,7 +818,7 @@ public class DriverMapLogic implements TeleOpBrain {
                 stuckRef = in.idxTicks;
                 stuckFeedS = 0;
             } else {
-                stuckFeedS += dt;
+                stuckFeedS += rawDt;                        // (round 38: real elapsed time, uncapped)
             }
         } else {
             stuckRef = Double.NaN;
@@ -826,7 +826,8 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         boolean ballReachable = !backedOff;
         if (gate == Gate.OPEN && lastKicker != 0 && ballReachable) {
-            kickRunS += dt;                                 // the first-dip clock runs only while a ball can leave
+            kickRunS += rawDt;                              // the first-dip clock runs only while a ball can leave
+                                                            // (round 38: real elapsed time, uncapped)
         }
         // RT intake this loop (decided BEFORE the STACK EMPTY check): a new ball may come in behind the stack
         boolean rollersOk = rollersHealthy && !scoopBusy;
@@ -935,8 +936,10 @@ public class DriverMapLogic implements TeleOpBrain {
                 break;
             case BACK_OFF:
                 // round 36: the reverse-motion timer runs only while reverse power is on (not in the verify state)
-                if (!Double.isNaN(reverseStartT) && !backOffVerifying) {
-                    reverseActiveS += rawDt;                // (round 37: real elapsed time, uncapped)
+                // (round 37: real elapsed time, uncapped; round 38: only intervals with reverse power really APPLIED -
+                // not while the indexer's MotorGuard is OFF / retrying)
+                if (!Double.isNaN(reverseStartT) && !backOffVerifying && !(in.idxSent >= 0)) {
+                    reverseActiveS += rawDt;
                 }
                 if (Double.isFinite(in.idxVel) && Double.isFinite(in.idxTicks)) {
                     if (in.idxVel > cfg.packStallTicksPerS) {
