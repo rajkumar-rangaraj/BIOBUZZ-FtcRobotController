@@ -324,11 +324,13 @@ Details:
   taper exemption ends after 3 readings really turning forward (> 5 % of the free speed; standing does not count). Any
   OUTWARD roller motion (LT eject applied) restarts the STACK EMPTY window, incl. a fresh full gentle pull. Round 25:
   an inward reading with a current but no paired speed is UNKNOWN: "maybe loaded" at once (before that loop's scoop
-  press); if the pull's readings end (or a new pull starts) before a later judged reading of it, the window restarts as
-  after a grip; after the spin-up (dead time + 0.06 s + 3 tau) such a reading a threshold over the calibrated level is a
+  press); if the pull's readings end (or a new pull starts) before a later judged reading of it, it stays "maybe
+  loaded" and only the window's DISTANCE (and clean dwell) restarts - round 26: NOT the gentle pull (its unjudged time
+  stays used up, the rollers stay off), so the blocker still closes at STACK EMPTY with the note "roller readings not
+  judged (hub slow?)"; after the spin-up (dead time + 0.06 s + 3 tau) such a reading a threshold over the calibrated level is a
   grip outright. LT on the very loop STACK EMPTY would be reached suppresses it (as RT does). A pull that started while
-  the rollers turned out stays a "reversal" across inward power changes (LT -> RT -> gentle) until 3 readings really
-  turn forward. A spin-up from a REVERSE (eject, then intake) is not capped by the calibrated curve (plugging current). "Settled" = the mean speed
+  the rollers turned out - or whose first paired reading turns out - stays a "reversal" (no from-rest spin-up cap)
+  across inward power changes (LT -> RT -> gentle) until 3 readings really turn forward. A spin-up from a REVERSE (eject, then intake) is not capped by the calibrated curve (plugging current). "Settled" = the mean speed
   of the last 3 readings within 4 % of the 3 before AND not rising by more than 2 %. Settled: a detector edge or a
   reading a threshold over the level (+ spin-up) is a grip (never a settled reference). Before settling: a detector
   edge (current step AND speed dip) is a grip when over the level + the allowance or there is no level; else the

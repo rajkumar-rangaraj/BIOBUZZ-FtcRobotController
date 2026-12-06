@@ -444,6 +444,7 @@ public class DriverMapLogic implements TeleOpBrain {
             gripDetector.reset();
             reversalPending = true;                         // round 25: until real forward readings arrive
             revFwdN = 0;
+            segStartVel = Math.min(segStartVel, sampleVel); // round 26: THIS segment reverses: no from-rest spin-up cap
         }
         double absVel = Math.abs(sampleVel);
         int key = powerKey(keyPower);
@@ -467,7 +468,14 @@ public class DriverMapLogic implements TeleOpBrain {
             pullUnjudgedTail = false;                       // a later judged reading of the same pull
         }
         if (pullUnjudgedTail && ((rollersPulled && !lastRollersPulled) || (!rollersPulled && !unjudgedIn && !sampleOk))) {
-            markGrip();                                     // the pull's readings ended unjudged: unknown = maybe a grip
+            // the pull's readings ended unjudged: unknown = maybe a grip. Round 26: restart only the DISTANCE (and the
+            // clean dwell) - not the gentle pull: the unjudged pull time stays used up, so the rollers stay off and the
+            // window can close the blocker ("roller readings not judged") while staying "maybe loaded"
+            stackMaybe = true;
+            emptyTicks = 0;
+            emptyMax = Double.NaN;
+            emptyRollS = 0;
+            emptyRollRawS = Math.max(emptyRollRawS, unjudgedPullMaxS);
             pullUnjudgedTail = false;
         }
         // round 20: the stop judgement runs on the LAST powered reading of the pull: once no further powered reading
