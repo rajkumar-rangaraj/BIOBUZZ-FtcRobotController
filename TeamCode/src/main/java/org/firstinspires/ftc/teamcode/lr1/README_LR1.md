@@ -255,7 +255,11 @@ Details:
   reference is kept through an active or interrupted back-off (its first encoder readings may not have moved yet) and
   cleared only after the indexer was driven forward back to it. LB (reverse) drops the reference and the "ball at the
   kicker" knowledge (the next aim does a fresh back-off; no first-dip demand) and remembers where it started: no
-  STACK EMPTY before RB has brought the stack back there. Open: any lost gate stops the kicker AND
+  STACK EMPTY before RB has brought the stack back there. If RB feeds for 1.0 s without the stack getting any higher
+  on the way back there = FEED STUCK (a jam). The back-off waits (RB load held, at most 0.4 s) until the stack is still,
+  raises its reference while the stack still coasts up, and its 0.5 s timeout counts from the first real reverse
+  motion (overall cap 1.2 s: a dead encoder still faults). Tested with indexer spin-up 0.1 / 0.25 / 0.35 s and a
+  reading one / two loops old. Open: any lost gate stops the kicker AND
   the indexer in the same loop; the blocker stays open up to 1.0 s (a steering correction / a ball's dip does not cost
   a full re-open), then closes. B / pose lost / out of range / a fault = close at once. A ball out = a flywheel dip
   (`DipDetector`, as ShootControl). A ball known at the kicker (the stack stalled there during storage) must give a
@@ -274,7 +278,8 @@ Details:
   start at once on helper threads and are waited for only until that deadline (a hanging VisionPortal never holds
   STOP); the zero powers and the turret settle READ (zero carry-over; reads still work; skipped when no time is left)
   are synchronous hub I/O - best effort, not bounded by the deadline. After a crash inside the OpMode (writes still
-  allowed) an open blocker is BLOCKed only once the indexer has been seen still for 0.3 s within the time left; if the
+  allowed) an open blocker is BLOCKed only once the indexer has been seen still for 0.3 s within the time left (the
+  window starts at the first still reading; a reading after the deadline never counts); if the
   time runs out first it is LEFT RETRACTED (never closed on a feed that may move).
   blocker is closed by the software sequence (B, aim lost, pose lost, faults) - never by STOP.
 * **BENCH CHECK (coach):** with the blocker RETRACTED and a ball on the kicker, press STOP: the goBILDA blocker servo

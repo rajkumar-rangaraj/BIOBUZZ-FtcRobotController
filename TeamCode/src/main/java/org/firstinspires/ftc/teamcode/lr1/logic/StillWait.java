@@ -49,7 +49,9 @@ public final class StillWait {
     }
 
     /**
-     * Until |speed| < threshold for {@code stillS} in a row, at most {@code maxS} (from the first call of the clock).
+     * Until |speed| < threshold for {@code stillS} in a row - the window starts at the first valid still reading and
+     * restarts on motion or an invalid (NaN) reading - at most {@code maxS} from the first call of the clock; a reading
+     * taken after that deadline is rejected (never "still" after the deadline).
      * {@code refresh} (e.g. the bulk-cache clear) runs before every reading; a RuntimeException from it or from the
      * speed reading ends the wait (not still).
      */
@@ -57,23 +59,30 @@ public final class StillWait {
                                    double threshold, double stillS, double maxS) {
         Result r = new Result();
         r.interrupted = Thread.interrupted();
-        long start = clock.nanoTime(), deadline = start + (long) (maxS * 1e9), stillSince = start;
+        long start = clock.nanoTime(), deadline = start + (long) (maxS * 1e9), stillNs = (long) (stillS * 1e9);
+        long stillSince = Long.MIN_VALUE;                   // none yet: the window starts at the first still reading
         try {
             while (true) {
                 refresh.run();
                 double v = speed.getAsDouble();
                 long now = clock.nanoTime();
-                if (!(Math.abs(v) < threshold)) {
+                if (now > deadline) {
+                    break;                                  // a reading after the deadline never counts
+                }
+                if (!Double.isFinite(v) || !(Math.abs(v) < threshold)) {
+                    stillSince = Long.MIN_VALUE;            // moving or no valid reading: start over
+                } else if (stillSince == Long.MIN_VALUE) {
                     stillSince = now;
                 }
-                if (now - stillSince >= (long) (stillS * 1e9)) {
+                if (stillSince != Long.MIN_VALUE && now - stillSince >= stillNs) {
                     r.still = true;
                     break;
                 }
-                if (now >= deadline) {
+                long left = deadline - now;
+                if (left <= 0) {
                     break;
                 }
-                r.interrupted |= pauser.pause(Math.min(10_000_000L, Math.max(0, deadline - now)));
+                r.interrupted |= pauser.pause(Math.min(10_000_000L, left));
             }
         } catch (RuntimeException e) {
             r.still = false;

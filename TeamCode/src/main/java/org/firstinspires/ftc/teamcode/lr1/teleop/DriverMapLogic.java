@@ -92,6 +92,12 @@ public class DriverMapLogic implements TeleOpBrain {
     public double returnTimeoutS = 0.6;
     /** the stack counts as back at the kicker this close to where it was before the back-off (ticks) */
     public double returnTolTicks = 5;
+    /** wait at most this long for a still stack before a back-off (RB load held meanwhile) */
+    public double preBackOffMaxS = 0.4;
+    /** a back-off that never shows reverse motion faults after this (dead encoder / jam) */
+    public double backOffCapS = 1.2;
+    /** after LB: RB feeding this long without the stack getting any higher = FEED STUCK */
+    public double lbStuckS = 1.0;
 
     public final TeleOpConfig cfg;
     public final FieldConstants.Alliance alliance;
@@ -124,7 +130,8 @@ public class DriverMapLogic implements TeleOpBrain {
     private double feedOkSince = Double.NaN, backOffRef = Double.NaN, returnS = 0;
     private boolean lastRbWant = false;
     /** where the stack was when LB started reversing it (NaN = not reversed since) */
-    private double lbTop = Double.NaN;
+    private double lbTop = Double.NaN, lbBest = Double.NaN, lbNoProgressS = 0;
+    private double preBackOffSince = Double.NaN, reverseStartT = Double.NaN;
     private double lastT = Double.NaN, kickRunS = 0, kickSinceDipS = 0;
     private int tries = 0, shots = 0;
     private String gateFault = "", interlock, note = null;
@@ -457,6 +464,18 @@ public class DriverMapLogic implements TeleOpBrain {
         if (forwardNow && Double.isFinite(lbTop) && in.idxTicks >= lbTop - returnTolTicks) {
             lbTop = Double.NaN;                             // the stack is back where LB took it from
         }
+        // below where LB took the stack from: RB feeding must make progress toward it, else it is a jam
+        if (Double.isNaN(lbTop)) {
+            lbBest = Double.NaN;
+            lbNoProgressS = 0;
+        } else if (gate == Gate.OPEN && lastRbWant && Double.isFinite(in.idxTicks)) {
+            if (Double.isNaN(lbBest) || in.idxTicks > lbBest + 2) {
+                lbBest = Double.isNaN(lbBest) ? in.idxTicks : Math.max(lbBest, in.idxTicks);
+                lbNoProgressS = 0;
+            } else {
+                lbNoProgressS += dt;
+            }
+        }
         boolean ballReachable = !backedOff;
         if (gate == Gate.OPEN && lastRbWant && backedOff) {
             returnS += dt;                                  // RB tries to bring the stack back to the kicker
@@ -485,16 +504,39 @@ public class DriverMapLogic implements TeleOpBrain {
                 if (feedOkSteady && !settling) {
                     tries = 0;
                     if (backedOff) {
+                        preBackOffSince = Double.NaN;
                         enter(Gate.OPENING, t);             // still backed off from the last try: no second back-off
-                    } else {
-                        if (Double.isNaN(backOffRef)) {
-                            backOffRef = in.idxTicks;       // an aborted try keeps its reference
-                        }
-                        enter(Gate.BACK_OFF, t);
+                        break;
                     }
+                    // the stack must be still before the back-off (RB at load power may still push it): hold the
+                    // load and wait for it, at most preBackOffMaxS
+                    boolean moving = lastIndexer > 0
+                            || (Double.isFinite(in.idxVel) && in.idxVel > cfg.packStallTicksPerS);
+                    if (Double.isNaN(preBackOffSince)) {
+                        preBackOffSince = t;
+                    }
+                    if (moving && t - preBackOffSince < preBackOffMaxS) {
+                        break;
+                    }
+                    preBackOffSince = Double.NaN;
+                    if (Double.isNaN(backOffRef)) {
+                        backOffRef = in.idxTicks;           // an aborted try keeps its reference
+                    }
+                    reverseStartT = Double.NaN;
+                    enter(Gate.BACK_OFF, t);
+                } else {
+                    preBackOffSince = Double.NaN;
                 }
                 break;
             case BACK_OFF:
+                if (Double.isFinite(in.idxVel) && Double.isFinite(in.idxTicks)) {
+                    if (in.idxVel > cfg.packStallTicksPerS) {
+                        // still coasting forward (a late reading, a slow motor): the stack went further up
+                        backOffRef = Double.isFinite(backOffRef) ? Math.max(backOffRef, in.idxTicks) : in.idxTicks;
+                    } else if (in.idxVel < -cfg.packStallTicksPerS && Double.isNaN(reverseStartT)) {
+                        reverseStartT = t;                  // the 0.5 s timeout counts from real reverse motion
+                    }
+                }
                 if (!keepOpen) {
                     enter(Gate.CLOSED, t);                  // the blocker never left BLOCK
                 } else if (Double.isFinite(in.idxTicks) && Double.isFinite(backOffRef)
@@ -502,7 +544,8 @@ public class DriverMapLogic implements TeleOpBrain {
                     backedOff = true;
                     // readiness again before RETRACT (review 1 #6): else stay BLOCKED (backed off) and start over
                     enter(readyNow && shotGeomOk ? Gate.OPENING : Gate.CLOSED, t);
-                } else if (t - gateT >= LR1Config.BLOCKER_BACKOFF_TIMEOUT_S) {
+                } else if ((!Double.isNaN(reverseStartT) && t - reverseStartT >= LR1Config.BLOCKER_BACKOFF_TIMEOUT_S)
+                        || t - gateT >= backOffCapS) {
                     gateFault = "BACK-OFF: indexer did not move back - jammed / encoder?";
                     enter(Gate.FAULT, t);
                     o.rumbleMs = Math.max(o.rumbleMs, 800);
@@ -530,7 +573,7 @@ public class DriverMapLogic implements TeleOpBrain {
                 }
                 if (hardClose) {
                     enter(Gate.CLOSING, t);
-                } else if (backedOff && returnS >= returnTimeoutS) {
+                } else if ((backedOff && returnS >= returnTimeoutS) || lbNoProgressS >= lbStuckS) {
                     // the stack does not come back to the kicker: a jam - NOT an empty robot (stackMaybe stays)
                     gateFault = "FEED STUCK: RB could not bring the stack back to the kicker - jam? (Y clears)";
                     enter(Gate.FAULT_CLOSING, t);
@@ -586,7 +629,8 @@ public class DriverMapLogic implements TeleOpBrain {
             }
         } else if ((gate == Gate.CLOSED || gate == Gate.FAULT) && !settling) {
             if (rb && !lb) {
-                idx = loadRange && !packedResting(t) ? cfg.indexerLoadPower : 0;
+                boolean holdForBackOff = gate == Gate.CLOSED && !Double.isNaN(preBackOffSince);
+                idx = loadRange && !packedResting(t) && !holdForBackOff ? cfg.indexerLoadPower : 0;
             } else if (lb && !rb) {
                 idx = -cfg.indexerLoadPower;
             }
@@ -612,7 +656,7 @@ public class DriverMapLogic implements TeleOpBrain {
             if (t - idxRunSince >= cfg.packMinRunS && stalled && t - idxStallSince >= cfg.packStallS) {
                 packed = true;
                 packedT = t;
-                if (gate == Gate.CLOSED || gate == Gate.FAULT) {
+                if ((gate == Gate.CLOSED || gate == Gate.FAULT) && Double.isNaN(lbTop)) {
                     ballAtTop = true;                       // the stack stalled on the kicker / blocker
                 }
                 idx = 0;

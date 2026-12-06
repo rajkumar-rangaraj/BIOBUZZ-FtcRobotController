@@ -95,8 +95,8 @@ class SimRobot {
         in.shooterTargetRpm = rpmTarget;
         in.shooterReady = ready;
         // realism: the hub reading is one loop old (bulk read before the last loop's command took effect)
-        in.idxTicks = realism ? lagIdxTicks : idxTicks;
-        in.idxVel = realism ? lagIdxVel : idxVel;
+        in.idxTicks = realism && !lagTicks.isEmpty() ? lagTicks.peekFirst() : idxTicks;
+        in.idxVel = realism && !lagVel.isEmpty() ? lagVel.peekFirst() : idxVel;
         in.idxAmps = idxAmps;
         in.idxSent = idxSent;
         in.indexerFault = idxGuard.state() == MotorGuard.State.JAM ? "INDEXER JAM" : null;
@@ -107,8 +107,12 @@ class SimRobot {
 
     /** apply one loop of commands and advance the world by dt */
     void step(TeleOpLogic.Outputs o, double shooterSetRpm) {
-        lagIdxTicks = idxTicks;
-        lagIdxVel = idxVel;
+        lagTicks.addLast(idxTicks);
+        lagVel.addLast(idxVel);
+        while (lagTicks.size() > Math.max(1, idxLagLoops)) {
+            lagTicks.removeFirst();
+            lagVel.removeFirst();
+        }
         for (double p : new double[]{o.turretPower, o.kicker, o.indexer, o.rollers, o.shooterRpm}) {
             if (!Double.isFinite(p)) {
                 violations.add(String.format("t=%.2f NaN command", t));
@@ -292,7 +296,9 @@ class SimRobot {
      */
     boolean realism = false;
     double idxAccelTauS = 0.10;
-    double lagIdxTicks = 0, lagIdxVel = 0;
+    /** how many loops old the indexer reading is (realism) */
+    int idxLagLoops = 1;
+    final java.util.ArrayDeque<Double> lagTicks = new java.util.ArrayDeque<>(), lagVel = new java.util.ArrayDeque<>();
     /** model the kicker / indexer coasting after the command goes to 0 (DriverMapHarness: on; the old map's tests: off) */
     boolean coast = false;
     boolean kickerOn = false;

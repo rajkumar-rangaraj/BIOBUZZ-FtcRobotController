@@ -66,4 +66,39 @@ public class StillWaitTest {
             }
         }
     }
+
+    /** review round 5 #1: a first reading after the deadline never counts (no "still" without a real still window) */
+    @Test
+    public void aFirstReadingAfterTheDeadlineIsNotStill() {
+        long[] now = {0};
+        boolean[] first = {true}, blocked = {false};
+        StillWait.Result r = StillWait.blockWhenStill(() -> now[0], nanos -> {
+            now[0] += nanos;
+            return false;
+        }, () -> {
+            if (first[0]) {
+                first[0] = false;
+                now[0] += 360_000_000L;                     // the first hub read takes 360 ms
+            }
+        }, () -> 0, 20, 0.30, 0.35, () -> false, () -> blocked[0] = true);
+        assertFalse(r.still);
+        assertFalse(blocked[0]);
+    }
+
+    /** review round 5 #1: the still window starts at the first still reading; an invalid reading restarts it */
+    @Test
+    public void theStillWindowStartsAtTheFirstValidStillReading() {
+        long[] now = {0};
+        int[] reads = {0};
+        StillWait.Result r = StillWait.waitStill(() -> now[0], nanos -> {
+            now[0] += nanos;
+            return false;
+        }, () -> {
+            if (reads[0]++ == 0) {
+                now[0] += 100_000_000L;                     // a slow first read: the window must not include it
+            }
+        }, () -> now[0] < 150_000_000L ? Double.NaN : 0, 20, 0.30, 0.60);
+        assertTrue(r.still);
+        assertTrue("ended at " + now[0], now[0] >= 450_000_000L);
+    }
 }
