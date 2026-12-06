@@ -35,6 +35,9 @@ class DriverMapHarness {
         sim.rollerReadLag = true;
         sim.rollerFreeSpeedFrac = 0.87;                    // a real roller: slower than the spec, spins up
         sim.rollerSpinTauS = 0.05;
+        sim.rollerSpeedNoise = 0.03;                       // sensor noise + a spin-up current spike
+        sim.rollerAmpsNoise = 0.05;
+        sim.rollerSpikeA = 0.15;
         if (warmUp) {
             step();
         }
@@ -149,16 +152,35 @@ class DriverMapHarness {
     /** shoot the (empty) robot empty: aim, open, RB until the logic says "empty", then B and wait for BLOCK */
     void shootEmpty() {
         sim.balls.clear();
-        if (!aimAndOpen(5)) {
-            throw new AssertionError("blocker did not open " + gateLog);
+        // round 18: STACK EMPTY clears "maybe loaded" only once the rollers have a CONFIRMED level (two clean
+        // gentle pulls) - a cold robot needs a few volleys (each opening = one gentle pull)
+        for (int k = 0; k < 6 && logic.stackMaybeLoaded(); k++) {
+            if (!aimAndOpen(5)) {
+                throw new AssertionError("blocker did not open " + gateLog);
+            }
+            in.rb = true;
+            runUntil(5, () -> logic.gate() != DriverMapLogic.Gate.OPEN);
+            in.rb = false;
+            tap("b");
+            run(1.0);
         }
-        in.rb = true;
-        if (!runUntil(4, () -> !logic.stackMaybeLoaded())) {
+        if (logic.stackMaybeLoaded()) {
             throw new AssertionError("no EMPTY " + gateLog);
         }
-        in.rb = false;
-        tap("b");
-        run(1.5);
+        run(0.5);
+    }
+
+    /** two clean RT pulls (no ball at the intake) so the rollers have a CONFIRMED level at the RT power */
+    void learnRtLevel() {
+        for (int k = 0; k < 3 && !logic.rollerLevelConfirmed(logic.rollerInPower); k++) {
+            in.rt = 1;
+            run(0.5);
+            in.rt = 0;
+            run(0.3);
+        }
+        if (!logic.rollerLevelConfirmed(logic.rollerInPower)) {
+            throw new AssertionError("RT roller level not confirmed");
+        }
     }
 
     /** every shot so far scored: RPM within the table's +-2 % window and within 2.5 in sideways */

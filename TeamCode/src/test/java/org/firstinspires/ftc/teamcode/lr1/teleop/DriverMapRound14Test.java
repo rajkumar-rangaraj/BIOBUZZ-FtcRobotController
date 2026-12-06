@@ -47,8 +47,8 @@ public class DriverMapRound14Test {
     @Test
     public void aSustainedLoadDoesNotPoisonTheBaseline() {
         DriverMapHarness s = new DriverMapHarness();
+        s.shootEmpty();                                      // round 18: a confirmed level first
         s.cfg.gripToNipS = 2.0;                              // a long gentle pull: the load lasts long enough to be learned
-        s.sim.balls.clear();
         assertTrue(s.aimAndOpen(6));
         s.sim.mouth.add(s.sim.t + 0.4);                      // a grip after a settled (learned) start ...
         s.sim.rollerLoadSpeed = 0.8;

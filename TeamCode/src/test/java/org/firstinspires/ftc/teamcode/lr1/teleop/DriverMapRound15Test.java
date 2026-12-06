@@ -15,6 +15,7 @@ public class DriverMapRound15Test {
     @Test
     public void powerTransitionsGiveNoFalseGripButARealOneIsSeen() {
         DriverMapHarness s = new DriverMapHarness();
+        s.learnRtLevel();                                    // round 18: confirmed levels at both powers
         s.shootEmpty();
         assertTrue(s.aimAndOpen(6));
         int g0 = s.logic.gripEdges();
@@ -43,8 +44,8 @@ public class DriverMapRound15Test {
     @Test
     public void aSlowDriftDoesNotRatchetTheBaseline() {
         DriverMapHarness s = new DriverMapHarness();
+        s.shootEmpty();                                      // round 18: a confirmed level first
         s.cfg.gripToNipS = 10.0;                             // one long gentle pull
-        s.sim.balls.clear();
         assertTrue(s.aimAndOpen(6));
         s.sim.rollerLoad = true;
         s.sim.rollerLoadSpeed = 0.8;
@@ -95,7 +96,7 @@ public class DriverMapRound15Test {
     @Test
     public void aClearedRollerJamCanReachStackEmptyAgain() {
         DriverMapHarness s = new DriverMapHarness();
-        s.sim.balls.clear();
+        s.shootEmpty();                                      // round 18: a confirmed level first
         assertTrue(s.aimAndOpen(6));
         s.sim.rollerStallUntil = 1e9;                        // permanent stall -> the guard JAMs
         s.in.rb = true;

@@ -55,6 +55,7 @@ public class DriverMapRound17Test {
     @Test
     public void aGripDuringThePowerStepIsSeen() {
         DriverMapHarness s = new DriverMapHarness();
+        s.learnRtLevel();                                    // round 18: judged against the confirmed RT level
         s.shootEmpty();
         assertTrue(s.aimAndOpen(6));
         s.in.rb = true;

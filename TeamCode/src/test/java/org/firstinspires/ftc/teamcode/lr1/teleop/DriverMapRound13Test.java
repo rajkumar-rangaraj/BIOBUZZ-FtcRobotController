@@ -79,7 +79,7 @@ public class DriverMapRound13Test {
     @Test
     public void aLoadedPullIsNotLearnedAsFreeRunning() {
         DriverMapHarness s = new DriverMapHarness();
-        s.sim.balls.clear();
+        s.shootEmpty();                                      // round 18: a confirmed level first
         assertTrue(s.aimAndOpen(6));
         // round 17 (self-referenced): a load present from a pull's very first reading cannot be told from free running;
         // a load that STARTS during the pull is a step - that pull is never learned from

@@ -101,7 +101,7 @@ class SimRobot {
         in.idxSent = idxSent;
         in.indexerFault = idxGuard.state() == MotorGuard.State.JAM ? "INDEXER JAM" : null;
         // the speed of the loop-start bulk read and the power sent last loop
-        in.rollerVel = rollerVel;
+        in.rollerVel = rollerVelReported;
         in.rollerApplied = rollerSent;
         if (rollerReadLag) {
             // like ProtectedMotor.set(): the current (and the speed / power with it) was read one loop earlier,
@@ -111,7 +111,7 @@ class SimRobot {
             in.rollerAmpsPower = prevRollerSent;
         } else {
             in.rollerAmps = rollerAmps;
-            in.rollerSampleVel = rollerVel;
+            in.rollerSampleVel = rollerVelReported;
             in.rollerAmpsPower = rollerSent;
         }
         in.rollerFault = rollerGuard.state() == MotorGuard.State.JAM ? "ROLLER JAM" : null;
@@ -188,7 +188,7 @@ class SimRobot {
         // NaN reaches the guard and the next logic loop
         double ampsRead = !rollerReadLag || o.readRollerAmps ? rollerAmps : Double.NaN;
         prevRollerAmps = ampsRead;
-        prevRollerVel = rollerVel;
+        prevRollerVel = rollerVelReported;
         prevRollerSent = rollerSent;
         double rollers = rollerGuard.update(t, o.rollers, ampsRead, rollerVel);
         rollerSent = rollers;
@@ -223,6 +223,21 @@ class SimRobot {
         }
         rollerVel = rollerSpinTauS > 0 ? rollerVel + (targetVel - rollerVel) * (1 - Math.exp(-dt / rollerSpinTauS))
                 : targetVel;
+        // a current spike for a few steps after the power went up (spin-up), and sensor noise (seeded)
+        if (Math.abs(rollers) > Math.abs(lastRollerCmd) + 1e-9) {
+            rollerSpikeSteps = rollerSpikeLen;
+        }
+        lastRollerCmd = rollers;
+        if (rollerSpikeSteps > 0 && Math.abs(rollers) > 0) {
+            rollerAmps += rollerSpikeA;
+            rollerSpikeSteps--;
+        }
+        if (Math.abs(rollers) > 0) {
+            rollerAmps += rollerAmpsNoise * rng.nextGaussian();
+            rollerVelReported = rollerVel * (1 + rollerSpeedNoise * rng.nextGaussian());
+        } else {
+            rollerVelReported = rollerVel;
+        }
 
         // indexer
         double cmd = o.indexer;
@@ -344,6 +359,11 @@ class SimRobot {
     double rollerLoadSpeed = 0.6, rollerLoadAmps = 0.6;
     /** the real free speed as a share of the motor spec, extra free current (A), spin-up time constant (s; 0 = none) */
     double rollerFreeSpeedFrac = 1.0, rollerFreeAmpsExtra = 0, rollerSpinTauS = 0;
+    /** sensor noise (1 sigma: share of the speed, A) and a spin-up current spike (A for N steps); seeded RNG */
+    double rollerSpeedNoise = 0, rollerAmpsNoise = 0, rollerSpikeA = 0;
+    int rollerSpikeLen = 2, rollerSpikeSteps = 0;
+    double lastRollerCmd = 0, rollerVelReported = 0;
+    final java.util.Random rng = new java.util.Random(42);
     /** report the roller current like the robot does: read one loop earlier, under the power before (harness: on) */
     boolean rollerReadLag = false;
     double prevRollerAmps = 0, prevRollerVel = 0, prevRollerSent = 0;

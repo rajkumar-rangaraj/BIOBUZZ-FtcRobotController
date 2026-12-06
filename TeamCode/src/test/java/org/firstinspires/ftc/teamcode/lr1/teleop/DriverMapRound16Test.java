@@ -15,6 +15,7 @@ public class DriverMapRound16Test {
     public void aGripOnAPowerChangeIsSeen() {
         for (boolean up : new boolean[]{true, false}) {
             DriverMapHarness s = new DriverMapHarness();
+            s.learnRtLevel();                                // round 18: confirmed levels at both powers
             s.shootEmpty();
             assertTrue(s.aimAndOpen(6));
             s.in.rb = true;                                  // gentle 0.3
@@ -66,36 +67,45 @@ public class DriverMapRound16Test {
         return in;
     }
 
-    /** #3: the 5-reading learning streak restarts on a power change; the speed floor and the current cap reject */
+    /** one direct-input pull: n powered readings, then the final (stopped) reading and idle loops; returns t */
+    private static double pull(DriverMapLogic m, double t, double power, double amps, double velFrac, int n) {
+        for (int i = 0; i < n; i++) {
+            m.update(rollerSample(t += 0.02, power, amps, velFrac));
+        }
+        TeleOpLogic.Inputs stop = rollerSample(t += 0.02, power, amps, velFrac);
+        stop.rollerApplied = 0;                              // stopped; this reading was taken under the power
+        m.update(stop);
+        for (int i = 0; i < 10; i++) {
+            TeleOpLogic.Inputs idle = rollerSample(t += 0.02, 0, 0, 0);
+            m.update(idle);
+        }
+        return t;
+    }
+
+    /**
+     * #3 (round 18 semantics): a level comes from a CLEAN pull's settled readings - PROVISIONAL; a second agreeing
+     * clean pull CONFIRMS it; a disagreeing one replaces the provisional level; below the component check's speed
+     * floor nothing is learned
+     */
     @Test
     public void learningNeedsAStreakAtThatPowerAndBothLimits() {
         DriverMapLogic m = new DriverMapLogic(FieldConstants.Alliance.RED, new TeleOpConfig(), ShotTable.lr1());
-        double t = 0;
-        for (int i = 0; i < 50; i++) {                       // a steady 0.3 pull
-            m.update(rollerSample(t += 0.02, 0.3, 0.50, 1.0));
-        }
-        assertTrue(Double.isFinite(m.learnedRollerFreeAmps(0.3)));
-        m.update(rollerSample(t += 0.02, 0.4, 0.60, 1.0)); // (a) ONE qualifying 0.4 reading
-        assertTrue("one reading at a new power is no streak", Double.isNaN(m.learnedRollerFreeAmps(0.4)));
-        // (b) at 0.4: settled first (round 17: rollerSettleSamples steady readings), then a five-reading streak
-        for (int i = 0; i < 3 + 5; i++) {
-            m.update(rollerSample(t += 0.02, 0.4, 0.60, 1.0));
-        }
-        assertEquals(0.60, m.learnedRollerFreeAmps(0.4), 1e-9);
+        double t = pull(m, 0, 0.3, 0.50, 1.0, 25);
+        assertEquals(0.50, m.rollerLevelAmps(0.3), 1e-9);
+        assertFalse("one pull = provisional", m.rollerLevelConfirmed(0.3));
+        t = pull(m, t, 0.3, 0.75, 1.0, 25);                  // disagrees: replaces the provisional level
+        assertEquals(0.75, m.rollerLevelAmps(0.3), 1e-9);
+        assertFalse(m.rollerLevelConfirmed(0.3));
+        t = pull(m, t, 0.3, 0.52, 1.0, 25);
+        t = pull(m, t, 0.3, 0.50, 1.0, 25);                  // two agreeing clean pulls: confirmed
+        assertTrue(m.rollerLevelConfirmed(0.3));
+        assertEquals(0.51, m.rollerLevelAmps(0.3), 1e-9);
+        assertTrue("a pull at another power is no level here", Double.isNaN(m.rollerLevelAmps(0.4)));
 
         DriverMapLogic slow = new DriverMapLogic(FieldConstants.Alliance.RED, new TeleOpConfig(), ShotTable.lr1());
-        DriverMapLogic high = new DriverMapLogic(FieldConstants.Alliance.RED, new TeleOpConfig(), ShotTable.lr1());
-        t = 0;
-        // (c) round 17 (self-referenced): below the component check's speed floor (50 % of spec) - never learned; a
-        // level that drifts up from 0.50 to 0.80 A - never learned above the first learned level + margin
-        for (int i = 0; i < 50; i++) {
-            t += 0.02;
-            slow.update(rollerSample(t, 0.3, 0.50, 0.45));
-            high.update(rollerSample(t, 0.3, 0.50 + 0.30 * i / 49.0, 1.0));
-        }
-        assertTrue("below the speed floor", Double.isNaN(slow.learnedRollerFreeAmps(0.3)));
-        // the first level is learned after settle + streak (~0.55 A): it may follow up to that + 0.15 A, never to 0.80 A
-        assertTrue("no ratchet: " + high.learnedRollerFreeAmps(0.3), high.learnedRollerFreeAmps(0.3) <= 0.72);
+        t = pull(slow, 0, 0.3, 0.50, 0.45, 25);
+        pull(slow, t, 0.3, 0.50, 0.45, 25);
+        assertTrue("below the speed floor", Double.isNaN(slow.rollerLevelAmps(0.3)));
     }
 
     /** #4: the sim honours readRollerAmps: a loop that did not read the current hands NaN to the next logic loop */
