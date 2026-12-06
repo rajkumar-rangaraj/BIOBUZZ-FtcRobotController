@@ -322,7 +322,13 @@ Details:
   paired speed) earn the clean dwell; a pull that turned but could not be judged may still let the window count (the
   blocker closes at STACK EMPTY, the unjudged pull runs at most 1 s) but never clears "maybe loaded". The reverse-start
   taper exemption ends after 3 readings really turning forward (> 5 % of the free speed; standing does not count). Any
-  OUTWARD roller motion (LT eject applied) restarts the STACK EMPTY window, incl. a fresh full gentle pull. A spin-up from a REVERSE (eject, then intake) is not capped by the calibrated curve (plugging current). "Settled" = the mean speed
+  OUTWARD roller motion (LT eject applied) restarts the STACK EMPTY window, incl. a fresh full gentle pull. Round 25:
+  an inward reading with a current but no paired speed is UNKNOWN: "maybe loaded" at once (before that loop's scoop
+  press); if the pull's readings end (or a new pull starts) before a later judged reading of it, the window restarts as
+  after a grip; after the spin-up (dead time + 0.06 s + 3 tau) such a reading a threshold over the calibrated level is a
+  grip outright. LT on the very loop STACK EMPTY would be reached suppresses it (as RT does). A pull that started while
+  the rollers turned out stays a "reversal" across inward power changes (LT -> RT -> gentle) until 3 readings really
+  turn forward. A spin-up from a REVERSE (eject, then intake) is not capped by the calibrated curve (plugging current). "Settled" = the mean speed
   of the last 3 readings within 4 % of the 3 before AND not rising by more than 2 %. Settled: a detector edge or a
   reading a threshold over the level (+ spin-up) is a grip (never a settled reference). Before settling: a detector
   edge (current step AND speed dip) is a grip when over the level + the allowance or there is no level; else the
