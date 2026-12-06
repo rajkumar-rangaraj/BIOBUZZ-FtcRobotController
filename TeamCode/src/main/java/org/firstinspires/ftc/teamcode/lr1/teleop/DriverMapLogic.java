@@ -116,6 +116,8 @@ public class DriverMapLogic implements TeleOpBrain {
     public double spinCapMargin = 0.05;
     /** a pull started from a reverse: the taper rule applies again after this many forward-turning readings */
     public int taperFwdReadings = 3;
+    /** a gentle pull whose readings cannot be judged runs at most this long (inward rolling, s) - round 28: restored */
+    public double unjudgedPullMaxS = 1.0;
     /** "turning forward" = at least this share of the nominal free speed at that power */
     public double fwdMinFrac = 0.05;
     /** runtime learning only refines the calibrated level within this band around the calibration (A, share) */
@@ -410,12 +412,10 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         lastRollersHealthy = rollersHealthy;
         // did they really pull IN last loop? the output after their MotorGuard (0 while it is OFF / retrying) when the
-        // OpMode gives it, else our command; "turning" = their speed is at least half the free speed for that power
+        // OpMode gives it, else our command ("turning in" for the dwell: see sampleTurningIn - round 23: a finite
+        // POSITIVE speed of at least half the free speed, round 28: by the sample's own power and speed)
         double pulledPower = Double.isFinite(in.rollerApplied) ? in.rollerApplied : lastRollerPower;
         boolean rollersPulled = pulledPower > 0;
-        double freeVel = Math.abs(pulledPower) * LR1Config.freeTicksPerS(LR1Config.ROLLERS);
-        // (round 23: turning IN - a finite POSITIVE speed; a reverse coast after LT earns no inward dwell)
-        boolean rollersTurning = rollersPulled && Double.isFinite(in.rollerVel) && in.rollerVel >= 0.5 * freeVel;
         // GRIPS (as IntakeControl): roller current step + speed dip while they pull IN (gentle pull or RT), watched for
         // two detector windows after they stop. A grip = a ball in the robot: "maybe loaded", and the STACK EMPTY window
         // (incl. the gentle pull) starts again, so the pull runs gripToNipS after the LAST grip.
@@ -465,6 +465,9 @@ public class DriverMapLogic implements TeleOpBrain {
         // restart. After the spin-up, current over the level + a threshold is a grip outright (current alone can only
         // err toward a grip)
         boolean unjudgedIn = samplePower > 0 && Double.isFinite(in.rollerAmps) && !Double.isFinite(sampleVel);
+        double dwellVel = Double.isFinite(sampleVel) ? sampleVel : unjudgedIn ? in.rollerVel : Double.NaN;
+        boolean sampleTurningIn = samplePower > 0 && Double.isFinite(dwellVel)
+                && dwellVel >= 0.5 * samplePower * LR1Config.freeTicksPerS(LR1Config.ROLLERS);
         if (unjudgedIn) {
             stackMaybe = true;
             pullUnjudgedTail = true;
@@ -486,8 +489,8 @@ public class DriverMapLogic implements TeleOpBrain {
             emptyTicks = 0;
             emptyMax = Double.NaN;
             emptyRollS = 0;
-            // (round 27: the inward rolling time so far is kept - an interrupted pull resumes on the next RB press
-            // until the full gripToNipS of inward rolling, then the rollers stay off)
+            // (round 27: the inward rolling time so far is kept - an interrupted pull resumes on the next RB press;
+            // round 28: it runs until the clean dwell is met or unjudgedPullMaxS of inward rolling)
             pullUnjudgedTail = false;
         }
         // round 20: the stop judgement runs on the LAST powered reading of the pull: once no further powered reading
@@ -500,9 +503,14 @@ public class DriverMapLogic implements TeleOpBrain {
         if (rollersPulled && !lastRollersPulled) {
             // a NEW pull (as soon as power is applied, before its first paired reading): a fresh segment
             // (its start speed: the speed read the loop BEFORE - this loop's read already has a loop of power in it)
-            newRollerSegment(powerKey(lastRollerPower > 0 ? lastRollerPower : pulledPower), t, lastLoopRollerVel);
+            // (round 28: only CLEARLY turning out counts as a reversal - a small negative speed is a standing rotor)
+            int pullKey = powerKey(lastRollerPower > 0 ? lastRollerPower : pulledPower);
+            RollerLevel plv = rollerLevels.get(pullKey);
+            double pullOut = fwdMinFrac * (plv != null ? plv.vel : pullKey / 20.0 * LR1Config.freeTicksPerS(LR1Config.ROLLERS));
+            boolean startsOut = lastLoopRollerVel < -pullOut;
+            newRollerSegment(pullKey, t, startsOut ? lastLoopRollerVel : Math.max(0, lastLoopRollerVel));
             gripDetector.reset();                           // never a step against the previous pull's readings
-            reversalPending = lastLoopRollerVel < 0;        // starting while still turning out: the plugging transient
+            reversalPending = startsOut;                    // starting while still turning out: the plugging transient
             revFwdN = 0;
             pullGripped = false;
             stopJudged = false;
@@ -519,7 +527,7 @@ public class DriverMapLogic implements TeleOpBrain {
         // loops earn the clean inward dwell
         boolean judgedIn = false;
         if (watchGrips && sampleOk) {
-            judgedIn = rollersPulled && !postStop;
+            judgedIn = true;                                // round 28: by the sample's own (stamped) power
             if (key != segKey || (stamped && Double.isFinite(segStampT0) && in.rollerAmpsSegT0 != segStampT0)) {
                 // a power step / a new command: settle again (round 25: an unresolved reversal stays a reversal)
                 newRollerSegment(key, t - dt, reversalPending ? Math.min(-1e-6, segStartVel) : lastSampleVel);
@@ -787,10 +795,14 @@ public class DriverMapLogic implements TeleOpBrain {
         // the rollers' grip: the distance only starts counting once the rollers have run gripToNipS in this window
         // (RB with the blocker open runs them in gently), so such a ball is at the nip before the window counts
         if (gate == Gate.OPEN && lastRbFeed && ballReachable && Double.isNaN(lbTop) && Double.isFinite(in.idxTicks)) {
-            if (rollersTurning) {
+            // round 28: dwell is credited to the powered interval that produced the SAMPLE: a reading taken under inward
+            // power while turning in (its own paired speed, else - unjudged - the loop speed) earns raw dwell, a judged
+            // one also the clean dwell - even when it arrives after the rollers were switched off; a loop whose reading
+            // still belongs to the unpowered interval earns neither
+            if (sampleTurningIn) {
                 emptyRollRawS += dt;                        // turning in (judged or not)
                 if (judgedIn) {
-                    emptyRollS += dt;                       // round 24: CLEAN dwell - only loops with a judged reading
+                    emptyRollS += dt;                       // round 24: CLEAN dwell - only judged readings
                 }
             }
             // NO rollers at all: nothing can be in their grip - the wait counts as met. FAULTED rollers: a ball may be
@@ -1027,7 +1039,7 @@ public class DriverMapLogic implements TeleOpBrain {
         // one gentle pull per STACK EMPTY window (just long enough for a gripped ball to reach the nip); after that no
         // new ball can come in without RT, so the distance that follows is about the balls already inside
         boolean feedRollers = gate == Gate.OPEN && rb && !lb && o.kicker != 0
-                && ((emptyRollS < cfg.gripToNipS && emptyRollRawS < cfg.gripToNipS) || gripSuspected);
+                && ((emptyRollS < cfg.gripToNipS && emptyRollRawS < unjudgedPullMaxS) || gripSuspected);
         o.rollers = !rollersOk || (rt && lt) ? 0 : rt ? rollerInPower : lt ? cfg.ejectRollerPower
                 : feedRollers ? cfg.feedRollerPower : 0;
         if (rtIntake || (o.indexer > 0 && gate != Gate.OPEN)) {
