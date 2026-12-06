@@ -35,6 +35,7 @@ import java.util.Locale;
 @TeleOp(name = "LR1 Roller Calibrate (rollers EMPTY)", group = "LR1 Bench")
 public class LR1RollerCalibrate extends LR1BenchBase {
     private static final double RUN_S = 2.0, REST_S = 1.5;
+    private String abortReason = "";
 
     @Override
     protected void runBench() {
@@ -61,7 +62,7 @@ public class LR1RollerCalibrate extends LR1BenchBase {
                 for (double p : powers) {
                     RollerCalibration.Entry e = measure(p);
                     if (e == null) {
-                        err = String.format(Locale.US, "power %.2f: run aborted (rollers blocked / stopped)", p);
+                        err = String.format(Locale.US, "power %.2f: run aborted (%s)", p, abortReason);
                         break;
                     }
                     list.add(e);
@@ -109,6 +110,8 @@ public class LR1RollerCalibrate extends LR1BenchBase {
         RollerCalibration.Run run = new RollerCalibration.Run(power);
         ElapsedTime on = new ElapsedTime();
         boolean first = true;
+        int skewed = 0;
+        abortReason = "rollers blocked / stopped";
         try {
             while (opModeIsActive() && on.seconds() < RUN_S) {
                 hw.refresh();
@@ -118,6 +121,9 @@ public class LR1RollerCalibrate extends LR1BenchBase {
                     // read BEFORE this write, under the power applied since the last loop; its age from the read
                     // and command stamps (as in the TeleOp); the speed SIGNED (a reversed encoder is refused)
                     run.add(rollers.lastAmpsT() - rollers.lastAmpsSegT0(), rollers.lastAmps(), rollers.lastAmpsVel());
+                    if (Double.isNaN(rollers.lastAmpsVel()) && Double.isFinite(rollers.lastAmps())) {
+                        skewed++;                           // speed / current acquired too far apart
+                    }
                     if (rollers.lastAmpsTaper()) {
                         run.noteTaper();                    // the guard tapered: not a free spin-up (refused)
                     }
@@ -135,6 +141,13 @@ public class LR1RollerCalibrate extends LR1BenchBase {
         } finally {
             rollers.stop();
         }
-        return opModeIsActive() ? run.result() : null;
+        if (!opModeIsActive()) {
+            return null;
+        }
+        RollerCalibration.Entry e = run.result();
+        if (e == null && skewed > 0) {
+            abortReason = "speed/current readings too far apart (hub slow)";
+        }
+        return e;
     }
 }

@@ -292,7 +292,9 @@ Details:
   (reversed roller encoder / motor direction: fix it first), without a measured spin-up, or when at the gentle-pull
   power the highest current actually READ in the run comes within `rollerTaperMarginA` 0.3 A of the MotorGuard's 3.5 A
   taper or the guard tapered during the run (the RT power is not held to that: its spin-up may taper on its own; every
-  entry stores its finite peak and a separate `tapered` 0 / 1). The
+  entry stores its finite peak and a separate `tapered` 0 / 1). A file in an older format (from before round 23 - none
+  was ever written on the robot) is refused as unreadable: run the calibration again. A run whose readings were mostly
+  unpaired aborts with "speed/current readings too far apart (hub slow)". The
   TeleOp refuses a malformed / truncated file (strict JSON: JSON number syntax, finite values) with "ROLLER
   CALIBRATION UNREADABLE". **Run it before matches and after any roller change** (rollers,
   belts, motor, gearing). The TeleOp loads it at INIT (INIT line "Rollers calibrated <date>"); clean pulls in play only
@@ -316,7 +318,11 @@ Details:
   itself a grip (the taper hides the grip's current). Round 23: the speed of a reading is acquired WITH its current
   (`ProtectedMotor.freshen` clears the bulk cache right before; a pair more than 10 ms apart has no speed and is not
   judged - the loop-start speed is never a substitute); the inward dwell counts only a finite POSITIVE roller speed
-  (a reverse coast after LT earns none). A spin-up from a REVERSE (eject, then intake) is not capped by the calibrated curve (plugging current). "Settled" = the mean speed
+  (a reverse coast after LT earns none). Round 24: only loops with a JUDGED reading of the pull (current + its own
+  paired speed) earn the clean dwell; a pull that turned but could not be judged may still let the window count (the
+  blocker closes at STACK EMPTY, the unjudged pull runs at most 1 s) but never clears "maybe loaded". The reverse-start
+  taper exemption ends after 3 readings really turning forward (> 5 % of the free speed; standing does not count). Any
+  OUTWARD roller motion (LT eject applied) restarts the STACK EMPTY window, incl. a fresh full gentle pull. A spin-up from a REVERSE (eject, then intake) is not capped by the calibrated curve (plugging current). "Settled" = the mean speed
   of the last 3 readings within 4 % of the 3 before AND not rising by more than 2 %. Settled: a detector edge or a
   reading a threshold over the level (+ spin-up) is a grip (never a settled reference). Before settling: a detector
   edge (current step AND speed dip) is a grip when over the level + the allowance or there is no level; else the

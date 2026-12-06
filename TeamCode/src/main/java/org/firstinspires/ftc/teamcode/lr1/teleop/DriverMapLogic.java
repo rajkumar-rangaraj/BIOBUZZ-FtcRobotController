@@ -116,6 +116,10 @@ public class DriverMapLogic implements TeleOpBrain {
     public double spinCapMargin = 0.05;
     /** a pull started from a reverse: the taper rule applies again after this many forward-turning readings */
     public int taperFwdReadings = 3;
+    /** "turning forward" = at least this share of the nominal free speed at that power */
+    public double fwdMinFrac = 0.05;
+    /** a gentle pull whose readings cannot be judged (no paired speed) runs at most this long (rolling, s) */
+    public double unjudgedPullMaxS = 1.0;
     /** runtime learning only refines the calibrated level within this band around the calibration (A, share) */
     public double calDriftA = 0.1, calDriftSpeedFrac = 0.05;
     /** spin-up: a reading this much below the free speed is judged on the current beyond the learned spin-up current */
@@ -157,7 +161,7 @@ public class DriverMapLogic implements TeleOpBrain {
     private double preBackOffSince = Double.NaN, reverseStartT = Double.NaN;
     private double lastT = Double.NaN, kickRunS = 0;
     /** STACK EMPTY: new forward travel beyond emptyMax (the highest verified position) since the last dip */
-    private double emptyTicks = 0, emptyMax = Double.NaN, emptyRollS = 0;
+    private double emptyTicks = 0, emptyMax = Double.NaN, emptyRollS = 0, emptyRollRawS = 0;
     private boolean lastRollersIn = false, lastRollersHealthy = true;
     private double rollerWatchUntil = -1e9, lastRollerPower = 0;
     private int grips = 0, segKey = Integer.MIN_VALUE, segAllN = 0;
@@ -463,7 +467,11 @@ public class DriverMapLogic implements TeleOpBrain {
         boolean postStop = sampleOk && !rollersPulled && !stopJudged;
         boolean watchGrips = (rollersPulled || t <= rollerWatchUntil || sampleOk) && samplePower >= 0;
         boolean gripSuspected = false;
+        // round 24: did THIS pull give a judged reading this loop (current + its own paired speed, inward)? Only such
+        // loops earn the clean inward dwell
+        boolean judgedIn = false;
         if (watchGrips && sampleOk) {
+            judgedIn = rollersPulled && !postStop;
             if (key != segKey || (stamped && Double.isFinite(segStampT0) && in.rollerAmpsSegT0 != segStampT0)) {
                 newRollerSegment(key, t - dt, lastSampleVel); // a power step / a new command: settle again
             }
@@ -472,7 +480,9 @@ public class DriverMapLogic implements TeleOpBrain {
             }
             segAllN++;
             segAllAmps += in.rollerAmps;
-            segFwdN++;                                      // (sampleOk: turning forward)
+            if (sampleVel > fwdMinFrac * keyPower * LR1Config.freeTicksPerS(LR1Config.ROLLERS)) {
+                segFwdN++;                                  // really turning forward (round 24: not standing)
+            }
             segVels.addLast(absVel);
             while (segVels.size() > 6) {
                 segVels.removeFirst();
@@ -713,17 +723,28 @@ public class DriverMapLogic implements TeleOpBrain {
         if (rtIntake) {
             resetEmpty();
         }
+        // round 24: the rollers really pushing OUT (LT eject applied): a ball may have moved - a new window, incl. a
+        // fresh full gentle pull
+        if (pulledPower < 0) {
+            resetEmpty();
+        }
         // STACK EMPTY by distance: only travel beyond the highest verified position counts (RB feeding, back at the
         // kicker, not below where LB took the stack from); any rocking / standing still adds nothing. A ball left in
         // the rollers' grip: the distance only starts counting once the rollers have run gripToNipS in this window
         // (RB with the blocker open runs them in gently), so such a ball is at the nip before the window counts
         if (gate == Gate.OPEN && lastRbFeed && ballReachable && Double.isNaN(lbTop) && Double.isFinite(in.idxTicks)) {
             if (rollersTurning) {
-                emptyRollS += dt;                           // only time the rollers really pulled and turned
+                emptyRollRawS += dt;                        // turning in (judged or not)
+                if (judgedIn) {
+                    emptyRollS += dt;                       // round 24: CLEAN dwell - only loops with a judged reading
+                }
             }
             // NO rollers at all: nothing can be in their grip - the wait counts as met. FAULTED rollers: a ball may be
-            // stuck in their grip - the wait is never met (no STACK EMPTY until they work again and a clean window ends)
-            boolean rollerWaitDone = !in.hasRollers || (emptyRollS >= cfg.gripToNipS && !gripSuspected);
+            // stuck in their grip - the wait is never met (no STACK EMPTY until they work again and a clean window ends).
+            // Turning without judged readings (no paired speed: a slow hub) lets the window count - the blocker may close
+            // at STACK EMPTY - but never clears "maybe loaded" (that needs the clean dwell)
+            boolean rollerWaitDone = !in.hasRollers || ((emptyRollS >= cfg.gripToNipS || emptyRollRawS >= cfg.gripToNipS)
+                    && !gripSuspected);
             if (!rollerWaitDone || Double.isNaN(emptyMax)) {
                 emptyMax = in.idxTicks;
             } else if (in.idxTicks > emptyMax) {
@@ -846,9 +867,11 @@ public class DriverMapLogic implements TeleOpBrain {
                     rbNeedsRelease = rb;                    // RB held through it: no storage feed until a fresh press
                     // ... but "balls may be inside" is cleared only with a pit-CALIBRATED roller level (round 20: the
                     // only proof of "nothing in the rollers"); uncalibrated the robot stays "maybe loaded"
-                    if (rollersCalibrated()) {
+                    if (rollersCalibrated() && (!in.hasRollers || emptyRollS >= cfg.gripToNipS)) {
                         stackMaybe = false;
                         note(t, "STACK EMPTY: blocker closes (RB / X again to reopen)");
+                    } else if (rollersCalibrated()) {
+                        note(t, "STACK EMPTY - roller readings not judged (hub slow?): still 'maybe loaded' (HOLD A)");
                     } else {
                         note(t, "STACK EMPTY - ROLLERS NOT CALIBRATED: still 'maybe loaded' (scoop: HOLD A)");
                     }
@@ -950,7 +973,7 @@ public class DriverMapLogic implements TeleOpBrain {
         // one gentle pull per STACK EMPTY window (just long enough for a gripped ball to reach the nip); after that no
         // new ball can come in without RT, so the distance that follows is about the balls already inside
         boolean feedRollers = gate == Gate.OPEN && rb && !lb && o.kicker != 0
-                && (emptyRollS < cfg.gripToNipS || gripSuspected);
+                && ((emptyRollS < cfg.gripToNipS && emptyRollRawS < unjudgedPullMaxS) || gripSuspected);
         o.rollers = !rollersOk || (rt && lt) ? 0 : rt ? rollerInPower : lt ? cfg.ejectRollerPower
                 : feedRollers ? cfg.feedRollerPower : 0;
         if (rtIntake || (o.indexer > 0 && gate != Gate.OPEN)) {
@@ -986,6 +1009,7 @@ public class DriverMapLogic implements TeleOpBrain {
         emptyTicks = 0;
         emptyMax = Double.NaN;
         emptyRollS = 0;
+        emptyRollRawS = 0;
     }
 
     /** every FEED STUCK timer (Y, entering OPEN, LB reverse) */
