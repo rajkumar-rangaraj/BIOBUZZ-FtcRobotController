@@ -43,4 +43,27 @@ public class StillWaitTest {
         assertFalse(Thread.interrupted());
         assertTrue("paused " + took / 1e6 + " ms", took >= 15_000_000L);
     }
+
+    /** review round 4 #3: BLOCK only after confirmed stillness AND with writes allowed; a deadline leaves it open */
+    @Test
+    public void blockOnlyWhenStillWasConfirmedAndWritesAreAllowed() {
+        for (int k = 0; k < 3; k++) {
+            long[] now = {0};
+            boolean neverStill = k == 0, writesBlocked = k == 1;
+            boolean[] blocked = {false};
+            StillWait.Result r = StillWait.blockWhenStill(() -> now[0], nanos -> {
+                now[0] += nanos;
+                return false;
+            }, () -> { }, () -> neverStill ? 500 : 0, 20, 0.30, 0.35, () -> writesBlocked, () -> blocked[0] = true);
+            if (k == 0) {
+                assertFalse(r.still);
+                assertFalse("deadline first: the blocker stays retracted", blocked[0]);
+            } else if (k == 1) {
+                assertTrue(r.still);
+                assertFalse("writes refused (after a STOP): nothing sent", blocked[0]);
+            } else {
+                assertTrue(blocked[0]);
+            }
+        }
+    }
 }

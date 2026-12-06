@@ -296,12 +296,13 @@ public class LR1Hardware {
 
     /**
      * After {@code stopAll(false)} with the blocker RETRACTED: wait until the indexer encoder has been still
-     * (< 20 ticks/s) for {@code stillS} - the kicker has no feedback, so the same wait covers its coast - then BLOCK.
-     * Never longer than {@code maxS} (one absolute deadline; the OpMode must finish stopping, then it BLOCKs anyway).
-     * The interrupt does not cut the wait short ({@link StillWait}: no interruptible sleep, the flag is cleared);
-     * the caller restores it at the very end. ONLY useful while {@link #dangerousWritesBlocked()} is false (a crash /
-     * an exception inside the OpMode): after a Driver Station STOP the BLOCK write is refused by the SDK - the hub
-     * failsafe has already turned the servo PWM off (the blocker goes limp where it is).
+     * (< 20 ticks/s) for {@code stillS} - the kicker has no feedback, so the same wait covers its coast - and BLOCK
+     * ONLY when that stillness was confirmed AND the SDK still accepts servo writes. If the deadline ({@code maxS})
+     * comes first the blocker is LEFT RETRACTED (closing on a feed that may still move could pinch a ball; a limp /
+     * open blocker is the lesser evil - see the BENCH CHECK in README_LR1.md). The interrupt does not cut the wait
+     * short ({@link StillWait}: no interruptible sleep, the flag is cleared); the caller restores it at the very end.
+     * Only useful while {@link #dangerousWritesBlocked()} is false (a crash inside the OpMode): after a Driver Station
+     * STOP the SDK's failsafe has already turned the servo PWM off and refuses the write.
      *
      * @return true = an interrupt arrived meanwhile (restore it when done)
      */
@@ -309,11 +310,12 @@ public class LR1Hardware {
         if (blocker == null) {
             return Thread.interrupted();
         }
-        StillWait.Result r = StillWait.waitStill(StillWait.SYSTEM, StillWait.PARK, this::refresh,
-                () -> indexer == null ? 0 : indexer.getVelocity(), 20, stillS, maxS);
-        safely(() -> blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS));
+        StillWait.Result r = StillWait.blockWhenStill(StillWait.SYSTEM, StillWait.PARK, this::refresh,
+                () -> indexer == null ? 0 : indexer.getVelocity(), 20, stillS, maxS, LR1Hardware::dangerousWritesBlocked,
+                () -> blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS));
         return r.interrupted | Thread.interrupted();
     }
+
     private static void safely(Runnable r) {
         try {
             r.run();

@@ -94,8 +94,9 @@ class SimRobot {
         in.shooterRpm = rpm;
         in.shooterTargetRpm = rpmTarget;
         in.shooterReady = ready;
-        in.idxTicks = idxTicks;
-        in.idxVel = idxVel;
+        // realism: the hub reading is one loop old (bulk read before the last loop's command took effect)
+        in.idxTicks = realism ? lagIdxTicks : idxTicks;
+        in.idxVel = realism ? lagIdxVel : idxVel;
         in.idxAmps = idxAmps;
         in.idxSent = idxSent;
         in.indexerFault = idxGuard.state() == MotorGuard.State.JAM ? "INDEXER JAM" : null;
@@ -106,6 +107,8 @@ class SimRobot {
 
     /** apply one loop of commands and advance the world by dt */
     void step(TeleOpLogic.Outputs o, double shooterSetRpm) {
+        lagIdxTicks = idxTicks;
+        lagIdxVel = idxVel;
         for (double p : new double[]{o.turretPower, o.kicker, o.indexer, o.rollers, o.shooterRpm}) {
             if (!Double.isFinite(p)) {
                 violations.add(String.format("t=%.2f NaN command", t));
@@ -192,6 +195,9 @@ class SimRobot {
         double sent = idxGuard.update(t, cmd, Double.NaN, idxVel);
         idxSent = sent;
         double free = sent * LR1Config.freeTicksPerS(LR1Config.INDEXER);
+        if (realism && sent != 0) {
+            free = idxVel + (free - idxVel) * (1 - Math.exp(-dt / idxAccelTauS));   // the motor spins up
+        }
         if (sent == 0 && coast) {
             free = idxVel * Math.exp(-dt / idxCoastTauS);   // BRAKE: the indexer and the stack coast to a stop
             if (Math.abs(free) < 1) {
@@ -280,6 +286,13 @@ class SimRobot {
     static final double BLOCK_STILL_S = 0.30, KICKER_COAST_S = 0.15;
     /** indexer coast time constant (s); small = a hard BRAKE (the encoder shows no motion while the kicker coasts) */
     double idxCoastTauS = 0.04;
+    /**
+     * realism (DriverMapHarness: on): the indexer encoder is read one loop late and the indexer motor accelerates
+     * with a first-order lag ({@link #idxAccelTauS}); the old map's tests run without it
+     */
+    boolean realism = false;
+    double idxAccelTauS = 0.10;
+    double lagIdxTicks = 0, lagIdxVel = 0;
     /** model the kicker / indexer coasting after the command goes to 0 (DriverMapHarness: on; the old map's tests: off) */
     boolean coast = false;
     boolean kickerOn = false;

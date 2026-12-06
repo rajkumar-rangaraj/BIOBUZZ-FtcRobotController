@@ -37,4 +37,30 @@ public class ShutdownBudgetTest {
         assertTrue("returned after " + took + " s", took < 0.5);
         assertTrue(ShutdownBudget.runBounded(() -> { }, 0.5, "test-fast"));
     }
+
+    /** review round 4 #4: both closes run at once and are waited for only until the ONE original deadline */
+    @Test
+    public void closesRunInParallelAgainstTheOriginalDeadline() {
+        long t0 = System.nanoTime();
+        ShutdownBudget b = new ShutdownBudget(StillWait.SYSTEM, 0.30, 0.05);
+        Runnable slow = () -> {
+            long end = System.nanoTime() + 200_000_000L;
+            while (System.nanoTime() < end) {
+                Thread.yield();
+            }
+        };
+        Thread a = ShutdownBudget.startDaemon(slow, "close-a");
+        Thread c = ShutdownBudget.startDaemon(slow, "close-b");
+        assertTrue("two 0.2 s closes finish within 0.3 s together", b.awaitAll(a, c, null));
+        Thread hang = ShutdownBudget.startDaemon(() -> {
+            try {
+                Thread.sleep(5000);
+            } catch (InterruptedException ignored) {
+                // test
+            }
+        }, "close-hang");
+        assertFalse(b.awaitAll(hang));
+        double took = (System.nanoTime() - t0) / 1e9;
+        assertTrue("never past the deadline: " + took, took < 0.40);
+    }
 }

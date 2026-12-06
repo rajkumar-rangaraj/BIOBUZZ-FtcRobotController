@@ -123,6 +123,8 @@ public class DriverMapLogic implements TeleOpBrain {
     private double lastKicker = 0, lastIndexer = 0, closedT = -1e9, packedT = -1e9, yDownT = Double.NaN;
     private double feedOkSince = Double.NaN, backOffRef = Double.NaN, returnS = 0;
     private boolean lastRbWant = false;
+    /** where the stack was when LB started reversing it (NaN = not reversed since) */
+    private double lbTop = Double.NaN;
     private double lastT = Double.NaN, kickRunS = 0, kickSinceDipS = 0;
     private int tries = 0, shots = 0;
     private String gateFault = "", interlock, note = null;
@@ -444,11 +446,16 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         // after a back-off the top ball is out of the kicker's reach until the indexer brought the stack back to where
         // it was before the back-off (backOffRef, kept across aborted tries: only the rest is ever reversed)
-        if (Double.isFinite(backOffRef) && Double.isFinite(in.idxTicks)
-                && in.idxTicks >= backOffRef - returnTolTicks) {
+        // Cleared only by a VERIFIED forward recovery: never during a back-off (its first readings can be unchanged -
+        // a one-loop-old encoder, a motor still spinning up), and only after the indexer was driven forward
+        boolean forwardNow = gate != Gate.BACK_OFF && lastIndexer > 0 && Double.isFinite(in.idxTicks);
+        if (forwardNow && Double.isFinite(backOffRef) && in.idxTicks >= backOffRef - returnTolTicks) {
             backedOff = false;
             backOffRef = Double.NaN;
             returnS = 0;
+        }
+        if (forwardNow && Double.isFinite(lbTop) && in.idxTicks >= lbTop - returnTolTicks) {
+            lbTop = Double.NaN;                             // the stack is back where LB took it from
         }
         boolean ballReachable = !backedOff;
         if (gate == Gate.OPEN && lastRbWant && backedOff) {
@@ -456,7 +463,7 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         if (gate == Gate.OPEN && lastKicker != 0 && ballReachable) {
             kickRunS += dt;                                 // the first-dip clock runs only while a ball can leave
-            if (lastRbFeed) {
+            if (lastRbFeed && Double.isNaN(lbTop)) {
                 kickSinceDipS += dt;                        // "empty" only once the stack is back at the kicker
             }
         }
@@ -615,6 +622,17 @@ public class DriverMapLogic implements TeleOpBrain {
         if (idx <= 0) {
             idxRunSince = Double.NaN;
             idxStallSince = Double.NaN;
+        }
+        if (idx < 0 && gate != Gate.BACK_OFF) {
+            // LB reverse: the stack is somewhere lower now - a fresh back-off next time, no ball expected at the kicker
+            // and no "empty" before the stack is back where it was (balls may still be inside: stackMaybe stays)
+            if (Double.isNaN(lbTop) && Double.isFinite(in.idxTicks)) {
+                lbTop = in.idxTicks;
+            }
+            backOffRef = Double.NaN;
+            backedOff = false;
+            returnS = 0;
+            ballAtTop = false;
         }
         o.indexer = idx;
         lastRbFeed = rbFeed;

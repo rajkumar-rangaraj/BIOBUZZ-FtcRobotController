@@ -2,8 +2,9 @@ package org.firstinspires.ftc.teamcode.lr1.logic;
 
 /**
  * One deadline for the end of an OpMode (the SDK's stuck-in-stop monitor gives stop() 900 ms before it restarts the
- * robot app). Optional steps (waits, settle reads) only get what is left after the mandatory cleanup's reserve; a
- * close that may block (VisionPortal) runs on a helper thread that is waited for a bounded time only. Pure Java.
+ * robot app). Closes that may block (VisionPortal, the log file) run on helper threads started first and are waited
+ * for only until the ONE deadline; optional steps (waits, settle reads) only get what is left of it. Synchronous hub
+ * I/O of the caller is NOT bounded by this (best effort). Pure Java.
  */
 public final class ShutdownBudget {
     private final StillWait.Clock clock;
@@ -39,13 +40,11 @@ public final class ShutdownBudget {
         return g >= minS ? g : 0;
     }
 
-    /**
-     * Runs {@code r} on a daemon thread and waits at most {@code maxS} for it (a close that hangs never holds the
-     * caller). The wait itself is not cut short by an interrupt of the caller (the flag is kept).
-     *
-     * @return true = it finished in time (also when it threw)
-     */
-    public static boolean runBounded(Runnable r, double maxS, String name) {
+    /** starts {@code r} on a daemon helper thread (a RuntimeException in it is swallowed); null r = null thread */
+    public static Thread startDaemon(Runnable r, String name) {
+        if (r == null) {
+            return null;
+        }
         Thread th = new Thread(() -> {
             try {
                 r.run();
@@ -55,22 +54,44 @@ public final class ShutdownBudget {
         }, name);
         th.setDaemon(true);
         th.start();
-        long end = System.nanoTime() + (long) (Math.max(0, maxS) * 1e9);
+        return th;
+    }
+
+    /**
+     * Waits for the threads until THIS budget's deadline (no extra time per thread; an interrupt of the caller does
+     * not cut it short - the flag is kept).
+     *
+     * @return true = all finished (null threads count as finished)
+     */
+    public boolean awaitAll(Thread... threads) {
         boolean interrupted = false;
-        while (th.isAlive()) {
-            long left = end - System.nanoTime();
-            if (left <= 0) {
-                break;
-            }
-            try {
-                th.join(Math.max(1, left / 1_000_000L));
-            } catch (InterruptedException e) {
-                interrupted = true;
+        for (Thread th : threads) {
+            while (th != null && th.isAlive()) {
+                long leftMs = (long) (remainingS() * 1000);
+                if (leftMs <= 0) {
+                    break;
+                }
+                try {
+                    th.join(leftMs);
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
             }
         }
         if (interrupted) {
             Thread.currentThread().interrupt();
         }
-        return !th.isAlive();
+        for (Thread th : threads) {
+            if (th != null && th.isAlive()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** {@code r} on a helper thread, waited for at most {@code maxS} from now */
+    public static boolean runBounded(Runnable r, double maxS, String name) {
+        Thread th = startDaemon(r, name);
+        return new ShutdownBudget(StillWait.SYSTEM, maxS, 0).awaitAll(th);
     }
 }

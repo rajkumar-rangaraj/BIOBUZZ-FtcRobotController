@@ -81,4 +81,23 @@ public final class StillWait {
         r.interrupted |= Thread.interrupted();
         return r;
     }
+
+    /**
+     * {@link #waitStill}, then {@code block} ONLY if the stillness was confirmed before the deadline AND
+     * {@code writesBlocked} says the hub still accepts the write; otherwise nothing is commanded (the blocker stays
+     * where it is). A RuntimeException from {@code block} is swallowed (best effort at shutdown).
+     */
+    public static Result blockWhenStill(Clock clock, Pauser pauser, Runnable refresh, DoubleSupplier speed,
+                                        double threshold, double stillS, double maxS,
+                                        java.util.function.BooleanSupplier writesBlocked, Runnable block) {
+        Result r = waitStill(clock, pauser, refresh, speed, threshold, stillS, maxS);
+        if (r.still && !writesBlocked.getAsBoolean()) {
+            try {
+                block.run();
+            } catch (RuntimeException ignored) {
+                // best effort
+            }
+        }
+        return r;
+    }
 }

@@ -58,23 +58,28 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
     }
 
     /**
-     * End of the OpMode, one deadline (SDK 12 gives stop() 900 ms): 0.60 s in all, 0.20 s of it reserved for the log
-     * and the localizer close. What the SDK already did on a Driver Station STOP (bytecode of RobotCore / Hardware
-     * 12.0.0): OpModeManagerImpl.callActiveOpModeStop() blocks "dangerous" hub writes (servo positions, non-zero
-     * power), runs the hub FAILSAFE (motors off, servo PWM OFF) and only then interrupts this thread. So after a STOP
-     * nothing here can move the blocker: it goes limp wherever it is (BENCH CHECK in README_LR1.md). The feed-still
-     * wait + BLOCK only runs when writes still go out (a crash inside the OpMode).
+     * End of the OpMode, ONE deadline (SDK 12 gives stop() 900 ms): 0.60 s from entering here. What the SDK already
+     * did on a Driver Station STOP (bytecode of RobotCore / Hardware 12.0.0): OpModeManagerImpl.callActiveOpModeStop()
+     * blocks "dangerous" hub writes (servo positions, non-zero power), runs the hub FAILSAFE (motors off, servo PWM
+     * OFF) and only then interrupts this thread. So after a STOP nothing here can move the blocker: it goes limp
+     * wherever it is (BENCH CHECK in README_LR1.md). Order: the log and localizer closes start at once on helper
+     * threads (they may block; they never touch the motors / servos); zero powers (synchronous hub I/O - best effort,
+     * NOT bounded by the deadline); the feed-still wait + BLOCK only while writes still go out (a crash inside the
+     * OpMode) and only with time left; the turret settle READ (zero carry-over) with what is left; then the closes are
+     * waited for until the same deadline - a hanging VisionPortal never holds STOP.
      */
     private void shutdown() {
         boolean interrupted = Thread.interrupted();         // the waits below must not be cut short
-        ShutdownBudget budget = new ShutdownBudget(StillWait.SYSTEM, 0.60, 0.20);
+        ShutdownBudget budget = new ShutdownBudget(StillWait.SYSTEM, 0.60, 0.05);
         try {
+            Thread logClose = ShutdownBudget.startDaemon(log == null ? null : log::close, "lr1-log-close");
+            Thread locClose = ShutdownBudget.startDaemon(loc == null ? null : loc::close, "lr1-localizer-close");
             boolean canCommand = !LR1Hardware.dangerousWritesBlocked();
             // feed first, every motor off (zero power is never refused), scoop safe; BLOCK at once unless it was open
             hw.stopAll(!blockerOpen);
             if (blockerOpen && canCommand) {
-                double w = budget.grant(0.35, 0.05);
-                interrupted |= hw.blockWhenFeedStill(0.30, w);   // w = 0: BLOCK at once
+                // BLOCK only once the feed was seen still; out of time = the blocker stays RETRACTED
+                interrupted |= hw.blockWhenFeedStill(0.30, budget.grant(0.35, 0.0));
             }
             if (turret != null) {                           // reads only (allowed after STOP): the zero carry-over
                 double w = budget.grant(blockerOpen ? 0.10 : 0.30, 0.04);
@@ -82,13 +87,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                     interrupted |= turret.settleAndRemember(hw::refresh, w);
                 }
             }
-            if (log != null) {
-                log.close();
-            }
-            if (loc != null) {                              // VisionPortal.close() may hang: bounded, on a helper
-                LR1Localizer l = loc;
-                ShutdownBudget.runBounded(l::close, budget.remainingS(), "lr1-localizer-close");
-            }
+            budget.awaitAll(logClose, locClose);
         } finally {
             if (interrupted || Thread.interrupted()) {
                 Thread.currentThread().interrupt();

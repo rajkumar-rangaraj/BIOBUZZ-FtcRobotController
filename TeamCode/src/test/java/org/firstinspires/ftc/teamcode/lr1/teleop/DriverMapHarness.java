@@ -31,6 +31,7 @@ class DriverMapHarness {
         this.logic = new DriverMapLogic(alliance, cfg, ShotTable.lr1());
         sim.scoreFromRpm = true;
         sim.coast = true;
+        sim.realism = true;
         if (warmUp) {
             step();
         }

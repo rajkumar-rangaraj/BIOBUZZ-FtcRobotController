@@ -251,7 +251,11 @@ Details:
   kicker. No new opening during the 0.3 s settle after a BLOCK. An aborted back-off keeps its reference: the next try
   only reverses the rest (never more than 40 ticks + coast in all). The stack counts as back at the kicker when the
   indexer is within 5 ticks of where it was before the back-off; if RB cannot bring it back within 0.6 s of feeding
-  (a jam) = FAULT "FEED STUCK" (closes, Y clears) and the robot still counts as maybe loaded (never "empty"). Open: any lost gate stops the kicker AND
+  (a jam) = FAULT "FEED STUCK" (closes, Y clears) and the robot still counts as maybe loaded (never "empty"). The
+  reference is kept through an active or interrupted back-off (its first encoder readings may not have moved yet) and
+  cleared only after the indexer was driven forward back to it. LB (reverse) drops the reference and the "ball at the
+  kicker" knowledge (the next aim does a fresh back-off; no first-dip demand) and remembers where it started: no
+  STACK EMPTY before RB has brought the stack back there. Open: any lost gate stops the kicker AND
   the indexer in the same loop; the blocker stays open up to 1.0 s (a steering correction / a ball's dip does not cost
   a full re-open), then closes. B / pose lost / out of range / a fault = close at once. A ball out = a flywheel dip
   (`DipDetector`, as ShootControl). A ball known at the kicker (the stack stalled there during storage) must give a
@@ -266,10 +270,12 @@ Details:
   `OpModeManagerImpl.callActiveOpModeStop()` first blocks "dangerous" hub writes (servo positions, non-zero motor
   power), runs the hub FAILSAFE (motors off, every servo's PWM OFF) and only then interrupts the OpMode; a servo
   write from our `finally` is NACKed (`CANCELLED_FOR_SAFETY`). So the blocker goes LIMP wherever it is at STOP. The
-  `finally` (`LR1TeleOpBase.shutdown`, one 0.60 s deadline of the SDK's 900 ms) only: zero powers, the turret settle
-  READ for the zero carry-over (reads still work; 0.1-0.3 s, skipped when the budget is short), the log close and
-  the localizer close on a helper thread waited for at most what is left (a hanging VisionPortal never holds STOP).
-  The feed-still wait + BLOCK runs only when writes still go out (an exception inside the OpMode). In the match the
+  `finally` (`LR1TeleOpBase.shutdown`) aims at one 0.60 s deadline of the SDK's 900 ms: the log and localizer closes
+  start at once on helper threads and are waited for only until that deadline (a hanging VisionPortal never holds
+  STOP); the zero powers and the turret settle READ (zero carry-over; reads still work; skipped when no time is left)
+  are synchronous hub I/O - best effort, not bounded by the deadline. After a crash inside the OpMode (writes still
+  allowed) an open blocker is BLOCKed only once the indexer has been seen still for 0.3 s within the time left; if the
+  time runs out first it is LEFT RETRACTED (never closed on a feed that may move).
   blocker is closed by the software sequence (B, aim lost, pose lost, faults) - never by STOP.
 * **BENCH CHECK (coach):** with the blocker RETRACTED and a ball on the kicker, press STOP: the goBILDA blocker servo
   loses PWM and goes limp - does the crank fall toward BLOCK or stay open, can a ball in flight / the stack push it,
@@ -284,7 +290,7 @@ Details:
   pose is healthy again. Turret not zeroed: the turret never moves, nothing shoots.
 * Every button held when the TeleOp starts must be released first; while START is held nothing else reacts.
 * Tests: `DriverMapLogicTest` (each button / rule), `DriverMapSimTest` (simulated matches with coasting kicker /
-  indexer; shots judged from the flywheel RPM at release via the inverse shot table and the ball's real path from a
+  indexer, a one-loop-old indexer encoder and a spinning-up indexer motor - on for every DriverMap test; shots judged from the flywheel RPM at release via the inverse shot table and the ball's real path from a
   moving robot, not from the solver), `DriverMapPedroAimTest` (literal CELL coordinates; 11 x 11 positions x 12
   headings per alliance and CELL vs a hand calculation; still and moving end-to-end shots).
 
