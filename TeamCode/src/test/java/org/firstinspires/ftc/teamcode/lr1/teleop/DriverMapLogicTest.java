@@ -446,8 +446,8 @@ public class DriverMapLogicTest {
         DriverMapHarness s = new DriverMapHarness();
         s.sim.balls.clear();
         assertTrue(s.aimAndOpen(5));
-        s.in.rb = true;
-        assertTrue(s.runUntil(3, () -> s.warning("STACK EMPTY")));
+        s.in.rb = true;                                      // (cold: the rollers' learning pull first, round 19)
+        assertTrue(s.runUntil(5, () -> s.warning("STACK EMPTY")));
         assertTrue(s.runUntil(1.5, () -> !s.out.blockerRetract));
         assertFalse("no reopen while latched", everOpenedRetract(s, 2.0));
         s.in.rb = false;

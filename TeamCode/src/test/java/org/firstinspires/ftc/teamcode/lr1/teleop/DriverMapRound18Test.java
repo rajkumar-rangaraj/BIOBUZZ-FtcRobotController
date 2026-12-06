@@ -92,7 +92,7 @@ public class DriverMapRound18Test {
             if (!done[0] && i.rollerAmpsPower > 0 && i.rollerApplied == 0) {
                 s.sim.t += 0.14;
                 i.t = s.sim.t;
-                i.rollerAmps = level + 0.6;
+                i.rollerAmps += 0.6;                         // +0.6 A over what it would read (spin-up incl.)
                 done[0] = true;
             }
         };

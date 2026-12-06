@@ -40,7 +40,7 @@ public class DriverMapRound16Test {
         assertTrue(s.aimAndOpen(6));
         assertFalse(s.logic.stackMaybeLoaded());
         s.in.rb = true;
-        s.run(0.2);
+        s.run(0.4);                                          // round 19: past the sim's DC-motor spin-up current
         boolean[] done = {false};
         s.extra = i -> {
             if (!done[0] && i.rollerAmpsPower > 0 && i.rollerApplied == 0) {

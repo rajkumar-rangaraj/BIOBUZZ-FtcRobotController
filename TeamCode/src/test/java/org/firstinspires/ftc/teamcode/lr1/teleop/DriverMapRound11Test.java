@@ -49,8 +49,8 @@ public class DriverMapRound11Test {
     /** seconds from the RB press (blocker open) until the first STACK EMPTY credit, and the travel meanwhile */
     private static double[] creditDelay(double gripToNipS) {
         DriverMapHarness s = new DriverMapHarness();
+        s.shootEmpty();                                      // round 19: learned rollers (no learning pull)
         s.cfg.gripToNipS = gripToNipS;
-        s.sim.balls.clear();
         assertTrue(s.aimAndOpen(6));
         double t0 = s.sim.t, ticks0 = s.sim.idxTicks;
         s.in.rb = true;

@@ -35,9 +35,9 @@ class DriverMapHarness {
         sim.rollerReadLag = true;
         sim.rollerFreeSpeedFrac = 0.87;                    // a real roller: slower than the spec, spins up
         sim.rollerSpinTauS = 0.05;
-        sim.rollerSpeedNoise = 0.03;                       // sensor noise + a spin-up current spike
+        sim.rollerSpeedNoise = 0.03;                       // sensor noise
         sim.rollerAmpsNoise = 0.05;
-        sim.rollerSpikeA = 0.15;
+        sim.rollerSpinAmpsPerPower = 8.3;                  // DC-motor spin-up current (2.5 A from rest at 0.3)
         if (warmUp) {
             step();
         }

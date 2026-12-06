@@ -17,7 +17,7 @@ import java.util.List;
  */
 class SimRobot {
     final TeleOpConfig cfg;
-    final double dt = 0.02;
+    double dt = 0.02;
     double t = 0;
 
     // pose (scripted)
@@ -195,6 +195,7 @@ class SimRobot {
         boolean turning = rollers != 0 && !stalledNow;
         // free speed = rollerFreeSpeedFrac x the motor spec (a real roller is slower), first-order spin-up
         double targetVel = turning ? rollers * 2800 * rollerFreeSpeedFrac : 0;
+        final double freeVel = targetVel;
         rollerAmps = Math.abs(rollers) > 0 ? 0.2 + Math.abs(rollers) + rollerFreeAmpsExtra : 0;   // 0.5 A at 0.3
         if (rollerLoad && turning) {
             rollerAmps += rollerLoadAmps;                  // a steady extra load (e.g. a ball pressed against them)
@@ -223,6 +224,12 @@ class SimRobot {
         }
         rollerVel = rollerSpinTauS > 0 ? rollerVel + (targetVel - rollerVel) * (1 - Math.exp(-dt / rollerSpinTauS))
                 : targetVel;
+        // DC-motor current: below its free speed the rotor draws extra current in proportion to the speed deficit
+        // (back-EMF), ~ rollerSpinAmpsPerPower x power from rest (2.5 A at 0.3): the spin-up (gone after ~3 tau) and
+        // the motor-curve part of a load
+        if (turning && Math.abs(freeVel) > 0 && Math.abs(rollerVel) < Math.abs(freeVel)) {
+            rollerAmps += rollerSpinAmpsPerPower * Math.abs(rollers) * (1 - rollerVel / freeVel);
+        }
         // a current spike for a few steps after the power went up (spin-up), and sensor noise (seeded)
         if (Math.abs(rollers) > Math.abs(lastRollerCmd) + 1e-9) {
             rollerSpikeSteps = rollerSpikeLen;
@@ -361,6 +368,8 @@ class SimRobot {
     double rollerFreeSpeedFrac = 1.0, rollerFreeAmpsExtra = 0, rollerSpinTauS = 0;
     /** sensor noise (1 sigma: share of the speed, A) and a spin-up current spike (A for N steps); seeded RNG */
     double rollerSpeedNoise = 0, rollerAmpsNoise = 0, rollerSpikeA = 0;
+    /** DC-motor spin-up current (A per unit power from rest; 8.3 = 2.5 A at 0.3) */
+    double rollerSpinAmpsPerPower = 0;
     int rollerSpikeLen = 2, rollerSpikeSteps = 0;
     double lastRollerCmd = 0, rollerVelReported = 0;
     final java.util.Random rng = new java.util.Random(42);

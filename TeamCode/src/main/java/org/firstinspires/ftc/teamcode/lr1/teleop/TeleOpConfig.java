@@ -109,6 +109,14 @@ public class TeleOpConfig {
     public double feedRollerPower = 0.3;
     /** grip -> nip time of a gripped ball at the rollers' power (STACK EMPTY waits this much roller running). VERIFY */
     public double gripToNipS = 0.3;
+    /**
+     * independent anchor for DriverMapLogic's learned roller level (round 19): the free-running roller current at
+     * feedRollerPower can never be above this (A; scaled with the power for other powers) and the free speed never below
+     * rollerFreeSpeedMinFrac of the motor's nominal free speed at that power - a level outside is rejected (a ball
+     * pressing the rollers through two calibration pulls cannot become the reference). VERIFY: measure on the bench
+     */
+    public double rollerFreeAmpsMax = 0.9;
+    public double rollerFreeSpeedMinFrac = 0.6;
     /** indexer encoder ticks per mm of ball travel: 145.1 t/rev x 1/(16/24 x 30/40) per shaft-0 rev / ~99 mm. VERIFY */
     public double indexerTicksPerMm = LR1Config.TICKS_1150 / (LR1Config.INDEX_MOTOR_TO_SHAFT1 * LR1Config.INDEX_SHAFT1_TO_SHAFT0) / 99.0;
     /** ball pitch in the stack (mm, SOFTWARE_PLAN: 72 mm per ball) */

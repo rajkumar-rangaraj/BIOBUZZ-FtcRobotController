@@ -277,24 +277,36 @@ Details:
   decided, so a grip on the pull's last loop is still seen. A grip = "balls may be inside" and a new window (the pull
   runs 0.3 s after the LAST grip, no credit before). A rising current when the rollers STOP (RB / LB / B / the gate) or
   seen in the watch after they stopped also counts as a grip. All judgements are against this robot's OWN readings
-  (no absolute nominal anywhere - a real roller may be slower than the spec or draw more free current). LEARNING
-  (round 18): when a CLEAN pull ends (no grip in it, settled, >= 4 settled readings, detector step < half a threshold,
-  speed >= the component check's 50 % floor) the mean of its last settled readings is a PROVISIONAL level for that
-  power; a second clean pull agreeing within 0.15 A / 10 % speed CONFIRMS it (a disagreeing one replaces the
-  provisional level, so a ball pressing the rollers from a cold start's first reading cannot become the reference on
-  its own); a confirmed level only follows agreeing clean pulls (slowly). Until the gentle-pull power (0.3) has a
-  CONFIRMED level, STACK EMPTY still closes the blocker but does NOT clear "balls may be inside" (screen: "ROLLERS
-  LEARNING: shoot a volley; ..."; the scoop needs HOLD A) - typically the first one or two volleys of a run.
+  (no absolute nominal for the grip judgement - a real roller may be slower than the spec or draw more free current).
+  LEARNING (rounds 18 / 19): when a CLEAN pull ends (no grip in it, settled, >= 4 settled readings, detector step <
+  half a threshold) the mean of its last settled readings is a PROVISIONAL level for that power; a second clean pull
+  agreeing within 0.15 A / 10 % speed CONFIRMS it (a disagreeing one replaces the provisional level); a confirmed level
+  only follows agreeing clean pulls (slowly). BENCH ANCHOR (round 19, `TeleOpConfig.rollerFreeAmpsMax` 0.9 A at 0.3,
+  scaled with the power, and `rollerFreeSpeedMinFrac` 60 % of the motor's nominal free speed - VERIFY: measure the
+  free-running rollers on the bench): a level above / below is never taken (a ball pressing the rollers through two
+  calibration pulls stays "ROLLERS LEARNING: free level too high / slow"). The same pulls teach the SPIN-UP current
+  (extra current per unit of speed deficit from the pull's readings before it settled). Until the gentle-pull power
+  (0.3) has a CONFIRMED level: each window's gentle pull runs the full 1.5 s of rolling (a slow spin-up looks
+  "settled" within the speed noise long before it runs free, so the level is learned from the end of a long pull),
+  STACK EMPTY waits for that pull and then closes the blocker but does NOT clear "balls may be inside" (screen:
+  "ROLLERS LEARNING: shoot a volley; ..."; the scoop needs HOLD A) - typically the first one or two volleys of a run.
   "Settled" = the mean speed of the last 3 readings within 4 % of the 3 before AND not rising by more than 2 % (window
-  means: robust to a few % of per-reading speed noise; VERIFY against the hub). Before a segment (a pull, a power step)
-  has settled the speed-dip criterion is off; a grip is then judged on the current against the CONFIRMED level for that
-  power: + a full threshold + the 0.35 A startup allowance for the first 3 readings (the spin-up current spike), + a
-  full threshold after that (a power without a confirmed level: no in-pull judgement until settled - "maybe loaded"
-  covers it, RT itself sets it). When the rollers stop, their final powered reading is judged alone, once, whenever it
-  arrives (no deadline: a slow loop cannot skip it): against THIS pull's settled readings (>= 3: half a threshold more
-  current or 10 % less speed = maybe loaded), else against the confirmed level (half a threshold after 3 readings, a
-  threshold + half the startup allowance for a very short tap), else a full threshold over the pull's earlier readings
-  (>= 2). A new pull starts a fresh segment as soon as power is applied (before its first paired reading).
+  means: robust to a few % of per-reading speed noise; VERIFY against the hub). Settled: a detector edge OR a reading a
+  threshold over the CONFIRMED level is a grip (such readings are never a settled reference). Before a segment (a pull,
+  a power step) has settled: a detector edge (current step AND speed dip - a spin-up gives no dip) is a grip when the
+  current is over the confirmed level + the 0.5 A startup allowance or there is no confirmed level; otherwise the
+  current beyond the confirmed level AND the learned spin-up current for that speed (applied only while > 5 % below
+  the free speed) over a threshold (+ the startup allowance in the first 3 readings) is a grip. Samples taken while
+  the rollers still turn OUT after an LT reverse are skipped. When the rollers stop, their final powered reading is
+  judged alone, once, whenever it arrives (no deadline): against THIS pull's settled readings (>= 3: half a threshold
+  more current or 10 % less speed, or 3 sigma of the pull's own reading noise if more = maybe loaded) AND against the
+  confirmed level (settled: a threshold over it; still spinning up: the spin-compensated excess over a threshold, +
+  a quarter of the startup allowance for a very short tap), else a full threshold over the pull's earlier readings
+  (>= 2). Such a stop reading means "maybe loaded" but does not stop the pull's clean settled readings teaching the
+  level. A new pull starts a fresh segment as soon as power is applied (before its first paired reading). BENCH
+  VERIFY: the DC-motor spin-up current (the sim draws up to ~2.5 A from rest at 0.3, gone after ~3 tau), the speed
+  noise and the roller velocity sign (positive with positive power - else no sample counts and the rollers stay
+  "LEARNING", the safe side).
   RB held through STACK EMPTY: no storage feed until RB is released and pressed again (holding RB through the close
   and the settle keeps "empty").
   Each grip sample is ONE consistent reading: current, speed and the power applied when they were read
@@ -312,7 +324,7 @@ Details:
   (from a storage stall) is dropped once the stack goes more than 5 ticks past that stall place without a back-off
   (the stall was not at the kicker); Y does not clear it. Tested with indexer spin-up 0.1 / 0.25 / 0.35 s and a
   reading one / two loops old; the sim's rollers run at 87 % speed with a spin-up lag, 3 % speed / 0.05 A current
-  noise and a spin-up current spike (seeded). Open: any lost gate stops the kicker AND
+  noise and a DC-motor spin-up current (seeded). Open: any lost gate stops the kicker AND
   the indexer in the same loop; the blocker stays open up to 1.0 s (a steering correction / a ball's dip does not cost
   a full re-open), then closes. B / pose lost / out of range / a fault = close at once. A ball out = a flywheel dip
   (`DipDetector`, as ShootControl). A ball known at the kicker (the stack stalled there during storage) must give a
