@@ -255,10 +255,12 @@ Details:
   reference is kept through an active or interrupted back-off (its first encoder readings may not have moved yet) and
   cleared only after the indexer was driven forward back to it. LB (reverse) drops the reference and the "ball at the
   kicker" knowledge (the next aim does a fresh back-off; no first-dip demand) and remembers where it started: no
-  STACK EMPTY before RB has brought the stack back there. If RB feeds for 1.0 s without the stack getting any higher
-  on the way back there = FEED STUCK (a jam). The back-off waits (RB load held, at most 0.4 s) until the stack is still,
-  raises its reference while the stack still coasts up, and its 0.5 s timeout counts from the first real reverse
-  motion (overall cap 1.2 s: a dead encoder still faults). Tested with indexer spin-up 0.1 / 0.25 / 0.35 s and a
+  STACK EMPTY before RB has brought the stack back there. FEED STUCK (simple rule, no history): RB feeding with the
+  blocker open for 1.0 s without 5 ticks of forward indexer motion (the window restarts on real motion or when the feed
+  stops; every stuck timer restarts on Y, on opening and on LB). The back-off never starts while LB is held; it waits
+  (RB load held, at most 0.4 s) until the stack is still in either direction, raises its reference while the stack
+  still coasts up, and its 0.5 s timeout counts from the first real reverse motion (overall cap 1.2 s: a dead encoder
+  still faults); the deadlines are checked before the travel, so a late sample never completes an expired back-off. Tested with indexer spin-up 0.1 / 0.25 / 0.35 s and a
   reading one / two loops old. Open: any lost gate stops the kicker AND
   the indexer in the same loop; the blocker stays open up to 1.0 s (a steering correction / a ball's dip does not cost
   a full re-open), then closes. B / pose lost / out of range / a fault = close at once. A ball out = a flywheel dip
