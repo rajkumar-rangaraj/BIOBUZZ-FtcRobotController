@@ -261,11 +261,11 @@ public final class LR1Config {
      */
     public static final double INDEXER_STALL_POWER = 0.15;
 
-    // ---- Pinpoint (SOFTWARE_PLAN "Pinpoint (v13)" + REVIEWS v13) ----
+    // ---- Pinpoint (5 Dec: LR1 2 Pinpoint Tuner, inches x 25.4; CAD v13 said +30 / -174 mm) ----
     /** goBILDA convention: X offset = how far LEFT of the tracking centre the X (forward) pod is (left = +) */
-    public static final double PINPOINT_X_POD_OFFSET_MM = 30.0;
+    public static final double PINPOINT_X_POD_OFFSET_MM = 2.249709001676304 * 25.4;     // 57.1 mm
     /** goBILDA convention: Y offset = how far FORWARD of the tracking centre the Y (strafe) pod is (forward = +) */
-    public static final double PINPOINT_Y_POD_OFFSET_MM = -174.0;
+    public static final double PINPOINT_Y_POD_OFFSET_MM = -0.5772279003473718 * 25.4;   // -14.7 mm
 
     // ---- robot ----
     public static final double ROBOT_MASS_KG = 15.3;          // CAD v13 estimate; weigh it (TEST_PLAN M1)

@@ -28,8 +28,8 @@ public final class LR1PedroConstants {
     private LR1PedroConstants() {
     }
 
-    /** LR1 autos refuse to follow paths until the Foresight values below come from the LR1 Foresight Tuner. TUNE */
-    public static final boolean FORESIGHT_TUNED = false;
+    /** LR1 autos refuse to follow paths until the Foresight values below come from the LR1 Foresight Tuner. */
+    public static final boolean FORESIGHT_TUNED = true;   // 5 Dec: LR1 3 Foresight Tuner
 
     /**
      * CAD v13 estimate (weigh the robot: TEST_PLAN M1). Pedro 3 / Foresight has no mass setting (it measures the real
@@ -37,7 +37,7 @@ public final class LR1PedroConstants {
      */
     public static final double ROBOT_MASS_KG = LR1Config.ROBOT_MASS_KG;
 
-    /** Directions = LR1Hardware (left side reversed). TUNE: LR1 Mecanum Tuner / LR1 Component Test "Drive". */
+    /** Directions = LR1Hardware; 5 Dec: confirmed by the LR1 1 Mecanum Tuner. */
     public static MecanumConfig drivetrainConfig = new MecanumConfig(c -> {
         c.frontLeftName.set(LR1Config.FL);
         c.backLeftName.set(LR1Config.BL);
@@ -53,9 +53,9 @@ public final class LR1PedroConstants {
     /**
      * goBILDA Pinpoint, 2 x 4-bar pods (SOFTWARE_PLAN "Pinpoint (v13)", REVIEWS v13). Pedro passes these straight to
      * GoBildaPinpointDriver.setOffsets(x, y): goBILDA convention
-     *   xPodOffset = how far SIDEWAYS of the tracking centre the X (forward) pod is, LEFT = +   -> +30 mm
-     *   yPodOffset = how far FORWARD of the tracking centre the Y (strafe) pod is, FORWARD = + -> -174 mm (behind)
-     * Encoder directions: TUNE with LR1PinpointTest (push forward = X up, push LEFT = Y up) or the LR1 Pinpoint Tuner.
+     *   xPodOffset = how far SIDEWAYS of the tracking centre the X (forward) pod is, LEFT = +   -> +57.1 mm
+     *   yPodOffset = how far FORWARD of the tracking centre the Y (strafe) pod is, FORWARD = + -> -14.7 mm (behind)
+     * 5 Dec: offsets + directions (both FORWARD) from the LR1 2 Pinpoint Tuner (LR1Config, mm).
      */
     public static PinpointConfig localizerConfig = new PinpointConfig(c -> {
         c.name.set(LR1Config.PINPOINT);
@@ -68,32 +68,29 @@ public final class LR1PedroConstants {
         c.globalDistanceUnit.set(DistanceUnit.INCH);
     });
 
-    /**
-     * START values = the tuned BIOBUZZ numbers (4 Nov 2026). LR1 has other motors, mass and wheels: EVERY number here
-     * must be replaced by the LR1 Foresight Tuner output. TUNE (all)
-     */
+    /** 5 Dec: LR1 3 Foresight Tuner output (pasted as generated). */
     public static ForesightConfig foresightConfig = new ForesightConfig(c -> {
-        Controller primaryForward = Controller.proportional(0.2163);       // TUNE
-        Controller secondaryForward = Controller.proportional(0.0799);     // TUNE
-        Controller primaryLateral = Controller.proportional(0.2724);       // TUNE
-        Controller secondaryLateral = Controller.proportional(0.1006);     // TUNE
+        Controller primaryForward = Controller.proportional(0.32403438300920256);
+        Controller secondaryForward = Controller.proportional(0.11972204616372306);
+        Controller primaryLateral = Controller.proportional(0.4863107045823217);
+        Controller secondaryLateral = Controller.proportional(0.179678810881819);
 
         c.forwardTranslational.set(Controller.piecewise(secondaryForward).put(2.5, primaryForward));
         c.strafeTranslational.set(Controller.piecewise(secondaryLateral).put(2.5, primaryLateral));
 
-        c.coast.set(Controller.proportionalFeedforward(0.0165));          // TUNE
-        c.brake.set(Controller.proportionalFeedforward(0.0140));          // TUNE
+        c.coast.set(Controller.proportionalFeedforward(0.01293443759482668));
+        c.brake.set(Controller.proportionalFeedforward(0.010994271955602677));
 
-        c.headingFeedback.set(Controller.proportional(3.93));             // TUNE
-        c.headingBrakeCoefficients.set(Vector2D.cartesian(0.055, 0.0033)); // TUNE
+        c.headingFeedback.set(Controller.proportional(4.440301907920883));
+        c.headingBrakeCoefficients.set(Vector2D.cartesian(0.05432621178273138, 0.0047062106231511485));
 
-        c.linearBrakeCoefficients.set(Matrix.diag(0.0749, 0.0769));       // TUNE
-        c.quadraticBrakeCoefficients.set(Matrix.diag(0.0013, 0.00098));   // TUNE
+        c.linearBrakeCoefficients.set(Matrix.diag(0.10974765062970115, 0.09890558996781712));
+        c.quadraticBrakeCoefficients.set(Matrix.diag(0.001424444407264904, 0.0010066239530154347));
 
-        c.maxAchievableForwardVelocity.set(60.0);   // in/s, TUNE (435 RPM, 104 mm wheels: ~94 in/s free, ~60 real)
-        c.maxAchievableStrafeVelocity.set(48.0);    // in/s, TUNE
-        c.naturalForwardDeceleration.set(30.0);     // in/s^2, TUNE
-        c.naturalStrafeDeceleration.set(60.0);      // in/s^2, TUNE
+        c.maxAchievableForwardVelocity.set(77.17020011385875);   // in/s
+        c.maxAchievableStrafeVelocity.set(59.955363782262886);   // in/s
+        c.naturalForwardDeceleration.set(23.88079491068829);     // in/s^2
+        c.naturalStrafeDeceleration.set(67.74527997201547);      // in/s^2
     });
 
     public static Mecanum drivetrain(HardwareMap h) {
