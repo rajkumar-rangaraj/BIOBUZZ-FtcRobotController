@@ -203,8 +203,56 @@ One driver, **gamepad 1 only**. Pick the OpMode of your alliance (HIVE, start ma
   AUTO it is carried: check the lines) and only with the turret still.
 * **HOLD A 1 s** = the robot is STILL on the start mark (refused while the Pinpoint measures > 2 in/s): Pinpoint IMU
   recalibration (goBILDA `resetPosAndIMU`), then - >= 0.3 s later and READY again - the start pose (`setPosition`);
-  the pose is unhealthy meanwhile (fused and Pinpoint-only localizer alike). The pose counts as "set" only after A, an L3 + R3 reset, or an LR1 AUTO of this power cycle that ended
+  the pose is unhealthy meanwhile (fused and Pinpoint-only localizer alike). The pose counts as "set" only after A, a pose reset (START hold; old map: L3 + R3), or an LR1 AUTO of this power cycle that ended
   with a healthy localization (`PoseSession`); until then it is UNHEALTHY: robot-centric drive, no auto-aim, no shots.
+
+### Driver map (5 Dec, DriverMapLogic, LR1TeleOpBase.USE_DRIVER_MAP = true)
+
+(CHECK) = a default chosen for the driver to confirm.
+
+| Gamepad 1 | Does |
+|---|---|
+| left stick | drive + slide, **FIELD-centric** (robot-centric while the pose is unhealthy / not set) |
+| right stick X | turn |
+| RT (hold) | rollers IN |
+| LT (hold) | rollers OUT (reverse) |
+| RB (hold) | indexer IN - flywheel on or off: stores balls behind the closed blocker; when the blocker is open it feeds the kicker (= shoots). Only with the turret zeroed and inside the LOAD RANGE (90..270); stops by itself on a packed stack (rests 0.3 s, tries again) |
+| LB (hold) | indexer REVERSE |
+| D-pad (hold) | **FULL speed**, FIELD-centric (up = away from the driver; robot-centric while the pose is unhealthy); sticks ignored while held; release = 0 power (BRAKE) |
+| A | scoop deploy / stow, one press, also while driving (first command = STOW; not while the blocker is open) |
+| **X** | **AIM MODE ON**: flywheel to the shot-table RPM for the distance from the pose; the turret tracks the CELL from the pose (no tag needed), also while driving. The blocker opens BY ITSELF only when aimed (AimGate 2 deg / 0.2 s) AND the flywheel is ready AND the CELL is inside the turret range (10..350) - then the kicker runs and RB shoots |
+| **B** | **AIM MODE OFF**: flywheel 0, blocker closes (kicker + indexer stop first, BLOCK once still 0.3 s), turret to HOME = the alignment mark (180, straight back) and held there (CHECK: "turret at 0 deg" = HOME; code 0 = shooter forward is the forbidden gap) |
+| L3 | slow drive on / off (35 %) (CHECK) |
+| R3 | driver "forward" = where the robot front points now (drive frame only, the pose is not touched) (CHECK) |
+| START (hold 1.5 s, robot still, no other button) | **RESET POSE**: the robot is on the start mark (CHECK) |
+| BACK | field-centric <-> robot-centric (CHECK) |
+| Y | clear faults (CHECK; later: auto collect + score): not while the blocker is open or RT / LT / RB / LB is held, at most every 2 s; turret CURRENT fault: only with a trusted zero, max 2 per run; ENCODER / LIMIT / JUMP: pit only |
+
+Decisions to CHECK with the driver: (1) B = HOME mark (180), (2) the blocker opens only when aimed AND at speed, (3)
+intake / indexer fully manual (no 4-ball limit, no pack checks), (4) L3 slow, R3 heading, START pose, BACK
+field/robot, Y clear faults, (5) shots from anywhere: RPM from the shot table by pose distance; out of turret range =
+"OUT OF TURRET RANGE" warning + rumble, blocker stays shut; outside the table (36..78 in) = "DISTANCE ... outside the
+shot table" warning, clamped RPM, the blocker still opens.
+
+Details of the driver map:
+
+* The blocker never closes on a moving feed: on B / pose lost / out of range / a fault the kicker and the indexer stop
+  in the same loop (RB is overridden) and the blocker BLOCKs only after both were still for 0.3 s; RB storage resumes
+  0.3 s after the BLOCK. Opening = indexer back-off (40 ticks, 0.5 s timeout = BLOCKER fault, Y clears), RETRACT,
+  0.71 s dwell, then the kicker. Aim lost or a flywheel dip (ball out) while open = kicker + indexer stop at once, the
+  blocker stays open up to 1.0 s (then closes) - a steering correction does not cost a full re-open.
+* Opening the blocker with a stored stack shoots the top ball (the kicker runs); RB brings the next ones.
+* The speed / yaw / off-axis shot gates of the old map are NOT used (spec: shots from anywhere) - only shown when the
+  distance is outside the table.
+* The target is the AUDIENCE CELL (up at the start); there is no CELL button in this map (DriverMapLogic.setCell).
+* No turret re-zero mode in the match (START is the pose reset): zero in INIT (HOLD X) or with the old map.
+* Pose unhealthy: robot-centric drive, flywheel 0, turret HOME, blocker shut; aim mode stays on and resumes when the
+  pose is healthy again. Turret not zeroed: the turret never moves, nothing shoots.
+* Every button held when the TeleOp starts must be released first; while START is held nothing else reacts.
+* Unit tests DriverMapLogicTest, simulated matches DriverMapSimTest, Pedro-pose aim grid DriverMapPedroAimTest
+  (11 x 11 positions x 12 headings per alliance vs a hand calculation: ~5.7 % of the poses are out of turret range).
+
+### Old map (TeleOpLogic, set USE_DRIVER_MAP = false)
 
 | Gamepad 1 | Does |
 |---|---|
@@ -233,7 +281,8 @@ While START is held nothing else reacts (START + A / B are the Driver Station's 
 into START must be released before they arm. "Robot still" (scoop, pose reset) = the measured Pinpoint speed when there
 is one (also with an unhealthy pose), else 0.5 s of idle sticks.
 
-Behaviour:
+Behaviour (turret limits, shot geometry, flywheel, safety: both maps; shoot sequence, intake / pack check, CELL / trim:
+the old map only):
 
 * **Turret auto-aims at the target CELL all the time** (soft limits 10..350, slow zone, guard, no move before the
   zero). Target in the 20 deg dead zone around forward = "TARGET OUT OF TURRET RANGE" + rumble (again every 1 s
