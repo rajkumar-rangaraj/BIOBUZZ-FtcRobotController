@@ -9,11 +9,13 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 /**
  * Kicker jog (bench, 6 Dec): look at the "dead space" between the indexer and the flywheel by hand. Flywheel OFF.
  * Hold RT = kicker forward (power = how far RT is pressed), hold LT = kicker backward. Y = blocker open / closed
- * (toggle). Hold D-pad up / down = indexer in / out slowly. Releasing everything stops kicker + indexer.
+ * (toggle). Hold D-pad up / down = indexer in / out at the shooting feed speed. Releasing everything stops kicker +
+ * indexer.
  */
 @TeleOp(name = "LR1 Kicker Jog (dead space)", group = "LR1 Bench")
 public class LR1BenchKickerJog extends LinearOpMode {
-    static final double INDEXER_JOG = 0.15;
+    /** the same indexer power as MANUAL's shooting feed (ManualFeed.feedPower) */
+    static final double INDEXER_JOG = 0.5;
 
     @Override
     public void runOpMode() {
