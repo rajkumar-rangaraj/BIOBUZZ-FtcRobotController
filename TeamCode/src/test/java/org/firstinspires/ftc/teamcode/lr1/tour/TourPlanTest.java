@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.lr1.tour;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -86,12 +87,11 @@ public class TourPlanTest {
         assertEquals("tile C4 R5", prev.label);
         double x = 14.325, y = 34.869;
         assertNotNull(TourPlan.segmentProblem(x, y, plan.get(i).x, plan.get(i).y, true));
-        TourPlan.Move m = TourPlan.nextMove(plan, i, x, y);
-        assertNull(m.blocked);
-        assertTrue(m.recovery);
+        TourPlan.Move m = TourPlan.nextMove(plan, i, x, y, 0);
+        assertEquals(TourPlan.Kind.BACK, m.kind);
         assertSame(prev, m.target);
-        TourPlan.Move again = TourPlan.nextMove(plan, i, prev.x, prev.y);
-        assertFalse(again.recovery);
+        TourPlan.Move again = TourPlan.nextMove(plan, i, prev.x, prev.y, 0);
+        assertEquals(TourPlan.Kind.GO, again.kind);
         assertSame(plan.get(i), again.target);
     }
 
@@ -102,7 +102,8 @@ public class TourPlanTest {
         while (!plan.get(i).label.equals("tile C4 R4")) {
             i++;
         }
-        TourPlan.Move m = TourPlan.nextMove(plan, i, 14.3, 15.0);   // the front already in the HIVE leg band
+        TourPlan.Move m = TourPlan.nextMove(plan, i, 14.3, 15.0, 0);   // the front already in the HIVE leg band
+        assertEquals(TourPlan.Kind.BLOCKED, m.kind);
         assertNotNull(m.blocked);
         assertNull(m.target);
     }
@@ -112,17 +113,70 @@ public class TourPlanTest {
         List<TourPlan.Stop> plan = TourPlan.plan();
         double px = TourPlan.startX(), py = TourPlan.startY();
         for (int i = 0; i < plan.size(); i++) {
-            TourPlan.Move m = TourPlan.nextMove(plan, i, px, py);
-            assertFalse(plan.get(i).toString(), m.recovery);
+            TourPlan.Move m = TourPlan.nextMove(plan, i, px, py, 0);
+            assertEquals(plan.get(i).toString(), TourPlan.Kind.GO, m.kind);
             assertSame(plan.get(i), m.target);
             px = plan.get(i).x;
             py = plan.get(i).y;
         }
     }
 
+    private static int index(List<TourPlan.Stop> plan, String label) {
+        for (int i = 0; i < plan.size(); i++) {
+            if (plan.get(i).label.equals(label)) {
+                return i;
+            }
+        }
+        throw new AssertionError(label);
+    }
+
     @Test
-    public void startsAndEndsAtTheMiddleOfOurWall() {
+    public void theTurnWhileDrivingIsCheckedWithTheRotatedFootprint() {
+        // review round 2: resume toward C4 R2 from (11.35, 0) facing 90 deg; the follower turns 90 -> 0 along the
+        // line, and at 40 % a chassis corner is at about (23.71, -10.89) - inside the HIVE leg band
         List<TourPlan.Stop> plan = TourPlan.plan();
+        int i = index(plan, "tile C4 R2");
+        TourPlan.Stop s = plan.get(i);
+        double h = Math.PI / 2, x = 11.35, y = 0;
+        assertNull("clear at heading 0", TourPlan.segmentProblem(x, y, s.x, s.y, true));
+        double t = 0.4;
+        assertEquals("HIVE leg", TourPlan.problem(x + (s.x - x) * t, y + (s.y - y) * t, h * (1 - t), true));
+        assertNotNull(TourPlan.sweptProblem(x, y, h, s.x, s.y, 0, true));
+        TourPlan.Move m = TourPlan.nextMove(plan, i, x, y, h);
+        assertNotEquals(TourPlan.Kind.GO, m.kind);
+        if (m.target != null) {
+            assertNull(TourPlan.sweptProblem(x, y, h, m.target.x, m.target.y, 0, true));
+        }
+    }
+
+    @Test
+    public void turnsInPlaceFirstWhenOnlyTheTurnOnTheWayIsInTheWay() {
+        List<TourPlan.Stop> plan = TourPlan.plan();
+        int i = index(plan, "tile C4 R4");
+        TourPlan.Stop prev = plan.get(i - 1);                           // C4 R5, the way in under the HIVE
+        double h = Math.toRadians(60);
+        assertNotNull(TourPlan.sweptProblem(prev.x, prev.y, h, plan.get(i).x, plan.get(i).y, 0, true));
+        assertEquals(TourPlan.Kind.TURN, TourPlan.nextMove(plan, i, prev.x, prev.y, h).kind);
+        assertEquals(TourPlan.Kind.GO, TourPlan.nextMove(plan, i, prev.x, prev.y, Math.toRadians(1)).kind);
+        assertEquals(TourPlan.Kind.GO, TourPlan.nextMove(plan, i, prev.x, prev.y, 2 * Math.PI - 0.01).kind);
+    }
+
+    @Test
+    public void aHeadingThatIsNotANumberIsBlocked() {
+        List<TourPlan.Stop> plan = TourPlan.plan();
+        assertEquals(TourPlan.Kind.BLOCKED, TourPlan.nextMove(plan, 3, plan.get(2).x, plan.get(2).y, Double.NaN).kind);
+    }
+
+    @Test
+    public void theRotatedFootprintAtNinetyDegreesSwapsLengthAndWidth() {
+        // C4 R4 under the HIVE (x 11.4): facing 0 the front reaches x 21.26; facing 90 deg it reaches only 19.5
+        double x = 13.0, y = 11.75;
+        assertEquals("HIVE leg", TourPlan.problem(x, y, true));
+        assertNull(TourPlan.problem(x, y, Math.PI / 2, true));
+    }
+
+    @Test
+    public void startsAndEndsAtTheMiddleOfOurWall() {        List<TourPlan.Stop> plan = TourPlan.plan();
         TourPlan.Stop home = plan.get(plan.size() - 1);
         assertEquals(TourPlan.startX() + TourPlan.HOME_GAP_IN, home.x, 1e-9);
         assertEquals(0.0, home.y, 1e-9);

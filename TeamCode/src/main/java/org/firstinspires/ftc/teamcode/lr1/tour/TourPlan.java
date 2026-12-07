@@ -65,15 +65,30 @@ public final class TourPlan {
 
     /** footprint problem at a centre position (heading 0), null = clear; the walls only when checkWalls */
     public static String problem(double cx, double cy, boolean checkWalls) {
-        double x0 = cx - REAR_IN, x1 = cx + FRONT_IN, y0 = cy - HALF_W_IN, y1 = cy + HALF_W_IN;
-        if (checkWalls && (x0 < -WALL + WALL_GAP_IN - 1e-9 || x1 > WALL - WALL_GAP_IN + 1e-9
-                || y0 < -WALL + WALL_GAP_IN - 1e-9 || y1 > WALL - WALL_GAP_IN + 1e-9)) {
-            return "too close to a wall";
+        return problem(cx, cy, 0, checkWalls);
+    }
+
+    /** footprint problem with the robot turned to {@code h} (rad, CCW, 0 = facing +x), null = clear */
+    public static String problem(double cx, double cy, double h, boolean checkWalls) {
+        double c = Math.cos(h), sn = Math.sin(h);
+        double[] lu = {FRONT_IN, FRONT_IN, -REAR_IN, -REAR_IN}, lv = {HALF_W_IN, -HALF_W_IN, HALF_W_IN, -HALF_W_IN};
+        double[] wx = new double[4], wy = new double[4];
+        for (int k = 0; k < 4; k++) {
+            wx[k] = cx + lu[k] * c - lv[k] * sn;
+            wy[k] = cy + lu[k] * sn + lv[k] * c;
+        }
+        if (checkWalls) {
+            for (int k = 0; k < 4; k++) {
+                if (Math.abs(wx[k]) > WALL - WALL_GAP_IN + 1e-9 || Math.abs(wy[k]) > WALL - WALL_GAP_IN + 1e-9) {
+                    return "too close to a wall";
+                }
+            }
         }
         for (int s = -1; s <= 1; s += 2) {
             double a = s * LEG_OUTER_X, b = s * (LEG_OUTER_X - LEG_T_IN);
             double lx0 = Math.min(a, b) - LEG_GAP_IN, lx1 = Math.max(a, b) + LEG_GAP_IN;
-            if (x1 > lx0 && x0 < lx1 && y1 > -LEG_HALF_Y - LEG_GAP_IN && y0 < LEG_HALF_Y + LEG_GAP_IN) {
+            double ly0 = -LEG_HALF_Y - LEG_GAP_IN, ly1 = LEG_HALF_Y + LEG_GAP_IN;
+            if (boxesOverlap(wx, wy, c, sn, cx, cy, lx0, lx1, ly0, ly1)) {
                 return "HIVE leg";
             }
         }
@@ -81,12 +96,44 @@ public final class TourPlan {
             if (!p.name().startsWith("FLOWER")) {
                 continue;
             }
-            double nx = Math.max(x0, Math.min(p.x, x1)), ny = Math.max(y0, Math.min(p.y, y1));
-            if (Math.hypot(nx - p.x, ny - p.y) < FLOWER_R_IN + FLOWER_GAP_IN) {
+            double dx = p.x - cx, dy = p.y - cy;
+            double u = dx * c + dy * sn, v = -dx * sn + dy * c;               // the FLOWER in the robot frame
+            double nu = Math.max(-REAR_IN, Math.min(u, FRONT_IN)), nv = Math.max(-HALF_W_IN, Math.min(v, HALF_W_IN));
+            if (Math.hypot(nu - u, nv - v) < FLOWER_R_IN + FLOWER_GAP_IN) {
                 return p.label;
             }
         }
         return null;
+    }
+
+    /** separating-axis test: robot box (corners wx / wy, axes cos / sin h) vs an axis-aligned box; touching = clear */
+    private static boolean boxesOverlap(double[] wx, double[] wy, double c, double sn, double cx, double cy,
+                                        double bx0, double bx1, double by0, double by1) {
+        double rx0 = Double.MAX_VALUE, rx1 = -Double.MAX_VALUE, ry0 = Double.MAX_VALUE, ry1 = -Double.MAX_VALUE;
+        for (int k = 0; k < 4; k++) {
+            rx0 = Math.min(rx0, wx[k]);
+            rx1 = Math.max(rx1, wx[k]);
+            ry0 = Math.min(ry0, wy[k]);
+            ry1 = Math.max(ry1, wy[k]);
+        }
+        if (!(rx1 > bx0 && rx0 < bx1 && ry1 > by0 && ry0 < by1)) {
+            return false;
+        }
+        double[] bx = {bx0, bx1, bx0, bx1}, by = {by0, by0, by1, by1};
+        double[][] axes = {{c, sn}, {-sn, c}};
+        double[][] robot = {{-REAR_IN, FRONT_IN}, {-HALF_W_IN, HALF_W_IN}};
+        for (int ax = 0; ax < 2; ax++) {
+            double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+            for (int k = 0; k < 4; k++) {
+                double proj = (bx[k] - cx) * axes[ax][0] + (by[k] - cy) * axes[ax][1];
+                lo = Math.min(lo, proj);
+                hi = Math.max(hi, proj);
+            }
+            if (!(hi > robot[ax][0] && lo < robot[ax][1])) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -112,52 +159,96 @@ public final class TourPlan {
         return index != 0 && index != size - 1;
     }
 
-    /** null = every point of the straight move (x0, y0) -> (x1, y1) is clear (sampled every 0.25 in) */
+    /** null = every point of the straight move (x0, y0) -> (x1, y1) at heading 0 is clear */
     public static String segmentProblem(double x0, double y0, double x1, double y1, boolean checkWalls) {
-        int n = (int) Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 0.25) + 1;
+        return sweptProblem(x0, y0, 0, x1, y1, 0, checkWalls);
+    }
+
+    /**
+     * null = the footprint is clear all along the straight move (x0, y0) -> (x1, y1) while the heading goes linearly
+     * from h0 to h1 (as Pedro's linear heading interpolation does along a line); sampled every 0.25 in and every 1 deg.
+     */
+    public static String sweptProblem(double x0, double y0, double h0, double x1, double y1, double h1,
+                                      boolean checkWalls) {
+        int n = (int) Math.ceil(Math.max(Math.hypot(x1 - x0, y1 - y0) / 0.25,
+                Math.abs(h1 - h0) / Math.toRadians(1))) + 1;
         for (int k = 0; k <= n; k++) {
-            double x = x0 + (x1 - x0) * k / n, y = y0 + (y1 - y0) * k / n;
-            String p = problem(x, y, checkWalls);
+            double t = (double) k / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, h = h0 + (h1 - h0) * t;
+            String p = problem(x, y, h, checkWalls);
             if (p != null) {
-                return "at (" + String.format("%.1f, %.1f", x, y) + "): " + p;
+                return "at (" + String.format("%.1f, %.1f, %.0f deg", x, y, Math.toDegrees(h)) + "): " + p;
             }
         }
         return null;
     }
 
-    /** the next move: to {@code target}, or {@code blocked} = why no move is safe */
+    /** the turn the tour's follower makes from heading h to heading 0: the short way, as LR1FieldTour does */
+    public static double turnToZero(double h) {
+        return Math.IEEEremainder(0 - h, 2 * Math.PI);
+    }
+
+    /** a heading this close to 0 counts as "facing the HIVE" (no turn in place needed) */
+    public static final double TURN_DONE_RAD = Math.toRadians(2);
+
+    /**
+     * null = the follower's move from (x, y, h) to (tx, ty) - turning h -> 0 the short way along the line - is clear.
+     * Within {@link #TURN_DONE_RAD} of heading 0 it is checked at heading 0: the planner's 2 in gaps are the margin
+     * for that small error, as for the planned route itself.
+     */
+    public static String moveProblem(double x, double y, double h, double tx, double ty, boolean checkWalls) {
+        double h1 = h + turnToZero(h);
+        return sweptProblem(x, y, Math.abs(turnToZero(h)) <= TURN_DONE_RAD ? h1 : h, tx, ty, h1, checkWalls);
+    }
+
+    public enum Kind { GO, TURN, BACK, BLOCKED }
+
+    /** the next move: GO / BACK to {@code target}, TURN in place to heading 0, or BLOCKED ({@code blocked} = why) */
     public static final class Move {
+        public final Kind kind;
         public final Stop target;
-        public final boolean recovery;
         public final String blocked;
 
-        Move(Stop target, boolean recovery, String blocked) {
+        Move(Kind kind, Stop target, String blocked) {
+            this.kind = kind;
             this.target = target;
-            this.recovery = recovery;
             this.blocked = blocked;
+        }
+
+        public boolean recovery() {
+            return kind == Kind.TURN || kind == Kind.BACK;
         }
     }
 
     /**
-     * How to get to stop {@code i} from where the robot REALLY is (x, y) - after a SHORT stop or a STUCK / STOP it is
-     * not on the planned stop, and the planned route was only checked from planned stops. Straight to stop i if that
-     * move is clear; otherwise back to the planned stop i-1 first (recovery) if THAT move is clear; otherwise blocked.
+     * How to get to stop {@code i} from where the robot REALLY is (x, y, heading h in rad) - after a SHORT stop or a
+     * STUCK / STOP it is not on the planned stop, and the planned route was only checked from planned stops at
+     * heading 0. Every option is checked with the swept, turning footprint (the follower turns h -> 0 along the line):
+     * GO straight to stop i if clear; else TURN in place to heading 0 if that is clear and needed; else BACK to the
+     * planned stop i-1 if clear; else BLOCKED. A heading / position that is not a number is BLOCKED.
      */
-    public static Move nextMove(List<Stop> plan, int i, double x, double y) {
+    public static Move nextMove(List<Stop> plan, int i, double x, double y, double h) {
         Stop s = plan.get(i);
-        String p = segmentProblem(x, y, s.x, s.y, wallsChecked(i, plan.size()));
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(h)) {
+            return new Move(Kind.BLOCKED, null, "the pose is not a number");
+        }
+        double h1 = h + turnToZero(h);
+        boolean walls = wallsChecked(i, plan.size());
+        String p = moveProblem(x, y, h, s.x, s.y, walls);
         if (p == null) {
-            return new Move(s, false, null);
+            return new Move(Kind.GO, s, null);
+        }
+        if (Math.abs(turnToZero(h)) > TURN_DONE_RAD && sweptProblem(x, y, h, x, y, h1, walls) == null) {
+            return new Move(Kind.TURN, null, null);
         }
         if (i > 0) {
             Stop back = plan.get(i - 1);
-            if (segmentProblem(x, y, back.x, back.y, wallsChecked(i - 1, plan.size())) == null) {
-                return new Move(back, true, null);
+            if (moveProblem(x, y, h, back.x, back.y, wallsChecked(i - 1, plan.size())) == null) {
+                return new Move(Kind.BACK, back, null);
             }
         }
-        return new Move(null, false, String.format("from (%.1f, %.1f) to %s: %s", x, y, s, p));
+        return new Move(Kind.BLOCKED, null, String.format("from (%.1f, %.1f, %.0f deg) to %s: %s", x, y,
+                Math.toDegrees(h), s, p));
     }
-
     /**
      * The tile order {column, row} (1-based). Consecutive tiles share a row (a FORWARD / BACK move) or a column (a
      * SIDEWAYS move). 6 Dec: LR1 strafes badly under Pedro at low speed, so the tour drives along the rows wherever it

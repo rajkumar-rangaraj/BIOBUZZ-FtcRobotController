@@ -38,7 +38,10 @@ public class LR1FieldTour extends LinearOpMode {
     /** tries to get back onto the planned route before a stop counts as BLOCKED */
     public static final int MAX_RECOVERIES = 2;
 
-    private enum State { DRIVING, PAUSE, DONE, STOPPED, STUCK, BLOCKED }
+    /** a TURN in place (back to heading 0 before a move) must finish within this */
+    public static final double TURN_S = 3.0;
+
+    private enum State { DRIVING, TURNING, PAUSE, DONE, STOPPED, STUCK, BLOCKED }
 
     @Override
     public void runOpMode() {
@@ -91,7 +94,7 @@ public class LR1FieldTour extends LinearOpMode {
         String worstAt = "", blockedWhy = "";
         TourPlan.Stop target = plan.get(0);
         int targetIdx = 0, recoveries = 0;
-        boolean recovering = false;
+        boolean recovering = false, aWas = gamepad1.a;
         double traceT = 0, traceX = TourPlan.startX(), traceY = TourPlan.startY();
         int loopN = 0;
         try {
@@ -102,6 +105,9 @@ public class LR1FieldTour extends LinearOpMode {
                 double x = p.x() - 72, y = p.y() - 72, h = Math.toDegrees(p.heading());
                 TourPlan.Stop s = plan.get(Math.min(i, plan.size() - 1));
                 double errIn = Math.hypot(x - s.x, y - s.y);
+                // A resumes only on a fresh press: holding it through a STOP / STUCK / BLOCKED does nothing
+                boolean aPress = gamepad1.a && !aWas;
+                aWas = gamepad1.a;
 
                 if (gamepad1.b && state != State.STOPPED && state != State.DONE) {
                     state = State.STOPPED;
@@ -109,8 +115,8 @@ public class LR1FieldTour extends LinearOpMode {
                 }
                 boolean pinpointOk = hw.pinpoint != null
                         && hw.pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY
-                        && Double.isFinite(x) && Double.isFinite(y);
-                if (!pinpointOk && (state == State.DRIVING || state == State.PAUSE)) {
+                        && Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(p.heading());
+                if (!pinpointOk && (state == State.DRIVING || state == State.TURNING || state == State.PAUSE)) {
                     state = State.STOPPED;                       // never drive blind
                     stop(follower, hw);
                     log.row(clock.seconds(), i, s.label, s.x, s.y, x, y, h, errIn, "PINPOINT NOT READY");
@@ -118,16 +124,23 @@ public class LR1FieldTour extends LinearOpMode {
                 switch (state) {
                     case DRIVING:
                         if (!started) {
-                            TourPlan.Move m = TourPlan.nextMove(plan, i, x, y);
-                            if (m.blocked != null || (m.recovery && recoveries >= MAX_RECOVERIES)) {
+                            TourPlan.Move m = TourPlan.nextMove(plan, i, x, y, p.heading());
+                            if (m.kind == TourPlan.Kind.BLOCKED || (m.recovery() && recoveries >= MAX_RECOVERIES)) {
                                 state = State.BLOCKED;           // never drive a move the planner did not check
                                 blockedWhy = m.blocked != null ? m.blocked : "could not get back onto the route";
                                 stop(follower, hw);
                                 log.row(clock.seconds(), i, s.label, s.x, s.y, x, y, h, errIn, "BLOCKED");
                                 break;
                             }
-                            recovering = m.recovery;
+                            recovering = m.recovery();
                             recoveries = recovering ? recoveries + 1 : 0;
+                            if (m.kind == TourPlan.Kind.TURN) {
+                                follower.hold(pedro(x, y));       // turn in place to heading 0 (checked clear)
+                                state = State.TURNING;
+                                legT.reset();
+                                log.row(clock.seconds(), i, s.label, s.x, s.y, x, y, h, errIn, "TURN TO 0");
+                                break;
+                            }
                             target = m.target;
                             targetIdx = recovering ? i - 1 : i;
                             // hold heading 0 the short way (the pose heading may read 359 deg, not -1)
@@ -150,8 +163,8 @@ public class LR1FieldTour extends LinearOpMode {
                         if (arrived || v == LegWatch.Verdict.SHORT) {
                             started = false;
                             if (!arrived) {
-                                // Pedro was still braking: hold the stop only if that short move is clear
-                                if (TourPlan.segmentProblem(x, y, target.x, target.y,
+                                // Pedro was still braking: hold the stop only if that short (turning) move is clear
+                                if (TourPlan.moveProblem(x, y, p.heading(), target.x, target.y,
                                         TourPlan.wallsChecked(targetIdx, plan.size())) == null) {
                                     follower.hold(pedro(target.x, target.y));
                                 } else {
@@ -184,6 +197,15 @@ public class LR1FieldTour extends LinearOpMode {
                                     legS, legIn, legIn / legS, legFraction);
                         }
                         break;
+                    case TURNING:
+                        if (Math.abs(TourPlan.turnToZero(p.heading())) <= TourPlan.TURN_DONE_RAD) {
+                            state = State.DRIVING;               // facing the HIVE again: check the move again
+                        } else if (legT.seconds() > TURN_S) {
+                            state = State.STUCK;
+                            stop(follower, hw);
+                            log.row(clock.seconds(), i, s.label, s.x, s.y, x, y, h, errIn, "TURN STUCK");
+                        }
+                        break;
                     case PAUSE:
                         if (legT.seconds() > PAUSE_S) {
                             state = State.DRIVING;
@@ -192,7 +214,7 @@ public class LR1FieldTour extends LinearOpMode {
                     case STUCK:
                     case STOPPED:
                     case BLOCKED:
-                        if (gamepad1.a) {                        // go on from where it is now (checked again)
+                        if (aPress) {                            // go on from where it is now (checked again)
                             state = State.DRIVING;
                             started = false;
                             recoveries = 0;

@@ -90,13 +90,8 @@ public class LR1PedroStrafeTest extends LinearOpMode {
         String abort = null;                 // why the remaining legs were skipped (localization, time-out, B)
         try {
             for (int leg = 0; leg < targets.length && opModeIsActive(); leg++) {
-                follower.update();
-                abort = localizationProblem(pinpoint, follower.pose());
-                if (abort == null && gamepad1.b) {
-                    abort = "B pressed";
-                }
+                abort = step(follower, pinpoint, null);
                 if (abort != null) {
-                    halt(follower);
                     break;
                 }
                 Pose from = follower.pose(), to = targets[leg];
@@ -108,20 +103,13 @@ public class LR1PedroStrafeTest extends LinearOpMode {
                 st.start(t0, from.x(), from.y());
                 boolean pedroDone = false;
                 while (opModeIsActive()) {
-                    follower.update();
+                    abort = step(follower, pinpoint, clock.seconds() - t0 > LEG_TIMEOUT_S
+                            ? names[leg] + " timed out (" + LEG_TIMEOUT_S + " s)" : null);
+                    if (abort != null) {
+                        break;                                // drive already zeroed - no hold, no catch-up
+                    }
                     Pose p = follower.pose();
                     double t = clock.seconds();
-                    abort = localizationProblem(pinpoint, p);
-                    if (abort == null && gamepad1.b) {
-                        abort = "B pressed";
-                    }
-                    if (abort == null && t - t0 > LEG_TIMEOUT_S) {
-                        abort = names[leg] + " timed out (" + LEG_TIMEOUT_S + " s)";
-                    }
-                    if (abort != null) {
-                        halt(follower);                       // zero the drive at once - no hold, no catch-up
-                        break;
-                    }
                     double speed = follower.velocity().linSpeed();
                     st.sample(t, p.x(), p.y(), speed);
                     Map<String, Object> d = follower.drivetrain.debug();
@@ -147,13 +135,8 @@ public class LR1PedroStrafeTest extends LinearOpMode {
                 }
                 double pause = clock.seconds();
                 while (opModeIsActive() && clock.seconds() - pause < PAUSE_S) {
-                    follower.update();                        // Pedro holds the leg's end (its own path end)
-                    abort = localizationProblem(pinpoint, follower.pose());
-                    if (abort == null && gamepad1.b) {
-                        abort = "B pressed";
-                    }
+                    abort = step(follower, pinpoint, null);   // Pedro holds the leg's end (its own path end)
                     if (abort != null) {
-                        halt(follower);
                         break;
                     }
                     show(legs, null, mode, boost, null);
@@ -167,12 +150,34 @@ public class LR1PedroStrafeTest extends LinearOpMode {
                     : LegStats.overall(legs, legSideways);
             while (opModeIsActive()) {
                 show(legs, null, mode, boost, result);
-            }        } finally {
+            }
+        } finally {
             follower.stop();
             follower.drivetrain.stop();
             log.close();
             trace.close();
         }
+    }
+
+    /**
+     * One control step. null = Pedro drove; otherwise the drive is already zeroed and this says why. B and the
+     * deadline are checked BEFORE Pedro writes any power; a fresh Pinpoint read must be READY with a finite pose
+     * before Pedro may drive; the pose Pedro then used is checked again and the drive zeroed at once if it is bad.
+     */
+    private String step(Follower f, GoBildaPinpointDriver pinpoint, String deadline) {
+        String why = gamepad1.b ? "B pressed" : deadline;
+        if (why == null) {
+            f.localizer.update();
+            why = localizationProblem(pinpoint, f.localizer.pose());
+        }
+        if (why == null) {
+            f.update();
+            why = localizationProblem(pinpoint, f.pose());
+        }
+        if (why != null) {
+            halt(f);
+        }
+        return why;
     }
 
     /** null = the Pinpoint is READY and the pose is finite; otherwise why the robot must not drive */
