@@ -35,7 +35,10 @@ public class LR1FieldTour extends LinearOpMode {
      */
     public static final double STUCK_S = 4.0, SHORT_S = 1.5, PROGRESS_IN = 1.0, NEAR_END_IN = 3.0;
 
-    private enum State { DRIVING, PAUSE, DONE, STOPPED, STUCK }
+    /** tries to get back onto the planned route before a stop counts as BLOCKED */
+    public static final int MAX_RECOVERIES = 2;
+
+    private enum State { DRIVING, PAUSE, DONE, STOPPED, STUCK, BLOCKED }
 
     @Override
     public void runOpMode() {
@@ -85,7 +88,10 @@ public class LR1FieldTour extends LinearOpMode {
         State state = State.DRIVING;
         boolean started = false;
         double legX = TourPlan.startX(), legY = TourPlan.startY(), legFraction = SPEED, worstErr = 0;
-        String worstAt = "";
+        String worstAt = "", blockedWhy = "";
+        TourPlan.Stop target = plan.get(0);
+        int targetIdx = 0, recoveries = 0;
+        boolean recovering = false;
         double traceT = 0, traceX = TourPlan.startX(), traceY = TourPlan.startY();
         int loopN = 0;
         try {
@@ -112,46 +118,70 @@ public class LR1FieldTour extends LinearOpMode {
                 switch (state) {
                     case DRIVING:
                         if (!started) {
+                            TourPlan.Move m = TourPlan.nextMove(plan, i, x, y);
+                            if (m.blocked != null || (m.recovery && recoveries >= MAX_RECOVERIES)) {
+                                state = State.BLOCKED;           // never drive a move the planner did not check
+                                blockedWhy = m.blocked != null ? m.blocked : "could not get back onto the route";
+                                stop(follower, hw);
+                                log.row(clock.seconds(), i, s.label, s.x, s.y, x, y, h, errIn, "BLOCKED");
+                                break;
+                            }
+                            recovering = m.recovery;
+                            recoveries = recovering ? recoveries + 1 : 0;
+                            target = m.target;
+                            targetIdx = recovering ? i - 1 : i;
                             // hold heading 0 the short way (the pose heading may read 359 deg, not -1)
                             double h0 = p.heading(), d = Math.IEEEremainder(0 - h0, 2 * Math.PI);
-                            Pose to = pedro(s.x, s.y);
+                            Pose to = pedro(target.x, target.y);
                             legFraction = LR1PedroConstants.legSpeed(SPEED, p, to);   // boost only if SIDEWAYS_BOOST
                             follower.follow(line(p, to).linear(h0, h0 + d)
                                     .with(LR1PedroConstants.foresightConfig.maxPathSpeed.at(legFraction)));
                             started = true;
                             legT.reset();
-                            watch.start(0, errIn);
+                            watch.start(0, Math.hypot(x - target.x, y - target.y));
                             legX = x;
                             legY = y;
                             break;
                         }
                         double legS = legT.seconds(), legIn = Math.hypot(x - legX, y - legY);
-                        LegWatch.Verdict v = watch.update(legS, errIn);
+                        double toTarget = Math.hypot(x - target.x, y - target.y);
+                        LegWatch.Verdict v = watch.update(legS, toTarget);
                         boolean arrived = legS > 0.3 && !follower.isBusy();
                         if (arrived || v == LegWatch.Verdict.SHORT) {
                             started = false;
                             if (!arrived) {
-                                follower.hold(pedro(s.x, s.y));        // Pedro was still braking: hold the stop
+                                // Pedro was still braking: hold the stop only if that short move is clear
+                                if (TourPlan.segmentProblem(x, y, target.x, target.y,
+                                        TourPlan.wallsChecked(targetIdx, plan.size())) == null) {
+                                    follower.hold(pedro(target.x, target.y));
+                                } else {
+                                    stop(follower, hw);
+                                }
                             }
-                            log.row(clock.seconds(), i, s.label, s.x, s.y, x, y, h, errIn,
-                                    arrived ? "ARRIVED" : "SHORT", legS, legIn, legIn / legS, legFraction);
-                            if (s.tile && errIn > worstErr) {
-                                worstErr = errIn;
-                                worstAt = s.label;
-                            }
-                            if (i == plan.size() - 1) {
-                                state = State.DONE;
-                                stop(follower, hw);
+                            log.row(clock.seconds(), i, target.label, target.x, target.y, x, y, h, toTarget,
+                                    (arrived ? "ARRIVED" : "SHORT") + (recovering ? " (back onto the route)" : ""),
+                                    legS, legIn, legIn / legS, legFraction);
+                            if (recovering) {
+                                state = State.DRIVING;           // now try stop i again, from here
                             } else {
-                                state = s.tile ? State.PAUSE : State.DRIVING;
-                                legT.reset();
-                                i++;
+                                if (s.tile && errIn > worstErr) {
+                                    worstErr = errIn;
+                                    worstAt = s.label;
+                                }
+                                if (i == plan.size() - 1) {
+                                    state = State.DONE;
+                                    stop(follower, hw);
+                                } else {
+                                    state = s.tile ? State.PAUSE : State.DRIVING;
+                                    legT.reset();
+                                    i++;
+                                }
                             }
                         } else if (v == LegWatch.Verdict.STUCK) {
                             state = State.STUCK;
                             stop(follower, hw);
-                            log.row(clock.seconds(), i, s.label, s.x, s.y, x, y, h, errIn, "STUCK", legS, legIn,
-                                    legIn / legS, legFraction);
+                            log.row(clock.seconds(), i, target.label, target.x, target.y, x, y, h, toTarget, "STUCK",
+                                    legS, legIn, legIn / legS, legFraction);
                         }
                         break;
                     case PAUSE:
@@ -161,9 +191,11 @@ public class LR1FieldTour extends LinearOpMode {
                         break;
                     case STUCK:
                     case STOPPED:
-                        if (gamepad1.a) {                        // go on from where it is now
+                    case BLOCKED:
+                        if (gamepad1.a) {                        // go on from where it is now (checked again)
                             state = State.DRIVING;
                             started = false;
+                            recoveries = 0;
                         }
                         break;
                     default:
@@ -177,6 +209,9 @@ public class LR1FieldTour extends LinearOpMode {
                 telemetry.addData("Worst tile error", "%.1f in (%s)", worstErr, worstAt);
                 if (state == State.STUCK) {
                     telemetry.addLine("!! STUCK (not 1 in closer in " + STUCK_S + " s). Clear it, then A = go on");
+                } else if (state == State.BLOCKED) {
+                    telemetry.addLine("!! NOT CLEAR from here " + blockedWhy);
+                    telemetry.addLine("Push the robot onto the planned stop by hand, then A = go on");
                 } else if (state == State.STOPPED) {
                     telemetry.addLine("STOPPED (B). A = go on");
                 } else if (state == State.DONE) {

@@ -1,7 +1,10 @@
 package org.firstinspires.ftc.teamcode.lr1.tour;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import org.firstinspires.ftc.teamcode.fieldtour.FieldMap;
@@ -68,6 +71,53 @@ public class TourPlanTest {
         assertTrue("sideways moves: " + sideways, sideways <= 14);
         assertTrue("sideways inches: " + sidewaysIn, sidewaysIn < 400);
         assertTrue("forward moves: " + forward, forward > sideways);
+    }
+
+    @Test
+    public void offTheStopAfterAShortLegGoesBackOntoTheRouteBeforeUnderTheHive() {
+        // review 7 Dec: SHORT near C4 R5 (planned ~(11.35, 35.25)), measured (14.325, 34.869); the straight line to
+        // C4 R4 puts the front at x ~23.25 while the side is inside |y| < 19.5 - into the HIVE leg band
+        List<TourPlan.Stop> plan = TourPlan.plan();
+        int i = 0;
+        while (!plan.get(i).label.equals("tile C4 R4")) {
+            i++;
+        }
+        TourPlan.Stop prev = plan.get(i - 1);
+        assertEquals("tile C4 R5", prev.label);
+        double x = 14.325, y = 34.869;
+        assertNotNull(TourPlan.segmentProblem(x, y, plan.get(i).x, plan.get(i).y, true));
+        TourPlan.Move m = TourPlan.nextMove(plan, i, x, y);
+        assertNull(m.blocked);
+        assertTrue(m.recovery);
+        assertSame(prev, m.target);
+        TourPlan.Move again = TourPlan.nextMove(plan, i, prev.x, prev.y);
+        assertFalse(again.recovery);
+        assertSame(plan.get(i), again.target);
+    }
+
+    @Test
+    public void noSafeMoveIsBlockedNotDriven() {
+        List<TourPlan.Stop> plan = TourPlan.plan();
+        int i = 0;
+        while (!plan.get(i).label.equals("tile C4 R4")) {
+            i++;
+        }
+        TourPlan.Move m = TourPlan.nextMove(plan, i, 14.3, 15.0);   // the front already in the HIVE leg band
+        assertNotNull(m.blocked);
+        assertNull(m.target);
+    }
+
+    @Test
+    public void fromEveryPlannedStopTheNextMoveIsTheStraightPlannedLeg() {
+        List<TourPlan.Stop> plan = TourPlan.plan();
+        double px = TourPlan.startX(), py = TourPlan.startY();
+        for (int i = 0; i < plan.size(); i++) {
+            TourPlan.Move m = TourPlan.nextMove(plan, i, px, py);
+            assertFalse(plan.get(i).toString(), m.recovery);
+            assertSame(plan.get(i), m.target);
+            px = plan.get(i).x;
+            py = plan.get(i).y;
+        }
     }
 
     @Test

@@ -97,19 +97,65 @@ public final class TourPlan {
         double px = startX(), py = startY();
         for (int i = 0; i < stops.size(); i++) {
             Stop s = stops.get(i);
-            boolean endLeg = i == 0 || i == stops.size() - 1;
-            int n = (int) Math.ceil(Math.hypot(s.x - px, s.y - py) / 0.25) + 1;
-            for (int k = 0; k <= n; k++) {
-                double x = px + (s.x - px) * k / n, y = py + (s.y - py) * k / n;
-                String p = problem(x, y, !endLeg);
-                if (p != null) {
-                    return "leg to " + s + " at (" + String.format("%.1f, %.1f", x, y) + "): " + p;
-                }
+            String p = segmentProblem(px, py, s.x, s.y, wallsChecked(i, stops.size()));
+            if (p != null) {
+                return "leg to " + s + " " + p;
             }
             px = s.x;
             py = s.y;
         }
         return null;
+    }
+
+    /** the walls count for every leg except the first (off the start wall) and the last (home) */
+    public static boolean wallsChecked(int index, int size) {
+        return index != 0 && index != size - 1;
+    }
+
+    /** null = every point of the straight move (x0, y0) -> (x1, y1) is clear (sampled every 0.25 in) */
+    public static String segmentProblem(double x0, double y0, double x1, double y1, boolean checkWalls) {
+        int n = (int) Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 0.25) + 1;
+        for (int k = 0; k <= n; k++) {
+            double x = x0 + (x1 - x0) * k / n, y = y0 + (y1 - y0) * k / n;
+            String p = problem(x, y, checkWalls);
+            if (p != null) {
+                return "at (" + String.format("%.1f, %.1f", x, y) + "): " + p;
+            }
+        }
+        return null;
+    }
+
+    /** the next move: to {@code target}, or {@code blocked} = why no move is safe */
+    public static final class Move {
+        public final Stop target;
+        public final boolean recovery;
+        public final String blocked;
+
+        Move(Stop target, boolean recovery, String blocked) {
+            this.target = target;
+            this.recovery = recovery;
+            this.blocked = blocked;
+        }
+    }
+
+    /**
+     * How to get to stop {@code i} from where the robot REALLY is (x, y) - after a SHORT stop or a STUCK / STOP it is
+     * not on the planned stop, and the planned route was only checked from planned stops. Straight to stop i if that
+     * move is clear; otherwise back to the planned stop i-1 first (recovery) if THAT move is clear; otherwise blocked.
+     */
+    public static Move nextMove(List<Stop> plan, int i, double x, double y) {
+        Stop s = plan.get(i);
+        String p = segmentProblem(x, y, s.x, s.y, wallsChecked(i, plan.size()));
+        if (p == null) {
+            return new Move(s, false, null);
+        }
+        if (i > 0) {
+            Stop back = plan.get(i - 1);
+            if (segmentProblem(x, y, back.x, back.y, wallsChecked(i - 1, plan.size())) == null) {
+                return new Move(back, true, null);
+            }
+        }
+        return new Move(null, false, String.format("from (%.1f, %.1f) to %s: %s", x, y, s, p));
     }
 
     /**

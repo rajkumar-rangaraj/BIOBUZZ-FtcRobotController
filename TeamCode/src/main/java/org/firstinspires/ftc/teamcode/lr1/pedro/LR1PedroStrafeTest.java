@@ -4,6 +4,7 @@ import static com.pedropathing.api.Paths.line;
 
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -11,6 +12,7 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,7 +22,8 @@ import java.util.Map;
  * 1-minute check that Pedro STRAFES properly (6 Dec Field Tour: sideways at 0.30 crawled at 2.7 in/s, then stuck).
  * From where the robot stands, Pedro drives at 0.30 of top speed: LEFT 24 in, back RIGHT, FORWARD 24 in, BACK.
  * Each leg: time, distance, average + peak speed, end error, verdict (LegStats) on the screen and in strafetest_*.csv
- * (per-loop trace: strafetrace_*.csv). Needs 3 ft clear on the LEFT and in FRONT. B = stop.
+ * (per-loop trace: strafetrace_*.csv). Needs 3 ft clear on the LEFT and in FRONT. B = stop. A Pinpoint fault, B or an
+ * 8 s leg time-out zeroes the drive at once and skips the remaining legs.
  * INIT default = what the tour + AUTOs use (LR1PedroConstants: hub SPEED CONTROL, no boost) - should PASS.
  * X = RAW power instead (reproduces the 6 Dec SLOW / STALLED sideways), Y = sideways boost on (LegSpeed).
  */
@@ -34,6 +37,7 @@ public class LR1PedroStrafeTest extends LinearOpMode {
     @Override
     public void runOpMode() {
         Follower follower = LR1PedroConstants.createFollower(hardwareMap);
+        GoBildaPinpointDriver pinpoint = hardwareMap.tryGet(GoBildaPinpointDriver.class, LR1Config.PINPOINT);
         VoltageSensor battery = null;
         for (VoltageSensor v : hardwareMap.voltageSensor) {
             battery = v;
@@ -58,6 +62,7 @@ public class LR1PedroStrafeTest extends LinearOpMode {
                 telemetry.addLine("!! Foresight NOT tuned: will not drive");
             }
             telemetry.addData("Battery", "%.2f V", battery == null ? Double.NaN : battery.getVoltage());
+            telemetry.addData("Pinpoint", pinpoint == null ? "MISSING - will not drive" : pinpoint.getDeviceStatus());
             telemetry.update();
             sleep(20);
         }
@@ -82,8 +87,18 @@ public class LR1PedroStrafeTest extends LinearOpMode {
                 "pedroStrafe", "pedroTurn", "busy");
         ElapsedTime clock = new ElapsedTime();
         String mode = raw ? "raw" : "speedControl";
+        String abort = null;                 // why the remaining legs were skipped (localization, time-out, B)
         try {
-            for (int leg = 0; leg < targets.length && opModeIsActive() && !gamepad1.b; leg++) {
+            for (int leg = 0; leg < targets.length && opModeIsActive(); leg++) {
+                follower.update();
+                abort = localizationProblem(pinpoint, follower.pose());
+                if (abort == null && gamepad1.b) {
+                    abort = "B pressed";
+                }
+                if (abort != null) {
+                    halt(follower);
+                    break;
+                }
                 Pose from = follower.pose(), to = targets[leg];
                 double frac = LR1PedroConstants.legSpeed(SPEED, from, to, boost);
                 LegStats st = new LegStats(names[leg], LR1PedroConstants.targetSpeed(frac, from, to));
@@ -92,10 +107,22 @@ public class LR1PedroStrafeTest extends LinearOpMode {
                 double t0 = clock.seconds();
                 st.start(t0, from.x(), from.y());
                 boolean pedroDone = false;
-                while (opModeIsActive() && !gamepad1.b) {
+                while (opModeIsActive()) {
                     follower.update();
                     Pose p = follower.pose();
-                    double t = clock.seconds(), speed = follower.velocity().linSpeed();
+                    double t = clock.seconds();
+                    abort = localizationProblem(pinpoint, p);
+                    if (abort == null && gamepad1.b) {
+                        abort = "B pressed";
+                    }
+                    if (abort == null && t - t0 > LEG_TIMEOUT_S) {
+                        abort = names[leg] + " timed out (" + LEG_TIMEOUT_S + " s)";
+                    }
+                    if (abort != null) {
+                        halt(follower);                       // zero the drive at once - no hold, no catch-up
+                        break;
+                    }
+                    double speed = follower.velocity().linSpeed();
                     st.sample(t, p.x(), p.y(), speed);
                     Map<String, Object> d = follower.drivetrain.debug();
                     trace.row(t, leg, p.x(), p.y(), Math.toDegrees(p.heading()), speed, d.get("forward"),
@@ -104,35 +131,43 @@ public class LR1PedroStrafeTest extends LinearOpMode {
                         pedroDone = true;
                         break;
                     }
-                    if (t - t0 > LEG_TIMEOUT_S) {
-                        break;
-                    }
-                    show(legs, st, mode, boost);
+                    show(legs, st, mode, boost, null);
                 }
                 Pose p = follower.pose();
                 st.finish(clock.seconds(), p.x(), p.y(), pedroDone);
                 legs.add(st);
                 legSideways.add(sideways[leg]);
                 log.row(leg, names[leg], mode, boost, frac, st.targetSpeed, st.seconds(), st.distance(),
-                        st.avgSpeed(), st.peakSpeed(), p.distance(to), Math.toDegrees(p.heading()), st.verdict(),
+                        st.avgSpeed(), st.peakSpeed(), p.distance(to), Math.toDegrees(p.heading()),
+                        abort == null ? st.verdict() : st.verdict() + " - " + abort,
                         battery == null ? Double.NaN : battery.getVoltage());
-                if (!pedroDone) {
-                    follower.hold(to);
+                if (abort != null || !pedroDone) {
+                    halt(follower);
+                    break;
                 }
                 double pause = clock.seconds();
-                while (opModeIsActive() && !gamepad1.b && clock.seconds() - pause < PAUSE_S) {
-                    follower.update();
-                    show(legs, null, mode, boost);
+                while (opModeIsActive() && clock.seconds() - pause < PAUSE_S) {
+                    follower.update();                        // Pedro holds the leg's end (its own path end)
+                    abort = localizationProblem(pinpoint, follower.pose());
+                    if (abort == null && gamepad1.b) {
+                        abort = "B pressed";
+                    }
+                    if (abort != null) {
+                        halt(follower);
+                        break;
+                    }
+                    show(legs, null, mode, boost, null);
+                }
+                if (abort != null) {
+                    break;
                 }
             }
-            follower.stop();
-            follower.drivetrain.stop();
-            String result = LegStats.overall(legs, legSideways);
+            halt(follower);
+            String result = abort != null ? "STOPPED: " + abort + " - remaining legs skipped"
+                    : LegStats.overall(legs, legSideways);
             while (opModeIsActive()) {
-                telemetry.addLine(result);
-                show(legs, null, mode, boost);
-            }
-        } finally {
+                show(legs, null, mode, boost, result);
+            }        } finally {
             follower.stop();
             follower.drivetrain.stop();
             log.close();
@@ -140,7 +175,29 @@ public class LR1PedroStrafeTest extends LinearOpMode {
         }
     }
 
-    private void show(List<LegStats> legs, LegStats running, String mode, boolean boost) {
+    /** null = the Pinpoint is READY and the pose is finite; otherwise why the robot must not drive */
+    private static String localizationProblem(GoBildaPinpointDriver pinpoint, Pose p) {
+        if (pinpoint == null) {
+            return "no Pinpoint '" + LR1Config.PINPOINT + "'";
+        }
+        if (pinpoint.getDeviceStatus() != GoBildaPinpointDriver.DeviceStatus.READY) {
+            return "Pinpoint " + pinpoint.getDeviceStatus();
+        }
+        if (p == null || !Double.isFinite(p.x()) || !Double.isFinite(p.y()) || !Double.isFinite(p.heading())) {
+            return "pose not a number";
+        }
+        return null;
+    }
+
+    private static void halt(Follower f) {
+        f.stop();
+        f.drivetrain.stop();
+    }
+
+    private void show(List<LegStats> legs, LegStats running, String mode, boolean boost, String result) {
+        if (result != null) {
+            telemetry.addLine(result);
+        }
         telemetry.addData("Mode", "%s, sideways boost %s", mode, boost ? "ON" : "OFF");
         for (LegStats s : legs) {
             telemetry.addLine(s.toString());
