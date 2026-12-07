@@ -54,6 +54,19 @@ AutoTune Tests: localization, line, curve, hold. Then **LR1 Pedro Line Test**: 4
 should be < 1 in and < 2 deg. While `FORESIGHT_TUNED = false` the Line Test does not move unless you confirm in INIT
 (hold LB + RB, press Y) - stand by with B. Only then run the LR1 AUTO (it never drives while `FORESIGHT_TUNED = false`).
 
+Then **LR1 Pedro Strafe Test** (needs 3 ft clear LEFT and in FRONT, ~1 min): Pedro at 0.30 drives LEFT 24 in, back,
+FORWARD 24 in, back. Each leg shows time, distance, average / peak speed and OK / SLOW / STALLED (log
+`strafetest_*.csv`, per-loop `strafetrace_*.csv`). Pedro's target at 0.30 is 18 in/s sideways, 23 in/s forward.
+PASS = every leg OK: done within 8 s and peak >= half the target (a 24 in leg in about 2-3 s). INIT: **Y** = sideways
+boost (what the Field Tour + AUTOs use: a sideways leg gets at least `MIN_SIDEWAYS_POWER` = 0.40 Pedro power,
+`LegSpeed`), **X** = hub speed control instead of raw power (comparison only).
+
+**Drive motor mode.** Pedro never sets a motor run mode and the SDK keeps the last OpMode's mode; the LR1 TeleOps
+switch the drive to the hub's speed control. Since 7 Dec `LR1PedroConstants.drivetrain()` sets `DRIVE_RUN_MODE`
+(raw power) every time, so the tuners, the tests, the AUTOs and the Field Tour all drive the same way. If the
+Foresight Tuner was run right after a TeleOp (before 7 Dec) its numbers may come from speed control: re-run step 3
+if the Line Test or Strafe Test now looks different.
+
 ## Where the values go
 
 | What | File / field |

@@ -1,0 +1,156 @@
+package org.firstinspires.ftc.teamcode.lr1.pedro;
+
+import static com.pedropathing.api.Paths.line;
+
+import com.pedropathing.follower.Follower;
+import com.pedropathing.math.Pose;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/*
+ * 1-minute check that Pedro STRAFES properly (6 Dec Field Tour: sideways at 0.30 crawled at 2.7 in/s, then stuck).
+ * From where the robot stands, Pedro drives at 0.30 of top speed: LEFT 24 in, back RIGHT, FORWARD 24 in, BACK.
+ * Each leg: time, distance, average + peak speed, end error, verdict (LegStats) on the screen and in strafetest_*.csv
+ * (per-loop trace: strafetrace_*.csv). Needs 3 ft clear on the LEFT and in FRONT. B = stop.
+ * INIT: X = motor mode (raw power like the tour / AUTOs, or the hub's speed control - for comparison only),
+ *       Y = sideways boost (LegSpeed, as the tour uses it).
+ */
+@TeleOp(name = "LR1 Pedro Strafe Test", group = "LR1 Pedro Tuning")
+public class LR1PedroStrafeTest extends LinearOpMode {
+    public static final double DISTANCE_IN = 24;
+    public static final double SPEED = 0.30;
+    public static final double LEG_TIMEOUT_S = 8.0;
+    public static final double PAUSE_S = 0.5;
+
+    @Override
+    public void runOpMode() {
+        Follower follower = LR1PedroConstants.createFollower(hardwareMap);
+        VoltageSensor battery = null;
+        for (VoltageSensor v : hardwareMap.voltageSensor) {
+            battery = v;
+            break;
+        }
+        boolean hubSpeed = false, boost = false;
+        while (opModeInInit()) {
+            if (gamepad1.xWasPressed()) {
+                hubSpeed = !hubSpeed;
+            }
+            if (gamepad1.yWasPressed()) {
+                boost = !boost;
+            }
+            telemetry.addLine("LR1 Pedro Strafe Test: LEFT 24 in + back, FORWARD 24 in + back at " + SPEED);
+            telemetry.addLine("Needs 3 ft clear on the LEFT and in FRONT. B = stop");
+            telemetry.addData("X  motor mode", hubSpeed ? "HUB SPEED CONTROL (comparison only)"
+                    : "raw power (as the tour + AUTOs)");
+            telemetry.addData("Y  sideways boost", boost
+                    ? "ON (as the tour: min power " + LR1PedroConstants.MIN_SIDEWAYS_POWER + ")"
+                    : "OFF (plain " + SPEED + ", like the 6 Dec tour)");
+            if (!LR1PedroConstants.FORESIGHT_TUNED) {
+                telemetry.addLine("!! Foresight NOT tuned: will not drive");
+            }
+            telemetry.addData("Battery", "%.2f V", battery == null ? Double.NaN : battery.getVoltage());
+            telemetry.update();
+            sleep(20);
+        }
+        if (!opModeIsActive() || !LR1PedroConstants.FORESIGHT_TUNED) {
+            follower.stop();
+            follower.drivetrain.stop();
+            return;
+        }
+        LR1PedroConstants.setDriveRunMode(hardwareMap,
+                hubSpeed ? DcMotor.RunMode.RUN_USING_ENCODER : LR1PedroConstants.DRIVE_RUN_MODE);
+        follower.setPose(Pose.zero());
+        follower.update();
+
+        String[] names = {"LEFT 24 (sideways)", "RIGHT back (sideways)", "FORWARD 24", "BACK"};
+        Pose[] targets = {new Pose(0, DISTANCE_IN, 0), Pose.zero(), new Pose(DISTANCE_IN, 0, 0), Pose.zero()};
+        boolean[] sideways = {true, true, false, false};
+        List<LegStats> legs = new ArrayList<>();
+        List<Boolean> legSideways = new ArrayList<>();
+        CsvLog log = new CsvLog("strafetest", "leg", "name", "mode", "boost", "speedFraction", "targetInS", "seconds",
+                "distanceIn", "avgInS", "peakInS", "endErrIn", "headingDeg", "verdict", "volts");
+        CsvLog trace = new CsvLog("strafetrace", "t", "leg", "x", "y", "headingDeg", "speedInS", "pedroFwd",
+                "pedroStrafe", "pedroTurn", "busy");
+        ElapsedTime clock = new ElapsedTime();
+        String mode = hubSpeed ? "hubSpeed" : "raw";
+        try {
+            for (int leg = 0; leg < targets.length && opModeIsActive() && !gamepad1.b; leg++) {
+                Pose from = follower.pose(), to = targets[leg];
+                double frac = boost ? LR1PedroConstants.legSpeed(SPEED, from, to) : SPEED;
+                LegStats st = new LegStats(names[leg], LR1PedroConstants.targetSpeed(frac, from, to));
+                follower.follow(line(from, to).constant(0)
+                        .with(LR1PedroConstants.foresightConfig.maxPathSpeed.at(frac)));
+                double t0 = clock.seconds();
+                st.start(t0, from.x(), from.y());
+                boolean pedroDone = false;
+                while (opModeIsActive() && !gamepad1.b) {
+                    follower.update();
+                    Pose p = follower.pose();
+                    double t = clock.seconds(), speed = follower.velocity().linSpeed();
+                    st.sample(t, p.x(), p.y(), speed);
+                    Map<String, Object> d = follower.drivetrain.debug();
+                    trace.row(t, leg, p.x(), p.y(), Math.toDegrees(p.heading()), speed, d.get("forward"),
+                            d.get("strafe"), d.get("turn"), follower.isBusy());
+                    if (t - t0 > 0.3 && !follower.isBusy()) {
+                        pedroDone = true;
+                        break;
+                    }
+                    if (t - t0 > LEG_TIMEOUT_S) {
+                        break;
+                    }
+                    show(legs, st, mode, boost);
+                }
+                Pose p = follower.pose();
+                st.finish(clock.seconds(), p.x(), p.y(), pedroDone);
+                legs.add(st);
+                legSideways.add(sideways[leg]);
+                log.row(leg, names[leg], mode, boost, frac, st.targetSpeed, st.seconds(), st.distance(),
+                        st.avgSpeed(), st.peakSpeed(), p.distance(to), Math.toDegrees(p.heading()), st.verdict(),
+                        battery == null ? Double.NaN : battery.getVoltage());
+                if (!pedroDone) {
+                    follower.hold(to);
+                }
+                double pause = clock.seconds();
+                while (opModeIsActive() && !gamepad1.b && clock.seconds() - pause < PAUSE_S) {
+                    follower.update();
+                    show(legs, null, mode, boost);
+                }
+            }
+            follower.stop();
+            follower.drivetrain.stop();
+            String result = LegStats.overall(legs, legSideways);
+            while (opModeIsActive()) {
+                telemetry.addLine(result);
+                show(legs, null, mode, boost);
+            }
+        } finally {
+            follower.stop();
+            follower.drivetrain.stop();
+            log.close();
+            trace.close();
+        }
+    }
+
+    private void show(List<LegStats> legs, LegStats running, String mode, boolean boost) {
+        telemetry.addData("Mode", "%s, sideways boost %s", mode, boost ? "ON" : "OFF");
+        for (LegStats s : legs) {
+            telemetry.addLine(s.toString());
+        }
+        if (running != null) {
+            telemetry.addLine("driving: " + running.name + String.format("  %.1f s  %.1f in", running.seconds(),
+                    running.distance()));
+        }
+        telemetry.addLine("PASS = each leg OK: done < " + LEG_TIMEOUT_S + " s, peak >= "
+                + (int) (LegStats.SLOW_FRACTION * 100) + "% of target");
+        telemetry.update();
+    }
+}
