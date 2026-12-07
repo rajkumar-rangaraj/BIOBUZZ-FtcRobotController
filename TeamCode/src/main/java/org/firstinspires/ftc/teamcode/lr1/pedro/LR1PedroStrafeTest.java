@@ -41,9 +41,10 @@ public class LR1PedroStrafeTest extends LinearOpMode {
         GoBildaPinpointDriver pinpoint = hardwareMap.tryGet(GoBildaPinpointDriver.class, LR1Config.PINPOINT);
         PinpointLocalizer localizer = LR1PedroConstants.localizer(hardwareMap);
         // Pedro may write power only on a READY Pinpoint + finite pose - judged on the very read it drives on
-        Follower follower = new Follower(localizer, new GatedDrivetrain(LR1PedroConstants.drivetrain(hardwareMap),
-                () -> localizationProblem(pinpoint, localizer.pose()) == null),
-                new Foresight(LR1PedroConstants.foresightConfig));
+        // final gate inside follower.update(): STOP, B, the leg deadline and Pedro's own fresh Pinpoint read
+        gate = new GatedDrivetrain(LR1PedroConstants.drivetrain(hardwareMap),
+                () -> refusal(pinpoint, localizer.pose()));
+        Follower follower = new Follower(localizer, gate, new Foresight(LR1PedroConstants.foresightConfig));
         VoltageSensor battery = null;
         for (VoltageSensor v : hardwareMap.voltageSensor) {
             battery = v;
@@ -91,12 +92,12 @@ public class LR1PedroStrafeTest extends LinearOpMode {
                 "distanceIn", "avgInS", "peakInS", "endErrIn", "headingDeg", "verdict", "volts");
         CsvLog trace = new CsvLog("strafetrace", "t", "leg", "x", "y", "headingDeg", "speedInS", "pedroFwd",
                 "pedroStrafe", "pedroTurn", "busy");
-        ElapsedTime clock = new ElapsedTime();
+        clock.reset();
         String mode = raw ? "raw" : "speedControl";
         String abort = null;                 // why the remaining legs were skipped (localization, time-out, B)
         try {
             for (int leg = 0; leg < targets.length && opModeIsActive(); leg++) {
-                abort = step(follower, pinpoint, null);
+                abort = step(follower, pinpoint);
                 if (abort != null) {
                     break;
                 }
@@ -106,11 +107,12 @@ public class LR1PedroStrafeTest extends LinearOpMode {
                 follower.follow(line(from, to).constant(0)
                         .with(LR1PedroConstants.foresightConfig.maxPathSpeed.at(frac)));
                 double t0 = clock.seconds();
+                legName = names[leg];
+                legDeadline = t0 + LEG_TIMEOUT_S;
                 st.start(t0, from.x(), from.y());
                 boolean pedroDone = false;
                 while (opModeIsActive()) {
-                    abort = step(follower, pinpoint, clock.seconds() - t0 > LEG_TIMEOUT_S
-                            ? names[leg] + " timed out (" + LEG_TIMEOUT_S + " s)" : null);
+                    abort = step(follower, pinpoint);
                     if (abort != null) {
                         break;                                // drive already zeroed - no hold, no catch-up
                     }
@@ -127,8 +129,9 @@ public class LR1PedroStrafeTest extends LinearOpMode {
                     }
                     show(legs, st, mode, boost, null);
                 }
+                legDeadline = Double.POSITIVE_INFINITY;
                 Pose p = follower.pose();
-                st.finish(clock.seconds(), p.x(), p.y(), pedroDone);
+                st.finish(clock.seconds(), p.x(), p.y(), pedroDone);   // a refused tick = not done (no OK)
                 legs.add(st);
                 legSideways.add(sideways[leg]);
                 log.row(leg, names[leg], mode, boost, frac, st.targetSpeed, st.seconds(), st.distance(),
@@ -141,7 +144,7 @@ public class LR1PedroStrafeTest extends LinearOpMode {
                 }
                 double pause = clock.seconds();
                 while (opModeIsActive() && clock.seconds() - pause < PAUSE_S) {
-                    abort = step(follower, pinpoint, null);   // Pedro holds the leg's end (its own path end)
+                    abort = step(follower, pinpoint);          // Pedro holds the leg's end (its own path end)
                     if (abort != null) {
                         break;
                     }
@@ -165,16 +168,35 @@ public class LR1PedroStrafeTest extends LinearOpMode {
         }
     }
 
+    private final ElapsedTime clock = new ElapsedTime();
+    private GatedDrivetrain gate;
+    private double legDeadline = Double.POSITIVE_INFINITY;
+    private String legName = "";
+
+    /** null = Pedro may write power now; otherwise why not (STOP, B, the leg deadline, the localization) */
+    private String refusal(GoBildaPinpointDriver pinpoint, Pose p) {
+        if (isStopRequested()) {
+            return "STOP pressed";
+        }
+        if (gamepad1.b) {
+            return "B pressed";
+        }
+        if (clock.seconds() > legDeadline) {
+            return legName + " timed out (" + LEG_TIMEOUT_S + " s)";
+        }
+        return localizationProblem(pinpoint, p);
+    }
+
     /**
-     * One control step. null = Pedro drove; otherwise the drive is already zeroed and this says why. B and the
-     * deadline are checked BEFORE Pedro writes any power. Inside f.update() the GatedDrivetrain refuses to write
-     * power when Pedro's own localizer read is bad (motors zeroed instead); the same read is checked here after.
+     * One control step. null = Pedro drove; otherwise the drive is already zeroed and this says why. Checked before
+     * Pedro runs, again inside f.update() by the GatedDrivetrain right before it would write power (on Pedro's own
+     * fresh Pinpoint read - a refusal zeroes the motors and is reported here), and once more after.
      */
-    private String step(Follower f, GoBildaPinpointDriver pinpoint, String deadline) {
-        String why = gamepad1.b ? "B pressed" : deadline;
+    private String step(Follower f, GoBildaPinpointDriver pinpoint) {
+        String why = refusal(pinpoint, f.pose());
         if (why == null) {
             f.update();
-            why = localizationProblem(pinpoint, f.pose());
+            why = gate.refused() != null ? gate.refused() : refusal(pinpoint, f.pose());
         }
         if (why != null) {
             halt(f);

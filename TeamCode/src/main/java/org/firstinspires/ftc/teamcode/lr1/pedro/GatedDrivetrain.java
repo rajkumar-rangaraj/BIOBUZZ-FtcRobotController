@@ -4,36 +4,36 @@ import com.pedropathing.drivetrain.DrivePowers;
 import com.pedropathing.drivetrain.Drivetrain;
 
 import java.util.Map;
-import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
- * A Pedro drivetrain that writes power only while {@code allowed} says so. Follower.update() reads the localizer and
+ * A Pedro drivetrain that writes power only while {@code refusal} returns null (non-null = why not: zero instead). Follower.update() reads the localizer and
  * then calls drive() in the same call, so a gate that looks at that localizer judges the very sample Pedro is about to
  * drive on: a bad read zeroes the motors instead of driving once. stop() always goes through.
  */
 public final class GatedDrivetrain implements Drivetrain {
     private final Drivetrain inner;
-    private final BooleanSupplier allowed;
-    private boolean blocked;
+    private final Supplier<String> refusal;
+    private String refused;
 
-    public GatedDrivetrain(Drivetrain inner, BooleanSupplier allowed) {
+    public GatedDrivetrain(Drivetrain inner, Supplier<String> refusal) {
         this.inner = inner;
-        this.allowed = allowed;
+        this.refusal = refusal;
     }
 
     @Override
     public void drive(DrivePowers powers, boolean manual) {
-        blocked = !allowed.getAsBoolean();
-        if (blocked) {
+        refused = refusal.get();
+        if (refused != null) {
             inner.stop();
         } else {
             inner.drive(powers, manual);
         }
     }
 
-    /** true = the last drive() was refused (motors zeroed) */
-    public boolean blocked() {
-        return blocked;
+    /** why the last drive() was refused (motors zeroed), null = it drove */
+    public String refused() {
+        return refused;
     }
 
     @Override
@@ -43,11 +43,13 @@ public final class GatedDrivetrain implements Drivetrain {
 
     @Override
     public void stop() {
+        refused = null;                                 // stopped on purpose, not refused
         inner.stop();
     }
 
     @Override
     public void stop(boolean brake) {
+        refused = null;
         inner.stop(brake);
     }
 
