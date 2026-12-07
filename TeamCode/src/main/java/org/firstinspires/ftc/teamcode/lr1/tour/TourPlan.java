@@ -13,10 +13,11 @@ import java.util.List;
  *
  * Start: robot BACK against the middle of our alliance wall (y 0), intake facing the HIVE. The robot never turns
  * (heading 0 all the way), so its footprint is a fixed box: intake {@link #FRONT_IN} ahead of the Pinpoint tracking
- * centre, back {@link #REAR_IN} behind, {@link #HALF_W_IN} each side. It visits every tile, column by column (snake),
- * including the 4 under the HIVE: it drives under it between the HIVE frame's end legs (x +-24.75, the open sides).
- * A tile's stop is moved off the tile centre only as far as the walls, a HIVE leg or a FLOWER need. Then it goes home,
- * {@link #HOME_GAP_IN} in front of the start.
+ * centre, back {@link #REAR_IN} behind, {@link #HALF_W_IN} each side. It visits every tile, row by row
+ * ({@link #ROUTE}: mostly forward / back, sideways only between rows), including the 4 under the HIVE: it drives in
+ * under it from the open sides, between the HIVE frame's end legs (x +-24.75). Every move is straight forward / back
+ * or straight sideways. A tile's stop is moved off the tile centre only as far as the walls, a HIVE leg or a FLOWER need.
+ * Then it goes home, {@link #HOME_GAP_IN} in front of the start.
  */
 public final class TourPlan {
     private TourPlan() {
@@ -111,7 +112,22 @@ public final class TourPlan {
         return null;
     }
 
-    /** the tour: off the wall, 36 tiles column by column (snake), home */
+    /**
+     * The tile order {column, row} (1-based). Consecutive tiles share a row (a FORWARD / BACK move) or a column (a
+     * SIDEWAYS move). 6 Dec: LR1 strafes badly under Pedro at low speed, so the tour drives along the rows wherever it
+     * can: rows 1, 2, 5, 6 end to end; rows 3 and 4 are cut by the HIVE end legs (x +-24.75, |y| <= 19.5) into 2 x 2
+     * blocks (left, under the HIVE, right), each entered sideways. 14 sideways moves instead of 37.
+     */
+    static final int[][] ROUTE = {
+            {1, 4}, {2, 4}, {2, 3}, {1, 3}, {1, 2},
+            {1, 1}, {2, 1}, {3, 1}, {4, 1}, {5, 1}, {6, 1},
+            {6, 2}, {5, 2}, {5, 3}, {6, 3}, {6, 4}, {5, 4}, {5, 5}, {6, 5},
+            {6, 6}, {5, 6}, {4, 6}, {3, 6}, {2, 6}, {1, 6},
+            {1, 5}, {2, 5}, {3, 5}, {4, 5},
+            {4, 4}, {3, 4}, {3, 3}, {4, 3},                                      // under the HIVE
+            {4, 2}, {3, 2}, {2, 2}};
+
+    /** the tour: off the wall, 36 tiles row by row ({@link #ROUTE}), home */
     public static List<Stop> plan() {
         List<Stop> out = new ArrayList<>();
         int n = FieldMap.TILES;
@@ -121,22 +137,21 @@ public final class TourPlan {
         }
         out.add(new Stop(col[0], startY(), "off the wall", false));
         double px = col[0], py = startY();
-        for (int c = 0; c < n; c++) {
-            for (int k = 0; k < n; k++) {
-                int r = c % 2 == 0 ? k : n - 1 - k;                      // snake: up, down, up ...
-                double y = rowY(col[c], FieldMap.tileCentreY(r + 1));
-                if (k == 0 && c > 0) {
-                    // column change along the end row: on a y clear for the whole move (FLOWERs at the side walls)
-                    double ty = lineY(py, px, col[c]);
-                    if (Math.abs(ty - py) > 1e-9) {
-                        out.add(new Stop(px, ty, "to the next column", false));
-                    }
-                    out.add(new Stop(col[c], ty, "to column " + (c + 1), false));
-                }
-                out.add(new Stop(col[c], y, "tile C" + (c + 1) + " R" + (r + 1), true));
-                px = col[c];
-                py = y;
+        for (int i = 0; i < ROUTE.length; ) {
+            int r = ROUTE[i][1], j = i;
+            while (j + 1 < ROUTE.length && ROUTE[j + 1][1] == r) {
+                j++;
             }
+            // one y for the whole run along the row, so every move in it is straight forward / back
+            double x0 = col[ROUTE[i][0] - 1], x1 = col[ROUTE[j][0] - 1];
+            double y = lineY(rowY(x0, FieldMap.tileCentreY(r)), x0, x1);
+            for (int k = i; k <= j; k++) {
+                int c = ROUTE[k][0];
+                out.add(new Stop(col[c - 1], y, "tile C" + c + " R" + r, true));
+            }
+            px = x1;
+            py = y;
+            i = j + 1;
         }
         // home: along the last row back to column 1 (clear of the HIVE and the FLOWERs), then to the start
         double hy = lineY(py, px, col[0]);

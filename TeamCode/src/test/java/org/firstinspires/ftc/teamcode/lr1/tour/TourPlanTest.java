@@ -49,6 +49,28 @@ public class TourPlanTest {
     }
 
     @Test
+    public void everyMoveIsStraightForwardBackOrSidewaysAndMostAreForward() {
+        double px = TourPlan.startX(), py = TourPlan.startY(), sidewaysIn = 0;
+        int sideways = 0, forward = 0;
+        for (TourPlan.Stop s : TourPlan.plan()) {
+            double dx = s.x - px, dy = s.y - py;
+            assertTrue("diagonal move to " + s, Math.abs(dx) < 1e-9 || Math.abs(dy) < 1e-9);
+            if (Math.abs(dy) > 1e-9) {
+                sideways++;
+                sidewaysIn += Math.abs(dy);
+            } else if (Math.abs(dx) > 1e-9) {
+                forward++;
+            }
+            px = s.x;
+            py = s.y;
+        }
+        // the column-by-column tour had 37 sideways moves (~820 in)
+        assertTrue("sideways moves: " + sideways, sideways <= 14);
+        assertTrue("sideways inches: " + sidewaysIn, sidewaysIn < 400);
+        assertTrue("forward moves: " + forward, forward > sideways);
+    }
+
+    @Test
     public void startsAndEndsAtTheMiddleOfOurWall() {
         List<TourPlan.Stop> plan = TourPlan.plan();
         TourPlan.Stop home = plan.get(plan.size() - 1);

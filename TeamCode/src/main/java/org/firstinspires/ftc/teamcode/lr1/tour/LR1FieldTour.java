@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.lr1.tour;
 
 import static com.pedropathing.api.Paths.line;
 
+import com.pedropathing.algorithm.Foresight;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
@@ -15,6 +16,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.pedro.LR1PedroConstants;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * LR1 Field Tour (test only, {@link TourPlan}): Pedro drives LR1 over every tile, under the HIVE too, and back home.
@@ -27,12 +29,19 @@ import java.util.List;
 public class LR1FieldTour extends LinearOpMode {
     public static final double SPEED = 0.30;           // fraction of the tuned top speed
     public static final double PAUSE_S = 0.7;          // at each tile (look at the tile lines)
-    public static final double STUCK_S = 2.0, STUCK_MOVE_IN = 1.0;
+    /** sideways legs get at least LR1PedroConstants.MIN_SIDEWAYS_POWER (6 Dec: 0.30 sideways crawled, then stuck) */
+    public static final boolean SIDEWAYS_BOOST = true;
+    /**
+     * STUCK = not 1 in closer to the stop for 4 s (6 Dec: 1 in in 2 s from a standstill called a slow robot stuck).
+     * Within 3 in of the stop, 1.5 s without getting closer = SHORT: taken as reached (Pedro's braking ran out of push).
+     */
+    public static final double STUCK_S = 4.0, SHORT_S = 1.5, PROGRESS_IN = 1.0, NEAR_END_IN = 3.0;
 
     private enum State { DRIVING, PAUSE, DONE, STOPPED, STUCK }
 
     @Override
     public void runOpMode() {
+        // LR1Hardware FIRST, Pedro LAST: Pedro's motor settings (FLOAT, run mode) must be the last ones written
         LR1Hardware hw = new LR1Hardware(hardwareMap);
         Follower follower = null;
         String err = null;
@@ -66,14 +75,16 @@ public class LR1FieldTour extends LinearOpMode {
 
         follower.setPose(pedro(TourPlan.startX(), TourPlan.startY()));
         CsvLog trace = new CsvLog("tourtrace", "t", "stop", "state", "busy", "x", "y", "headingDeg", "vx", "vy",
-                "fl", "bl", "fr", "br", "volts");
+                "fl", "bl", "fr", "br", "volts", "pedroFwd", "pedroStrafe", "pedroTurn", "targetVel", "braking",
+                "remainingIn");
         CsvLog log = new CsvLog("tour", "t", "stop", "label", "targetX", "targetY", "x", "y", "headingDeg", "errIn",
-                "state");
-        ElapsedTime clock = new ElapsedTime(), legT = new ElapsedTime(), moveT = new ElapsedTime();
+                "state", "legS", "legIn", "avgInS", "speedFraction");
+        ElapsedTime clock = new ElapsedTime(), legT = new ElapsedTime();
+        LegWatch watch = new LegWatch(STUCK_S, SHORT_S, PROGRESS_IN, NEAR_END_IN);
         int i = 0;
         State state = State.DRIVING;
         boolean started = false;
-        double lastX = TourPlan.startX(), lastY = TourPlan.startY(), worstErr = 0;
+        double legX = TourPlan.startX(), legY = TourPlan.startY(), legFraction = SPEED, worstErr = 0;
         String worstAt = "";
         double traceT = 0, traceX = TourPlan.startX(), traceY = TourPlan.startY();
         int loopN = 0;
@@ -103,16 +114,27 @@ public class LR1FieldTour extends LinearOpMode {
                         if (!started) {
                             // hold heading 0 the short way (the pose heading may read 359 deg, not -1)
                             double h0 = p.heading(), d = Math.IEEEremainder(0 - h0, 2 * Math.PI);
-                            follower.follow(line(p, pedro(s.x, s.y)).linear(h0, h0 + d)
-                                    .with(LR1PedroConstants.foresightConfig.maxPathSpeed.at(SPEED)));
+                            Pose to = pedro(s.x, s.y);
+                            legFraction = SIDEWAYS_BOOST ? LR1PedroConstants.legSpeed(SPEED, p, to) : SPEED;
+                            follower.follow(line(p, to).linear(h0, h0 + d)
+                                    .with(LR1PedroConstants.foresightConfig.maxPathSpeed.at(legFraction)));
                             started = true;
                             legT.reset();
-                            moveT.reset();
-                            lastX = x;
-                            lastY = y;
-                        } else if (legT.seconds() > 0.3 && !follower.isBusy()) {
+                            watch.start(0, errIn);
+                            legX = x;
+                            legY = y;
+                            break;
+                        }
+                        double legS = legT.seconds(), legIn = Math.hypot(x - legX, y - legY);
+                        LegWatch.Verdict v = watch.update(legS, errIn);
+                        boolean arrived = legS > 0.3 && !follower.isBusy();
+                        if (arrived || v == LegWatch.Verdict.SHORT) {
                             started = false;
-                            log.row(clock.seconds(), i, s.label, s.x, s.y, x, y, h, errIn, "ARRIVED");
+                            if (!arrived) {
+                                follower.hold(pedro(s.x, s.y));        // Pedro was still braking: hold the stop
+                            }
+                            log.row(clock.seconds(), i, s.label, s.x, s.y, x, y, h, errIn,
+                                    arrived ? "ARRIVED" : "SHORT", legS, legIn, legIn / legS, legFraction);
                             if (s.tile && errIn > worstErr) {
                                 worstErr = errIn;
                                 worstAt = s.label;
@@ -125,14 +147,11 @@ public class LR1FieldTour extends LinearOpMode {
                                 legT.reset();
                                 i++;
                             }
-                        } else if (Math.hypot(x - lastX, y - lastY) > STUCK_MOVE_IN) {
-                            lastX = x;
-                            lastY = y;
-                            moveT.reset();
-                        } else if (moveT.seconds() > STUCK_S) {
+                        } else if (v == LegWatch.Verdict.STUCK) {
                             state = State.STUCK;
                             stop(follower, hw);
-                            log.row(clock.seconds(), i, s.label, s.x, s.y, x, y, h, errIn, "STUCK");
+                            log.row(clock.seconds(), i, s.label, s.x, s.y, x, y, h, errIn, "STUCK", legS, legIn,
+                                    legIn / legS, legFraction);
                         }
                         break;
                     case PAUSE:
@@ -157,7 +176,7 @@ public class LR1FieldTour extends LinearOpMode {
                 telemetry.addData("Pinpoint", pinpointOk ? "READY" : "NOT READY - stopped");
                 telemetry.addData("Worst tile error", "%.1f in (%s)", worstErr, worstAt);
                 if (state == State.STUCK) {
-                    telemetry.addLine("!! STUCK (did not move 1 in in 2 s). Clear it, then A = go on");
+                    telemetry.addLine("!! STUCK (not 1 in closer in " + STUCK_S + " s). Clear it, then A = go on");
                 } else if (state == State.STOPPED) {
                     telemetry.addLine("STOPPED (B). A = go on");
                 } else if (state == State.DONE) {
@@ -169,11 +188,15 @@ public class LR1FieldTour extends LinearOpMode {
                 }
                 telemetry.update();
                 double now = clock.seconds(), dt = now - traceT;
+                Map<String, Object> drive = follower.drivetrain.debug();
+                Foresight fs = follower.algorithm() instanceof Foresight ? (Foresight) follower.algorithm() : null;
                 if (dt > 0) {
                     trace.row(now, i, state, follower.isBusy(), x, y, h, (x - traceX) / dt, (y - traceY) / dt,
                             hw.fl == null ? 0 : hw.fl.getPower(), hw.bl == null ? 0 : hw.bl.getPower(),
                             hw.fr == null ? 0 : hw.fr.getPower(), hw.br == null ? 0 : hw.br.getPower(),
-                            loopN++ % 20 == 0 ? hw.volts() : Double.NaN);
+                            loopN++ % 20 == 0 ? hw.volts() : Double.NaN, num(drive, "forward"),
+                            num(drive, "strafe"), num(drive, "turn"), fs == null ? Double.NaN : fs.targetVelocity(),
+                            fs != null && fs.isBraking(), follower.following() ? follower.remainingDistance() : 0);
                 }
                 traceT = now;
                 traceX = x;
@@ -192,6 +215,11 @@ public class LR1FieldTour extends LinearOpMode {
         for (DcMotorEx m : new DcMotorEx[]{hw.fl, hw.bl, hw.fr, hw.br}) {
             LR1Hardware.power(m, 0);
         }
+    }
+
+    private static double num(Map<String, Object> m, String key) {
+        Object o = m.get(key);
+        return o instanceof Number ? ((Number) o).doubleValue() : Double.NaN;
     }
 
     private static Pose pedro(double x, double y) {
