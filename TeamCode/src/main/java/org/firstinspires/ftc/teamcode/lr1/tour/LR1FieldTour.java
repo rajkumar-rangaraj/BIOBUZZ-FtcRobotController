@@ -65,6 +65,8 @@ public class LR1FieldTour extends LinearOpMode {
         }
 
         follower.setPose(pedro(TourPlan.startX(), TourPlan.startY()));
+        CsvLog trace = new CsvLog("tourtrace", "t", "stop", "state", "busy", "x", "y", "headingDeg", "vx", "vy",
+                "fl", "bl", "fr", "br", "volts");
         CsvLog log = new CsvLog("tour", "t", "stop", "label", "targetX", "targetY", "x", "y", "headingDeg", "errIn",
                 "state");
         ElapsedTime clock = new ElapsedTime(), legT = new ElapsedTime(), moveT = new ElapsedTime();
@@ -73,6 +75,8 @@ public class LR1FieldTour extends LinearOpMode {
         boolean started = false;
         double lastX = TourPlan.startX(), lastY = TourPlan.startY(), worstErr = 0;
         String worstAt = "";
+        double traceT = 0, traceX = TourPlan.startX(), traceY = TourPlan.startY();
+        int loopN = 0;
         try {
             while (opModeIsActive()) {
                 hw.refresh();
@@ -164,10 +168,21 @@ public class LR1FieldTour extends LinearOpMode {
                     telemetry.addLine("Measure the real gap + offset: the difference = Pedro's drift");
                 }
                 telemetry.update();
+                double now = clock.seconds(), dt = now - traceT;
+                if (dt > 0) {
+                    trace.row(now, i, state, follower.isBusy(), x, y, h, (x - traceX) / dt, (y - traceY) / dt,
+                            hw.fl == null ? 0 : hw.fl.getPower(), hw.bl == null ? 0 : hw.bl.getPower(),
+                            hw.fr == null ? 0 : hw.fr.getPower(), hw.br == null ? 0 : hw.br.getPower(),
+                            loopN++ % 20 == 0 ? hw.volts() : Double.NaN);
+                }
+                traceT = now;
+                traceX = x;
+                traceY = y;
             }
         } finally {
             stop(follower, hw);
             log.close();
+            trace.close();
         }
     }
 
