@@ -159,7 +159,7 @@ public class DriverMapLogic implements TeleOpBrain {
     private FieldConstants.Cell cell = FieldConstants.Cell.AUDIENCE;
     private boolean aimMode = false, slow = false, forceRobotCentric = false, aimed = false, startChord = false;
     private boolean wasHealthy = true, wasInRange = true, packed = false, dpadLatch = false, bChord = false;
-    private boolean backedOff = false, bTap = false, bWasAim = false;
+    private boolean backedOff = false, bTap = false, bWasAim = false, bLong = false, bPoseReset = false;
     /** turret target while aim is off and a B press is unclassified / was long (NaN = HOME) */
     private double turretHoldDeg = Double.NaN;
     private boolean ballAtTop = false, firstDipPending = false, emptyLatch = false, stackMaybe = true;
@@ -353,6 +353,8 @@ public class DriverMapLogic implements TeleOpBrain {
             emptyLatch = false;
             bWasAim = aimMode;
             bTap = true;
+            bLong = false;
+            bPoseReset = false;
             aimMode = false;
             aimGate.reset();
             turretHoldDeg = Double.isFinite(in.turretDeg) ? in.turretDeg : TurretMath.MARK_DEG;
@@ -362,6 +364,7 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         if (bTap && (!live || t - bDownT >= bTapMaxS)) {      // also on the release frame itself
             bTap = false;                                   // a long press / a START chord: no tap action
+            bLong = live;
         }
         if (bTap && !in.b) {
             bTap = false;
@@ -380,6 +383,14 @@ public class DriverMapLogic implements TeleOpBrain {
             o.rumbleMs = Math.max(o.rumbleMs, 300);
             note(t, "POSE RESET: robot on the start mark");
             button("B hold", "POSE RESET: the robot is on the start mark (turret stays - tap B = home)");
+            bPoseReset = true;
+        }
+        if (bLong && !in.b) {
+            bLong = false;                                  // released: say what really happened
+            if (!bPoseReset) {
+                button("B", (bWasAim ? "AIM OFF" : "aim already off") + "; too long for a tap - turret held, pose"
+                        + " not reset (hold STILL 1.5 s to reset, tap < 0.4 s = home + clear faults)");
+            }
         }
         if (live && in.b && !bChord && !robotStill && t - bDownT >= 0.3) {   // a held B, not a tap while driving
             note(t, "B hold: robot moving / turning - pose reset waits until it is STILL");

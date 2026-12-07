@@ -624,4 +624,18 @@ public class DriverMapLogicTest {
         return in;
     }
 
+    @Test
+    public void aLongBWithoutAPoseResetSaysWhatReallyHappened() {
+        DriverMapLogic m = new DriverMapLogic(FieldConstants.Alliance.RED, new TeleOpConfig(),
+                org.firstinspires.ftc.teamcode.lr1.logic.ShotTable.lr1());
+        m.update(sample(0, false));
+        for (double t = 0.02; t < 0.62; t += 0.02) {
+            m.update(sample(t, true));
+        }
+        TeleOpLogic.Outputs o = m.update(sample(0.64, false));
+        assertFalse(o.clearFaults);
+        assertFalse(o.resetPoseToStart);
+        assertTrue(m.lastButton(), m.lastButton().contains("too long for a tap - turret held, pose not reset"));
+    }
+
 }

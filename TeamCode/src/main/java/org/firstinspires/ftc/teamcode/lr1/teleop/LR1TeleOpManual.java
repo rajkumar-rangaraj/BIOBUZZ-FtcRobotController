@@ -135,6 +135,7 @@ public class LR1TeleOpManual extends LinearOpMode {
             if (hw.blocker != null) {
                 hw.blocker.setPosition(out.blockerRetract ? LR1Config.BLOCKER_RETRACT_POS : LR1Config.BLOCKER_BLOCK_POS);
             }
+            logic.blockerWritten(clock.seconds());           // the close settle counts from the real write
 
             // ---------- scoop ----------
             switch (out.scoop) {

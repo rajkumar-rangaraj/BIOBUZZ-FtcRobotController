@@ -224,4 +224,27 @@ public class ManualLogicTest {
         assertTrue("after the settle the shot may start", m.feed.state() != ManualFeed.State.IDLE);
     }
 
+    @Test
+    public void theSettleCountsFromTheRealBlockerWriteNotTheLoopStart() {
+        in.x = true;
+        step();
+        in.x = false;
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        in.rb = true;
+        run(1.0);
+        in.rb = false;
+        for (int i = 0; i < 40 && out.blockerRetract; i++) {
+            step();
+        }
+        double loopT = t - 0.02;
+        m.blockerWritten(loopT + 0.15);                      // a slow loop: CLOSE really went out 150 ms later
+        in.lb = true;
+        while (t < loopT + 0.15 + ManualFeed.CLOSE_S - EPS) {
+            step();
+            assertEquals("no indexer until 0.3 s after the real write", 0, out.indexer, EPS);
+        }
+        run(0.04);
+        assertEquals(-ManualLogic.UNJAM_POWER, out.indexer, EPS);
+    }
+
 }

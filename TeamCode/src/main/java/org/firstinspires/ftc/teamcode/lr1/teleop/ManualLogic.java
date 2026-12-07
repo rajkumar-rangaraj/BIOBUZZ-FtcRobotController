@@ -43,6 +43,7 @@ public class ManualLogic {
     private boolean flywheelOn = false, turretTripped = false, dpadLatch = false, atSpeed = false;
     private boolean dpadForTurret = false, lastDpadDrive = false, lastRetract = false;
     private double closedT = -1e9;
+    private boolean closePending = false;
     private int preset = 0;
     private double turretHighSince = Double.NaN, flyLowSince = Double.NaN, target = 0;
     private String btnKey = null, btnText = "";
@@ -179,7 +180,8 @@ public class ManualLogic {
         feed.update(t, shootHeld, atSpeed);
         // the blocker was just commanded closed: no indexer either way until it has had CLOSE_S to get down
         if (lastRetract && !feed.blockerRetract) {
-            closedT = t;
+            closedT = t;                                    // provisional: blockerWritten() moves it to the real write
+            closePending = true;
         }
         lastRetract = feed.blockerRetract;
         boolean blockerSettling = t - closedT < ManualFeed.CLOSE_S;
@@ -305,6 +307,17 @@ public class ManualLogic {
         lastDpadDrive = dpad;
         last = copy(in);
         return o;
+    }
+
+    /**
+     * The OpMode wrote this loop's blocker command at {@code tWrite} (same clock as Inputs.t, read AFTER the servo
+     * write): a CLOSE's 0.3 s settle counts from then, so a slow loop (the blocker is written last) cannot shorten it.
+     */
+    public void blockerWritten(double tWrite) {
+        if (closePending) {
+            closedT = Math.max(closedT, tWrite);
+            closePending = false;
+        }
     }
 
     /** B / Y: clear the faults; only Y (allowTurret) clears a turret CURRENT TRIP (re-powers the turret) */
