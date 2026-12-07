@@ -14,8 +14,8 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
  */
 @TeleOp(name = "LR1 Kicker Jog (dead space)", group = "LR1 Bench")
 public class LR1BenchKickerJog extends LinearOpMode {
-    /** the same indexer power as MANUAL's shooting feed (ManualFeed.feedPower) */
-    static final double INDEXER_JOG = 0.5;
+    /** 80 %: the same indexer power as the shooting feed (ManualFeed.feedPower, TeleOpConfig.feedIndexerPower) */
+    static final double INDEXER_JOG = 0.8;
 
     @Override
     public void runOpMode() {

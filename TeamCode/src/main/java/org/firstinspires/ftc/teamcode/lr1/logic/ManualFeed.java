@@ -10,7 +10,7 @@ public class ManualFeed {
 
     public static final double BACKOFF_S = 0.15, DWELL_S = 0.40, CLOSE_S = 0.30;
 
-    public double feedPower = 0.5, backoffPower = 0.2, kickerPower = 1.0;
+    public double feedPower = 0.8, backoffPower = 0.2, kickerPower = 1.0;
 
     private State state = State.IDLE;
     private double since = 0;
