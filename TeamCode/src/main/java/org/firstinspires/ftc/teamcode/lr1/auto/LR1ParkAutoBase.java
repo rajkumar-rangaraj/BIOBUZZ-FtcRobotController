@@ -71,6 +71,7 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
         turret = new Turret(hw.turret);
         String pedroProblem = null;
         try {
+            // after LR1Hardware (runOpMode): Pedro's motor settings (FLOAT, run mode) must be the last ones written
             follower = LR1PedroConstants.createFollower(hardwareMap);
         } catch (RuntimeException e) {
             pedroProblem = "Pedro could not start: " + e.getMessage();
@@ -143,6 +144,8 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
         AutoFlow.LocalizationWatch watch = new AutoFlow.LocalizationWatch();
         PoseSession.invalidate("AUTO running");
         if (follower != null) {
+            // again after INIT: nothing may have left the drive on LR1Hardware's raw power (RUN_WITHOUT_ENCODER)
+            LR1PedroConstants.setDriveRunMode(hardwareMap, LR1PedroConstants.DRIVE_RUN_MODE);
             follower.setPose(pedro(startPose));
         }
         log = new CsvLog("park", "t", "step", "leg", "x", "y", "headingDeg", "busy", "health");
@@ -226,7 +229,8 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
     private static Path path(com.pedropathing.math.Pose from, com.pedropathing.math.Pose to) {
         // the short way round: -90 -> 180 deg must turn 90 deg, not 270
         double end = from.heading() + ParkPlan.shortTurnRad(from.heading(), to.heading());
+        double speed = LR1PedroConstants.legSpeed(PARK_SPEED, from, to);
         return line(from, to).linear(from.heading(), end)
-                .with(LR1PedroConstants.foresightConfig.maxPathSpeed.at(PARK_SPEED));
+                .with(LR1PedroConstants.foresightConfig.maxPathSpeed.at(speed));
     }
 }
