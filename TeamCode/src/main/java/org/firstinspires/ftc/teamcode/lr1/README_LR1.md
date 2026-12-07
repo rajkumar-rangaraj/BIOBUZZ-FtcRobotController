@@ -202,16 +202,20 @@ as set for the TeleOp. Log: `/sdcard/lr1/park_*.csv`. VERIFY on the field: both 
 For testing and as a match fallback when the main TeleOp cannot be used (turret not zeroed, Pinpoint / camera / pose
 problem). **No pre-checks**: INIT (shooter pointing to the BACK), PLAY, drive. The main TeleOp is unchanged.
 
+6 Dec: the **same buttons as the Driver Manual** (TeleOp RED / BLUE) wherever MANUAL does the same job. Every loop's
+buttons and outputs are logged to `/sdcard/lr1/manual_*.csv`.
+
 | Gamepad 1 | Does |
 |---|---|
-| left stick / right stick X | drive / turn, robot-centric; hold RB = slow |
-| hold LT / hold LB | collect / eject |
-| A | flywheel on / off; D-pad up / down = NEAR 2600 / MID 2750 / FAR 2880 RPM (speed control) |
-| hold RT | SHOOT: indexer backs off, blocker opens, indexer + kicker feed while the flywheel is at speed; release = stop, blocker closes 0.3 s later (`ManualFeed`) |
-| hold R3 / L3 (stick buttons) | turret right / left (0.25 power), only +-120 deg from where it was at INIT; > 2 A for 0.25 s = trip (B clears); moving it cancels the carried turret zero |
-| hold Y / hold X | indexer pack / reverse (unjam), when not shooting |
-| B | clear shooter / indexer / roller / turret-trip faults |
-| BACK | stop everything (blocker BLOCK) while held |
+| left stick / right stick X | drive / turn, robot-centric; hold L3 = slow |
+| hold RT / hold LT | intake IN / OUT |
+| hold RB | flywheel OFF: indexer IN (store, blocker closed). Flywheel ON: SHOOT - indexer backs off, blocker opens, indexer + kicker feed while the flywheel is at speed; release = stop, blocker closes 0.3 s later (`ManualFeed`) |
+| hold LB | indexer OUT (unjam), when not shooting |
+| X / B | flywheel ON / OFF (B also stops the turret) |
+| A | scoop out / in (PWM off 1.0 s after each move) |
+| tap Y | clear shooter / indexer / roller / turret-trip faults |
+| D-pad up / down (MANUAL only) | NEAR 2600 / MID 2750 / FAR 2880 RPM |
+| hold D-pad right / left (MANUAL only) | turret right / left (0.25 power), only +-120 deg from where it was at INIT; > 2 A for 0.25 s = trip (tap Y clears); moving it cancels the carried turret zero |
 
 ## LR1 TeleOp RED / BLUE (group "LR1") - competition TeleOp
 
