@@ -5,11 +5,14 @@ import com.pedropathing.algorithm.ForesightConfig;
 import com.pedropathing.controllers.Controller;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Matrix;
+import com.pedropathing.math.Pose;
 import com.pedropathing.math.Vector2D;
 import com.pedropathing.revhub.drivetrains.Mecanum;
 import com.pedropathing.revhub.drivetrains.MecanumConfig;
 import com.pedropathing.revhub.localizers.PinpointConfig;
 import com.pedropathing.revhub.localizers.PinpointLocalizer;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
@@ -68,7 +71,10 @@ public final class LR1PedroConstants {
         c.globalDistanceUnit.set(DistanceUnit.INCH);
     });
 
-    /** 5 Dec: LR1 3 Foresight Tuner output (pasted as generated). */
+    /** Foresight coast kV (power per in/s), also used by {@link LegSpeed} */
+    public static final double COAST_KV = 0.01293443759482668;
+
+    /** 5 Dec: LR1 3 Foresight Tuner output (pasted as generated; coast kV = COAST_KV). */
     public static ForesightConfig foresightConfig = new ForesightConfig(c -> {
         Controller primaryForward = Controller.proportional(0.32403438300920256);
         Controller secondaryForward = Controller.proportional(0.11972204616372306);
@@ -78,7 +84,7 @@ public final class LR1PedroConstants {
         c.forwardTranslational.set(Controller.piecewise(secondaryForward).put(2.5, primaryForward));
         c.strafeTranslational.set(Controller.piecewise(secondaryLateral).put(2.5, primaryLateral));
 
-        c.coast.set(Controller.proportionalFeedforward(0.01293443759482668));
+        c.coast.set(Controller.proportionalFeedforward(COAST_KV));
         c.brake.set(Controller.proportionalFeedforward(0.010994271955602677));
 
         c.headingFeedback.set(Controller.proportional(4.440301907920883));
@@ -93,8 +99,47 @@ public final class LR1PedroConstants {
         c.naturalStrafeDeceleration.set(67.74527997201547);      // in/s^2
     });
 
+    /**
+     * Motor mode of the 4 drive motors whenever Pedro drives. Pedro's Mecanum never sets a run mode and the SDK keeps
+     * the last OpMode's mode (DcMotorImpl.resetDeviceConfigurationForOpMode only resets the direction): after an LR1
+     * TeleOp (LR1Hardware.driveSpeedControl = RUN_USING_ENCODER) the Foresight Tuner / Line Test would run under the
+     * hub's speed control while the AUTOs and the Field Tour (LR1Hardware = RUN_WITHOUT_ENCODER) run on raw power.
+     * {@link #drivetrain} now sets this every time so tuning, tests and AUTOs all drive the same way. Raw power is
+     * what Foresight's model (coast kV, natural deceleration, braking) assumes.
+     */
+    public static final DcMotor.RunMode DRIVE_RUN_MODE = DcMotor.RunMode.RUN_WITHOUT_ENCODER;
+
+    /**
+     * A Pedro drive power a mostly-sideways leg must get (see {@link LegSpeed}); 0 = off. 0.40 = the power of the
+     * Foresight Tuner's strafe test. Check with LR1 Pedro Strafe Test (Y in INIT toggles it).
+     */
+    public static final double MIN_SIDEWAYS_POWER = 0.40;
+
+    /** Create LR1Hardware (if used) BEFORE this: Pedro's settings (FLOAT, run mode) must be the last ones written. */
     public static Mecanum drivetrain(HardwareMap h) {
-        return new Mecanum(h, drivetrainConfig);
+        Mecanum m = new Mecanum(h, drivetrainConfig);
+        setDriveRunMode(h, DRIVE_RUN_MODE);
+        return m;
+    }
+
+    public static void setDriveRunMode(HardwareMap h, DcMotor.RunMode mode) {
+        for (String name : new String[]{LR1Config.FL, LR1Config.BL, LR1Config.FR, LR1Config.BR}) {
+            h.get(DcMotorEx.class, name).setMode(mode);
+        }
+    }
+
+    /** speed fraction for a straight leg from -> to: {@code base}, raised for a sideways leg ({@link LegSpeed}) */
+    public static double legSpeed(double base, Pose from, Pose to) {
+        double travel = Math.atan2(to.y() - from.y(), to.x() - from.x()) - from.heading();
+        return LegSpeed.fraction(base, travel, COAST_KV, foresightConfig.maxAchievableForwardVelocity.get(),
+                foresightConfig.maxAchievableStrafeVelocity.get(), MIN_SIDEWAYS_POWER);
+    }
+
+    /** Pedro's target speed (in/s) for that leg at that fraction */
+    public static double targetSpeed(double fraction, Pose from, Pose to) {
+        double travel = Math.atan2(to.y() - from.y(), to.x() - from.x()) - from.heading();
+        return fraction * LegSpeed.topSpeed(travel, foresightConfig.maxAchievableForwardVelocity.get(),
+                foresightConfig.maxAchievableStrafeVelocity.get());
     }
 
     public static PinpointLocalizer localizer(HardwareMap h) {

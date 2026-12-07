@@ -463,7 +463,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
     }
 
     private static Path path(com.pedropathing.math.Pose from, com.pedropathing.math.Pose to) {
+        double speed = LR1PedroConstants.legSpeed(PARK_SPEED, from, to);
         return line(from, to).linear(from.heading(), to.heading())
-                .with(LR1PedroConstants.foresightConfig.maxPathSpeed.at(PARK_SPEED));
+                .with(LR1PedroConstants.foresightConfig.maxPathSpeed.at(speed));
     }
 }
