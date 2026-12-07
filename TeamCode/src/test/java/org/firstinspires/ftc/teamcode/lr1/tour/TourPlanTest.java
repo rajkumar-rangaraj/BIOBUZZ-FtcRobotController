@@ -176,7 +176,25 @@ public class TourPlanTest {
     }
 
     @Test
-    public void startsAndEndsAtTheMiddleOfOurWall() {        List<TourPlan.Stop> plan = TourPlan.plan();
+    public void homeAndDepartureLegsStillCheckThePhysicalWall() {
+        // review round 3: resuming HOME from (-61.51, 10) at 90 deg - at 45 deg a rear corner reaches x ~ -72.89,
+        // past our alliance wall at -70.5; only the 2 in gap is dropped for these legs, never the wall itself
+        List<TourPlan.Stop> plan = TourPlan.plan();
+        int last = plan.size() - 1;
+        TourPlan.Stop home = plan.get(last);
+        assertEquals("HOME", home.label);
+        double x = -61.51, y = 10, h = Math.PI / 2;
+        assertEquals("into our alliance wall", TourPlan.problem(x, y - 5, Math.PI / 4, false));
+        assertNotNull(TourPlan.moveProblem(x, y, h, home.x, home.y, TourPlan.wallsChecked(last, plan.size())));
+        assertNotEquals(TourPlan.Kind.GO, TourPlan.nextMove(plan, last, x, y, h).kind);
+        assertNull(TourPlan.problem(TourPlan.startX(), 0, false));               // the start: back on the wall
+        assertNotNull(TourPlan.problem(TourPlan.startX() - 0.1, 0, false));
+        assertNotNull(TourPlan.problem(0, -TourPlan.WALL + TourPlan.HALF_W_IN + 1, false));   // other walls: 2 in
+    }
+
+    @Test
+    public void startsAndEndsAtTheMiddleOfOurWall() {
+        List<TourPlan.Stop> plan = TourPlan.plan();
         TourPlan.Stop home = plan.get(plan.size() - 1);
         assertEquals(TourPlan.startX() + TourPlan.HOME_GAP_IN, home.x, 1e-9);
         assertEquals(0.0, home.y, 1e-9);

@@ -63,7 +63,10 @@ public final class TourPlan {
         return 0.0;
     }
 
-    /** footprint problem at a centre position (heading 0), null = clear; the walls only when checkWalls */
+    /**
+     * footprint problem at a centre position (heading 0), null = clear. The walls are always checked; checkWalls =
+     * false only drops the 2 in gap at OUR alliance wall (x = -WALL) for the departure and HOME legs.
+     */
     public static String problem(double cx, double cy, boolean checkWalls) {
         return problem(cx, cy, 0, checkWalls);
     }
@@ -77,11 +80,13 @@ public final class TourPlan {
             wx[k] = cx + lu[k] * c - lv[k] * sn;
             wy[k] = cy + lu[k] * sn + lv[k] * c;
         }
-        if (checkWalls) {
-            for (int k = 0; k < 4; k++) {
-                if (Math.abs(wx[k]) > WALL - WALL_GAP_IN + 1e-9 || Math.abs(wy[k]) > WALL - WALL_GAP_IN + 1e-9) {
-                    return "too close to a wall";
-                }
+        double ourWall = -WALL + (checkWalls ? WALL_GAP_IN : 0), far = WALL - WALL_GAP_IN;
+        for (int k = 0; k < 4; k++) {
+            if (wx[k] < ourWall - 1e-9) {
+                return checkWalls ? "too close to a wall" : "into our alliance wall";
+            }
+            if (wx[k] > far + 1e-9 || Math.abs(wy[k]) > far + 1e-9) {
+                return "too close to a wall";
             }
         }
         for (int s = -1; s <= 1; s += 2) {
@@ -138,7 +143,7 @@ public final class TourPlan {
 
     /**
      * null = every point of every leg is clear (sampled every 0.25 in). The first leg (off the start wall) and the
-     * last (home) are not checked against the alliance wall they start / end next to.
+     * last (home) may come right up to our alliance wall (no 2 in gap there), never into it.
      */
     public static String pathProblem(List<Stop> stops) {
         double px = startX(), py = startY();
@@ -154,7 +159,7 @@ public final class TourPlan {
         return null;
     }
 
-    /** the walls count for every leg except the first (off the start wall) and the last (home) */
+    /** the full 2 in wall gap counts for every leg except the first (off the start wall) and the last (home) */
     public static boolean wallsChecked(int index, int size) {
         return index != 0 && index != size - 1;
     }

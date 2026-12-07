@@ -2,8 +2,10 @@ package org.firstinspires.ftc.teamcode.lr1.pedro;
 
 import static com.pedropathing.api.Paths.line;
 
+import com.pedropathing.algorithm.Foresight;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
+import com.pedropathing.revhub.localizers.PinpointLocalizer;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
@@ -36,8 +38,12 @@ public class LR1PedroStrafeTest extends LinearOpMode {
 
     @Override
     public void runOpMode() {
-        Follower follower = LR1PedroConstants.createFollower(hardwareMap);
         GoBildaPinpointDriver pinpoint = hardwareMap.tryGet(GoBildaPinpointDriver.class, LR1Config.PINPOINT);
+        PinpointLocalizer localizer = LR1PedroConstants.localizer(hardwareMap);
+        // Pedro may write power only on a READY Pinpoint + finite pose - judged on the very read it drives on
+        Follower follower = new Follower(localizer, new GatedDrivetrain(LR1PedroConstants.drivetrain(hardwareMap),
+                () -> localizationProblem(pinpoint, localizer.pose()) == null),
+                new Foresight(LR1PedroConstants.foresightConfig));
         VoltageSensor battery = null;
         for (VoltageSensor v : hardwareMap.voltageSensor) {
             battery = v;
@@ -161,15 +167,11 @@ public class LR1PedroStrafeTest extends LinearOpMode {
 
     /**
      * One control step. null = Pedro drove; otherwise the drive is already zeroed and this says why. B and the
-     * deadline are checked BEFORE Pedro writes any power; a fresh Pinpoint read must be READY with a finite pose
-     * before Pedro may drive; the pose Pedro then used is checked again and the drive zeroed at once if it is bad.
+     * deadline are checked BEFORE Pedro writes any power. Inside f.update() the GatedDrivetrain refuses to write
+     * power when Pedro's own localizer read is bad (motors zeroed instead); the same read is checked here after.
      */
     private String step(Follower f, GoBildaPinpointDriver pinpoint, String deadline) {
         String why = gamepad1.b ? "B pressed" : deadline;
-        if (why == null) {
-            f.localizer.update();
-            why = localizationProblem(pinpoint, f.localizer.pose());
-        }
         if (why == null) {
             f.update();
             why = localizationProblem(pinpoint, f.pose());
