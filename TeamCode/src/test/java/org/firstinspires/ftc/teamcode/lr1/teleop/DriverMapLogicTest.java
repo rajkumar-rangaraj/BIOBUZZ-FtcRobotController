@@ -601,4 +601,27 @@ public class DriverMapLogicTest {
         assertTrue(s.runUntil(5, () -> s.logic.gate() == DriverMapLogic.Gate.OPEN));
         assertTrue(s.sim.violations.toString(), s.sim.violations.isEmpty());
     }
+
+    @Test
+    public void aBReleasedJustPastTheTapLimitIsNoTapEvenBetweenSamples() {
+        DriverMapLogic m = new DriverMapLogic(FieldConstants.Alliance.RED, new TeleOpConfig(),
+                org.firstinspires.ftc.teamcode.lr1.logic.ShotTable.lr1());
+        m.update(sample(0, false));
+        m.update(sample(0.02, true));                        // B down
+        assertFalse(m.update(sample(0.41, true)).clearFaults);   // still down at 390 ms
+        TeleOpLogic.Outputs o = m.update(sample(0.43, false));   // up at 410 ms: past the 400 ms limit
+        assertFalse("no tap action", o.clearFaults);
+        assertFalse(m.lastButton(), m.lastButton().contains("faults cleared"));
+        m.update(sample(3.0, true));
+        o = m.update(sample(3.2, false));                    // a real tap still works
+        assertTrue(o.clearFaults);
+    }
+
+    private static TeleOpLogic.Inputs sample(double t, boolean b) {
+        TeleOpLogic.Inputs in = new TeleOpLogic.Inputs();
+        in.t = t;
+        in.b = b;
+        return in;
+    }
+
 }

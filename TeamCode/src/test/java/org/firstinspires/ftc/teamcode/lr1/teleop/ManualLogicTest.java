@@ -197,4 +197,31 @@ public class ManualLogicTest {
             assertFalse(out.blockerRetract);
         }
     }
+
+    @Test
+    public void rbRePressedAtSpeedRightAfterACloseDoesNotReopenTheBlocker() {
+        in.x = true;
+        step();
+        in.x = false;
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        in.rb = true;
+        run(1.0);
+        assertEquals(ManualFeed.State.FEED, m.feed.state());
+        in.rb = false;
+        for (int i = 0; i < 40 && out.blockerRetract; i++) {
+            step();
+        }
+        assertFalse("close commanded", out.blockerRetract);
+        double closeT = t - 0.02;
+        in.rb = true;                                        // re-pressed 20 ms after the close command
+        while (t - closeT < ManualFeed.CLOSE_S - 0.02 - EPS) {
+            step();
+            assertEquals(ManualFeed.State.IDLE, m.feed.state());
+            assertFalse("no reopen while the blocker gets down", out.blockerRetract);
+            assertEquals(0, out.indexer, EPS);
+        }
+        run(0.1);
+        assertTrue("after the settle the shot may start", m.feed.state() != ManualFeed.State.IDLE);
+    }
+
 }

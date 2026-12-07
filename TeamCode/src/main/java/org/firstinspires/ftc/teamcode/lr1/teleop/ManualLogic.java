@@ -172,8 +172,10 @@ public class ManualLogic {
         // RB: SHOOT once the flywheel is ON and at speed (then it keeps going, pausing while the speed is low); before
         // that, and with no shooter / kicker / blocker, RB stores (indexer IN, blocker closed)
         // (a new shoot sequence never starts while the scoop swings; the scoop itself refuses while the feed runs)
+        // ... nor while the blocker is still getting down after a close (no reopen within CLOSE_S of the close command)
+        boolean settlingBefore = t - closedT < ManualFeed.CLOSE_S;
         boolean shootHeld = rb && !lb && flywheelOn && canShoot
-                && (feed.state() != ManualFeed.State.IDLE || (atSpeed && !scoopBusy));
+                && (feed.state() != ManualFeed.State.IDLE || (atSpeed && !scoopBusy && !settlingBefore));
         feed.update(t, shootHeld, atSpeed);
         // the blocker was just commanded closed: no indexer either way until it has had CLOSE_S to get down
         if (lastRetract && !feed.blockerRetract) {

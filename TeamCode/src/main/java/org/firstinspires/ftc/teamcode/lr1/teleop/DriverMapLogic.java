@@ -360,7 +360,7 @@ public class DriverMapLogic implements TeleOpBrain {
             button("B", (bWasAim ? "AIM OFF" : "aim already off") + ", flywheel off | release = turret home + clear"
                     + " faults, HOLD 1.5 s = pose reset");
         }
-        if (bTap && (!live || (in.b && t - bDownT >= bTapMaxS))) {
+        if (bTap && (!live || t - bDownT >= bTapMaxS)) {      // also on the release frame itself
             bTap = false;                                   // a long press / a START chord: no tap action
         }
         if (bTap && !in.b) {
