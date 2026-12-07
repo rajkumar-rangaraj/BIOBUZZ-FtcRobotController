@@ -57,16 +57,19 @@ should be < 1 in and < 2 deg. While `FORESIGHT_TUNED = false` the Line Test does
 Then **LR1 Pedro Strafe Test** (needs 3 ft clear LEFT and in FRONT, ~1 min): Pedro at 0.30 drives LEFT 24 in, back,
 FORWARD 24 in, back. Each leg shows time, distance, average / peak speed and OK / SLOW / STALLED (log
 `strafetest_*.csv`, per-loop `strafetrace_*.csv`). Pedro's target at 0.30 is 18 in/s sideways, 23 in/s forward.
-PASS = every leg OK: done within 8 s and peak >= half the target (a 24 in leg in about 2-3 s). INIT: **Y** = sideways
-boost (what the Field Tour + AUTOs use: a sideways leg gets at least `MIN_SIDEWAYS_POWER` = 0.40 Pedro power,
-`LegSpeed`), **X** = hub speed control instead of raw power (comparison only).
+PASS = every leg OK: done within 8 s and peak >= half the target (sideways >= 9 in/s, forward >= 11.6 in/s; a 24 in
+leg in about 2-3 s). The INIT default is what the Field Tour + AUTOs use (hub speed control, no boost) and should
+PASS. **X** = RAW power instead: reproduces the 6 Dec problem (sideways SLOW / STALLED). **Y** = sideways boost on
+(a sideways leg gets at least `MIN_SIDEWAYS_POWER` = 0.40 Pedro power, `LegSpeed`; off by default,
+`LR1PedroConstants.SIDEWAYS_BOOST`).
 
 **Drive motor mode.** Pedro never sets a motor run mode and the SDK keeps the last OpMode's mode; the LR1 TeleOps
-switch the drive to the hub's speed control. Since 7 Dec `LR1PedroConstants.drivetrain()` sets `DRIVE_RUN_MODE`
-(raw power) every time, so the tuners, the tests, the AUTOs and the Field Tour all drive the same way. If the
-Foresight Tuner was run right after a TeleOp (before 7 Dec) its numbers may come from speed control: re-run step 3
-if the Line Test or Strafe Test now looks different.
-
+switch the drive to the hub's speed control (RUN_USING_ENCODER). The 5 Dec Foresight values were measured that way
+(forward speed per unit power at 0.4 = 77.3 in/s = the full-power top speed: linear, as speed control gives). Since
+7 Dec `LR1PedroConstants.drivetrain()` sets `DRIVE_RUN_MODE` = **RUN_USING_ENCODER** every time - tuners, tests,
+AUTOs and the Field Tour - and the tour + AUTOs set it again after INIT, after `LR1Hardware` (which puts the drive on
+raw power). On raw power Pedro's sideways power at 0.30 (0.23) cannot beat LR1's strafe friction. If you ever
+change `DRIVE_RUN_MODE`, re-run step 3.
 ## Where the values go
 
 | What | File / field |

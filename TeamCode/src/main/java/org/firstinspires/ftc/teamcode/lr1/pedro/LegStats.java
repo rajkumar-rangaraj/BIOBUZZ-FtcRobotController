@@ -94,7 +94,7 @@ public final class LegStats {
         if (bad.length() == 0) {
             return "PASS: Pedro strafes and drives properly";
         }
-        return "FAIL: " + bad + (badSide && !badFwd ? " -> sideways too weak (try Y boost / X hub speed)" : "");
+        return "FAIL: " + bad + (badSide && !badFwd ? " -> sideways too weak (on raw power? else try Y boost)" : "");
     }
 
     @Override

@@ -29,8 +29,6 @@ import java.util.Map;
 public class LR1FieldTour extends LinearOpMode {
     public static final double SPEED = 0.30;           // fraction of the tuned top speed
     public static final double PAUSE_S = 0.7;          // at each tile (look at the tile lines)
-    /** sideways legs get at least LR1PedroConstants.MIN_SIDEWAYS_POWER (6 Dec: 0.30 sideways crawled, then stuck) */
-    public static final boolean SIDEWAYS_BOOST = true;
     /**
      * STUCK = not 1 in closer to the stop for 4 s (6 Dec: 1 in in 2 s from a standstill called a slow robot stuck).
      * Within 3 in of the stop, 1.5 s without getting closer = SHORT: taken as reached (Pedro's braking ran out of push).
@@ -73,6 +71,8 @@ public class LR1FieldTour extends LinearOpMode {
             return;
         }
 
+        // again after INIT: nothing may have left the drive on LR1Hardware's raw power (RUN_WITHOUT_ENCODER)
+        LR1PedroConstants.setDriveRunMode(hardwareMap, LR1PedroConstants.DRIVE_RUN_MODE);
         follower.setPose(pedro(TourPlan.startX(), TourPlan.startY()));
         CsvLog trace = new CsvLog("tourtrace", "t", "stop", "state", "busy", "x", "y", "headingDeg", "vx", "vy",
                 "fl", "bl", "fr", "br", "volts", "pedroFwd", "pedroStrafe", "pedroTurn", "targetVel", "braking",
@@ -115,7 +115,7 @@ public class LR1FieldTour extends LinearOpMode {
                             // hold heading 0 the short way (the pose heading may read 359 deg, not -1)
                             double h0 = p.heading(), d = Math.IEEEremainder(0 - h0, 2 * Math.PI);
                             Pose to = pedro(s.x, s.y);
-                            legFraction = SIDEWAYS_BOOST ? LR1PedroConstants.legSpeed(SPEED, p, to) : SPEED;
+                            legFraction = LR1PedroConstants.legSpeed(SPEED, p, to);   // boost only if SIDEWAYS_BOOST
                             follower.follow(line(p, to).linear(h0, h0 + d)
                                     .with(LR1PedroConstants.foresightConfig.maxPathSpeed.at(legFraction)));
                             started = true;

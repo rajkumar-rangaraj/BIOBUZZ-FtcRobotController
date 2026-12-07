@@ -144,6 +144,8 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
         AutoFlow.LocalizationWatch watch = new AutoFlow.LocalizationWatch();
         PoseSession.invalidate("AUTO running");
         if (follower != null) {
+            // again after INIT: nothing may have left the drive on LR1Hardware's raw power (RUN_WITHOUT_ENCODER)
+            LR1PedroConstants.setDriveRunMode(hardwareMap, LR1PedroConstants.DRIVE_RUN_MODE);
             follower.setPose(pedro(startPose));
         }
         log = new CsvLog("park", "t", "step", "leg", "x", "y", "headingDeg", "busy", "health");

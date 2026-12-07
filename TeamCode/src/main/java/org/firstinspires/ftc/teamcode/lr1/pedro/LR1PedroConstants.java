@@ -104,18 +104,26 @@ public final class LR1PedroConstants {
      * the last OpMode's mode (DcMotorImpl.resetDeviceConfigurationForOpMode only resets the direction): after an LR1
      * TeleOp (LR1Hardware.driveSpeedControl = RUN_USING_ENCODER) the Foresight Tuner / Line Test would run under the
      * hub's speed control while the AUTOs and the Field Tour (LR1Hardware = RUN_WITHOUT_ENCODER) run on raw power.
-     * {@link #drivetrain} now sets this every time so tuning, tests and AUTOs all drive the same way. Raw power is
-     * what Foresight's model (coast kV, natural deceleration, braking) assumes.
+     * {@link #drivetrain} now sets this every time so tuning, tests, AUTOs and the tour all drive the same way.
+     * SPEED CONTROL = what the 5 Dec Foresight values were measured under: the tuner's forward speed per unit power at
+     * 0.4 (77.3 in/s) equals the full-power top speed (77.17) - linear, as the hub's speed loop gives; raw power with
+     * friction would be clearly lower at 0.4. Re-tune if this is ever changed.
      */
-    public static final DcMotor.RunMode DRIVE_RUN_MODE = DcMotor.RunMode.RUN_WITHOUT_ENCODER;
+    public static final DcMotor.RunMode DRIVE_RUN_MODE = DcMotor.RunMode.RUN_USING_ENCODER;
+
+    /** sideways boost ({@link LegSpeed}) for the tour + AUTOs: OFF (speed control needs none); true = enable */
+    public static final boolean SIDEWAYS_BOOST = false;
 
     /**
-     * A Pedro drive power a mostly-sideways leg must get (see {@link LegSpeed}); 0 = off. 0.40 = the power of the
-     * Foresight Tuner's strafe test. Check with LR1 Pedro Strafe Test (Y in INIT toggles it).
+     * When the boost is on: the Pedro drive power a mostly-sideways leg must get (see {@link LegSpeed}). 0.40 = the
+     * power of the Foresight Tuner's strafe test. LR1 Pedro Strafe Test: Y in INIT turns it on.
      */
     public static final double MIN_SIDEWAYS_POWER = 0.40;
 
-    /** Create LR1Hardware (if used) BEFORE this: Pedro's settings (FLOAT, run mode) must be the last ones written. */
+    /**
+     * Sets {@link #DRIVE_RUN_MODE}. Create LR1Hardware (if used) BEFORE this: its RUN_WITHOUT_ENCODER on the drive
+     * motors must be overwritten - Pedro's settings (FLOAT, run mode) must be the last ones written.
+     */
     public static Mecanum drivetrain(HardwareMap h) {
         Mecanum m = new Mecanum(h, drivetrainConfig);
         setDriveRunMode(h, DRIVE_RUN_MODE);
@@ -128,11 +136,15 @@ public final class LR1PedroConstants {
         }
     }
 
-    /** speed fraction for a straight leg from -> to: {@code base}, raised for a sideways leg ({@link LegSpeed}) */
+    /** speed fraction for a straight leg from -> to: {@code base}; raised for a sideways leg if {@link #SIDEWAYS_BOOST} */
     public static double legSpeed(double base, Pose from, Pose to) {
+        return legSpeed(base, from, to, SIDEWAYS_BOOST);
+    }
+
+    public static double legSpeed(double base, Pose from, Pose to, boolean boost) {
         double travel = Math.atan2(to.y() - from.y(), to.x() - from.x()) - from.heading();
         return LegSpeed.fraction(base, travel, COAST_KV, foresightConfig.maxAchievableForwardVelocity.get(),
-                foresightConfig.maxAchievableStrafeVelocity.get(), MIN_SIDEWAYS_POWER);
+                foresightConfig.maxAchievableStrafeVelocity.get(), boost ? MIN_SIDEWAYS_POWER : 0);
     }
 
     /** Pedro's target speed (in/s) for that leg at that fraction */

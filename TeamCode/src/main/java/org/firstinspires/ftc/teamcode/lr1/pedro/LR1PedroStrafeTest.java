@@ -21,8 +21,8 @@ import java.util.Map;
  * From where the robot stands, Pedro drives at 0.30 of top speed: LEFT 24 in, back RIGHT, FORWARD 24 in, BACK.
  * Each leg: time, distance, average + peak speed, end error, verdict (LegStats) on the screen and in strafetest_*.csv
  * (per-loop trace: strafetrace_*.csv). Needs 3 ft clear on the LEFT and in FRONT. B = stop.
- * INIT: X = motor mode (raw power like the tour / AUTOs, or the hub's speed control - for comparison only),
- *       Y = sideways boost (LegSpeed, as the tour uses it).
+ * INIT default = what the tour + AUTOs use (LR1PedroConstants: hub SPEED CONTROL, no boost) - should PASS.
+ * X = RAW power instead (reproduces the 6 Dec SLOW / STALLED sideways), Y = sideways boost on (LegSpeed).
  */
 @TeleOp(name = "LR1 Pedro Strafe Test", group = "LR1 Pedro Tuning")
 public class LR1PedroStrafeTest extends LinearOpMode {
@@ -39,21 +39,21 @@ public class LR1PedroStrafeTest extends LinearOpMode {
             battery = v;
             break;
         }
-        boolean hubSpeed = false, boost = false;
+        boolean raw = false, boost = false;
         while (opModeInInit()) {
             if (gamepad1.xWasPressed()) {
-                hubSpeed = !hubSpeed;
+                raw = !raw;
             }
             if (gamepad1.yWasPressed()) {
                 boost = !boost;
             }
             telemetry.addLine("LR1 Pedro Strafe Test: LEFT 24 in + back, FORWARD 24 in + back at " + SPEED);
             telemetry.addLine("Needs 3 ft clear on the LEFT and in FRONT. B = stop");
-            telemetry.addData("X  motor mode", hubSpeed ? "HUB SPEED CONTROL (comparison only)"
-                    : "raw power (as the tour + AUTOs)");
+            telemetry.addData("X  motor mode", raw ? "RAW POWER (reproduces the 6 Dec problem)"
+                    : "hub speed control (as the tour + AUTOs)");
             telemetry.addData("Y  sideways boost", boost
-                    ? "ON (as the tour: min power " + LR1PedroConstants.MIN_SIDEWAYS_POWER + ")"
-                    : "OFF (plain " + SPEED + ", like the 6 Dec tour)");
+                    ? "ON (min sideways power " + LR1PedroConstants.MIN_SIDEWAYS_POWER + ")"
+                    : "OFF (plain " + SPEED + ", as the tour + AUTOs)");
             if (!LR1PedroConstants.FORESIGHT_TUNED) {
                 telemetry.addLine("!! Foresight NOT tuned: will not drive");
             }
@@ -67,7 +67,7 @@ public class LR1PedroStrafeTest extends LinearOpMode {
             return;
         }
         LR1PedroConstants.setDriveRunMode(hardwareMap,
-                hubSpeed ? DcMotor.RunMode.RUN_USING_ENCODER : LR1PedroConstants.DRIVE_RUN_MODE);
+                raw ? DcMotor.RunMode.RUN_WITHOUT_ENCODER : LR1PedroConstants.DRIVE_RUN_MODE);
         follower.setPose(Pose.zero());
         follower.update();
 
@@ -81,11 +81,11 @@ public class LR1PedroStrafeTest extends LinearOpMode {
         CsvLog trace = new CsvLog("strafetrace", "t", "leg", "x", "y", "headingDeg", "speedInS", "pedroFwd",
                 "pedroStrafe", "pedroTurn", "busy");
         ElapsedTime clock = new ElapsedTime();
-        String mode = hubSpeed ? "hubSpeed" : "raw";
+        String mode = raw ? "raw" : "speedControl";
         try {
             for (int leg = 0; leg < targets.length && opModeIsActive() && !gamepad1.b; leg++) {
                 Pose from = follower.pose(), to = targets[leg];
-                double frac = boost ? LR1PedroConstants.legSpeed(SPEED, from, to) : SPEED;
+                double frac = LR1PedroConstants.legSpeed(SPEED, from, to, boost);
                 LegStats st = new LegStats(names[leg], LR1PedroConstants.targetSpeed(frac, from, to));
                 follower.follow(line(from, to).constant(0)
                         .with(LR1PedroConstants.foresightConfig.maxPathSpeed.at(frac)));

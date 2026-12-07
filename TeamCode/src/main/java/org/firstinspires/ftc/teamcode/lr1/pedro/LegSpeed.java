@@ -11,6 +11,8 @@ package org.firstinspires.ftc.teamcode.lr1.pedro;
  *
  * This raises the fraction of a mostly-sideways leg until Pedro's drive power reaches {@code minSidewaysPower} (the
  * Foresight Tuner's own strafe test ran at 0.40 and moved the robot). Forward / back legs keep {@code base}.
+ * OFF by default (LR1PedroConstants.SIDEWAYS_BOOST): under the hub's speed control (DRIVE_RUN_MODE) the power
+ * sets a wheel SPEED, so friction no longer eats it; the 0.23 above only starves the robot on RAW power.
  */
 public final class LegSpeed {
     private LegSpeed() {

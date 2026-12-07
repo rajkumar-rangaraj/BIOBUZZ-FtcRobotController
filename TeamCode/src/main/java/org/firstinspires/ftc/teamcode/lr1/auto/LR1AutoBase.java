@@ -169,6 +169,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
         boolean drive = follower != null && LR1PedroConstants.FORESIGHT_TUNED;
         PoseSession.invalidate("AUTO running");
         if (follower != null) {
+            // again after INIT: nothing may have left the drive on LR1Hardware's raw power (RUN_WITHOUT_ENCODER)
+            LR1PedroConstants.setDriveRunMode(hardwareMap, LR1PedroConstants.DRIVE_RUN_MODE);
             follower.setPose(pedro(start));
         }
         AutoFlow.Step step = AutoFlow.Step.SPIN_UP;
