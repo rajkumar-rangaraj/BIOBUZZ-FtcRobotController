@@ -85,7 +85,7 @@ public class LR1BenchScoopJog extends LinearOpMode {
                 telemetry.update();
             }
         } finally {
-            hw.stopAll();
+            hw.servoOff(hw.scoop);                         // scoop only: nothing else was touched here
         }
     }
 }

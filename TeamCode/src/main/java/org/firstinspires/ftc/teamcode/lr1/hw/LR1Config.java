@@ -19,7 +19,9 @@ public final class LR1Config {
     public static final String INDEXER = "indexer";  // CH m2 (30 Nov: swapped with the turret), 1150 RPM, BRAKE
     public static final String ROLLERS = "rollers";  // EH m3, 1150 RPM
 
-    // ---- servos (one per 2 A port pair: the other port of the pair stays EMPTY) ----
+    // ---- servos (plan: one per 2 A port pair. 6 Dec AS WIRED: kicker CH s4 + blocker CH s5 SHARE the 4-5 pair (one
+    //      2 A fuse) - bench-check that the blocker holds BLOCK while the kicker runs; if not, move the blocker to CH s2
+    //      and update plannedPort + LR1_full.xml) ----
     public static final String KICKER = "kicker";    // CH s4 (6 Dec, as wired), goBILDA Super Speed in CONTINUOUS mode -> "Continuous Rotation Servo"
     public static final String SCOOP = "scoop";      // EH s3 (6 Dec, as wired), 25-2 position mode -> "Servo"
     public static final String BLOCKER = "blocker";  // CH s5 (6 Dec, as wired), 25-2 position mode -> "Servo"

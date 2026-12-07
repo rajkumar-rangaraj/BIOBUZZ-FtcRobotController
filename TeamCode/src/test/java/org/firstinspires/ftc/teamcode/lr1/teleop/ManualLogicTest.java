@@ -132,4 +132,69 @@ public class ManualLogicTest {
         step();
         assertEquals(ScoopControl.Cmd.STOW, out.scoop);
     }
+
+    @Test
+    public void aDpadHeldForTheTurretNeverDrivesWhenBackIsReleasedFirst() {
+        in.back = true;
+        in.left = true;
+        step();
+        assertEquals(-ManualLogic.TURRET_POWER, out.turretPower, EPS);
+        in.back = false;                                     // BACK let go first, D-pad left still held
+        step();
+        for (double p : out.drive) {
+            assertEquals("no full-speed drive from the turret's D-pad", 0, p, EPS);
+        }
+        assertEquals(0, out.turretPower, EPS);
+        in.left = false;
+        step();
+        in.left = true;                                      // a fresh press drives
+        step();
+        assertEquals(1, Math.abs(out.drive[0]), 1e-6);
+    }
+
+    @Test
+    public void theIndexerWaitsForTheBlockerToCloseAfterAVolley() {
+        in.x = true;
+        step();
+        in.x = false;
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        in.rb = true;
+        run(1.0);
+        assertEquals(ManualFeed.State.FEED, m.feed.state());
+        in.rb = false;
+        in.lb = true;                                        // LB held through the close
+        double closeT = Double.NaN;
+        for (int i = 0; i < 60; i++) {
+            step();
+            if (Double.isNaN(closeT) && !out.blockerRetract) {
+                closeT = t - 0.02;
+            }
+            if (!Double.isNaN(closeT) && t - 0.02 - closeT < ManualFeed.CLOSE_S - EPS) {
+                assertEquals("no indexer while the blocker gets down", 0, out.indexer, EPS);
+            }
+        }
+        assertFalse(Double.isNaN(closeT));
+        assertEquals(-ManualLogic.UNJAM_POWER, out.indexer, EPS);
+    }
+
+    @Test
+    public void noShotStartsWhileTheScoopSwings() {
+        in.x = true;
+        step();
+        in.x = false;
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        step();
+        in.a = true;                                         // scoop OUT
+        step();
+        in.a = false;
+        in.rb = true;
+        for (int i = 0; i < 10; i++) {
+            step();
+            assertTrue(m.scoop.moving());
+            assertEquals(ManualFeed.State.IDLE, m.feed.state());
+            assertEquals(0, out.kicker, EPS);
+            assertEquals(0, out.indexer, EPS);
+            assertFalse(out.blockerRetract);
+        }
+    }
 }

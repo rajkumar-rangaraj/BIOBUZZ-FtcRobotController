@@ -32,13 +32,14 @@ import java.util.Locale;
  * A                             scoop OUT / IN, one press (also while driving; the first press = OUT)
  * X                             AIM MODE ON: flywheel to the table RPM, turret tracks the CELL; the blocker opens by
  *                               itself when aimed + flywheel ready + every shot gate (kicker runs, RB shoots)
- * B tap                         AIM MODE OFF (blocker closes - feed still first; flywheel kept until BLOCKED, then
- *                               off), turret HOME (180) + clear faults
- * HOLD B 1.5 s (alone, still)   RESET POSE: the robot is on the start mark
+ * B press                       AIM MODE OFF (blocker closes - feed still first; flywheel kept until BLOCKED, then
+ *                               off); the turret holds where it is
+ * B released within 0.4 s       turret HOME (180) + clear faults (never a turret CURRENT fault: only Y)
+ * HOLD B 1.5 s (alone, still)   RESET POSE: the robot is on the start mark (a long press has no tap action)
  * START tap (alone, < 1 s)      target CELL AUDIENCE <-> REAR (held longer = nothing)
  * BACK                          field-centric / robot-centric
  * R3                            driver "forward" = where the robot front points now
- * Y                             clear faults
+ * Y                             clear faults (incl. a turret CURRENT fault, TurretFaultClear rules)
  * </pre>
  * Every press is answered on the screen ({@link #lastButton()}): what it did, or exactly why it could not.
  *
@@ -93,6 +94,8 @@ public class DriverMapLogic implements TeleOpBrain {
     public double startTapMaxS = 1.0;
     /** the flywheel counts as "not turning" (shooter not connected?) after this long below 10 % of its command */
     public double flywheelDeadS = 2.0;
+    /** B released within this = a TAP (turret home + clear faults); longer = consumed (pose reset hold) */
+    public double bTapMaxS = 0.4;
     /** every open gate must pass this long in a row before a back-off / opening starts */
     public double gateOkS = 0.15;
     /** the stack counts as back at the kicker this close to where it was before the back-off (ticks) */
@@ -156,7 +159,9 @@ public class DriverMapLogic implements TeleOpBrain {
     private FieldConstants.Cell cell = FieldConstants.Cell.AUDIENCE;
     private boolean aimMode = false, slow = false, forceRobotCentric = false, aimed = false, startChord = false;
     private boolean wasHealthy = true, wasInRange = true, packed = false, dpadLatch = false, bChord = false;
-    private boolean backedOff = false;
+    private boolean backedOff = false, bTap = false, bWasAim = false;
+    /** turret target while aim is off and a B press is unclassified / was long (NaN = HOME) */
+    private double turretHoldDeg = Double.NaN;
     private boolean ballAtTop = false, firstDipPending = false, emptyLatch = false, stackMaybe = true;
     private boolean lastRbFeed = false;
     // a hold control held when the TeleOp starts must be released first
@@ -332,8 +337,10 @@ public class DriverMapLogic implements TeleOpBrain {
             startDownT = Double.NaN;
         }
 
-        // ---------- B: tap = AIM OFF + flywheel off + turret home + clear faults (at once, on the press);
-        // HOLD 1.5 s alone with the robot still = pose on the start mark ----------
+        // ---------- B, classified once: the PRESS = AIM OFF + flywheel off (safe at once; the turret holds where it
+        // is); a SHORT press (released within bTapMaxS) = turret home + clear faults (never a turret CURRENT fault:
+        // only a deliberate Y may re-power the turret); a LONG press is consumed: HOLD 1.5 s alone with the robot
+        // still = pose on the start mark, else nothing ----------
         boolean otherThanB = in.a || in.x || in.y || in.lb || in.rb || in.up || in.down || in.left || in.right
                 || in.back || in.start || in.l3 || in.r3 || in.lt > 0.5 || in.rt > 0.5;
         if (in.b && !last.b) {
@@ -344,15 +351,25 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         if (live && pressed(in.b, last.b)) {
             emptyLatch = false;
-            boolean wasAim = aimMode;
+            bWasAim = aimMode;
+            bTap = true;
             aimMode = false;
             aimGate.reset();
+            turretHoldDeg = Double.isFinite(in.turretDeg) ? in.turretDeg : TurretMath.MARK_DEG;
             o.rumbleMs = Math.max(o.rumbleMs, 150);
-            String cleared = clearFaults(in, o, t, feedHeldNow);
-            String home = in.turretZeroed && (in.turretFault == null || o.clearTurretFault) ? "turret home"
-                    : "turret stays (" + turretWhy(in) + ")";
-            button("B", (wasAim ? "AIM OFF" : "aim already off") + ", flywheel off, " + home + ", " + cleared
-                    + " | HOLD B 1.5 s = pose reset");
+            button("B", (bWasAim ? "AIM OFF" : "aim already off") + ", flywheel off | release = turret home + clear"
+                    + " faults, HOLD 1.5 s = pose reset");
+        }
+        if (bTap && (!live || (in.b && t - bDownT >= bTapMaxS))) {
+            bTap = false;                                   // a long press / a START chord: no tap action
+        }
+        if (bTap && !in.b) {
+            bTap = false;
+            turretHoldDeg = Double.NaN;                     // turret HOME
+            String cleared = clearFaults(in, o, t, feedHeldNow, false);
+            String home = in.turretZeroed && in.turretFault == null ? "turret home"
+                    : "turret stays (" + turretWhy(in) + (in.turretFault != null ? " - Y clears" : "") + ")";
+            button("B", (bWasAim ? "AIM OFF" : "aim already off") + ", flywheel off, " + home + ", " + cleared);
         }
         if (poseHold.update(t, live && in.b && !bChord, robotStill)) {
             o.resetPoseToStart = true;
@@ -362,7 +379,7 @@ public class DriverMapLogic implements TeleOpBrain {
             aimGate.reset();
             o.rumbleMs = Math.max(o.rumbleMs, 300);
             note(t, "POSE RESET: robot on the start mark");
-            button("B hold", "POSE RESET: the robot is on the start mark");
+            button("B hold", "POSE RESET: the robot is on the start mark (turret stays - tap B = home)");
         }
         if (live && in.b && !bChord && !robotStill && t - bDownT >= 0.3) {   // a held B, not a tap while driving
             note(t, "B hold: robot moving / turning - pose reset waits until it is STILL");
@@ -376,6 +393,7 @@ public class DriverMapLogic implements TeleOpBrain {
                 aimGate.reset();
                 o.rumbleMs = Math.max(o.rumbleMs, 150);
             }
+            turretHoldDeg = Double.NaN;
             button("X", "AIM ON");                          // the reason it cannot aim is added every loop
         }
         if (live && pressed(in.rb, last.rb) && rbArmed) {
@@ -404,7 +422,7 @@ public class DriverMapLogic implements TeleOpBrain {
                     + (healthy ? "" : " (no pose yet: ROBOT-centric until the pose is set)"));
         }
         if (live && pressed(in.y, last.y)) {
-            button("Y", clearFaults(in, o, t, feedHeldNow));
+            button("Y", clearFaults(in, o, t, feedHeldNow, true));
         }
         if (dpad && !(last.up || last.down || last.left || last.right)) {
             button("D-pad", "FULL speed drive (release = stop)");
@@ -722,7 +740,8 @@ public class DriverMapLogic implements TeleOpBrain {
                 turretTargetDeg = in.turretDeg <= TurretMath.MARK_DEG ? TurretMath.MIN_DEG : TurretMath.MAX_DEG;
             }
         } else {
-            turretTargetDeg = TurretMath.MARK_DEG;
+            // HOME, except while a B press is not yet classified / after a long B: hold where it is
+            turretTargetDeg = Double.isFinite(turretHoldDeg) ? turretHoldDeg : TurretMath.MARK_DEG;
         }
         o.turretPower = turretOk ? TurretMath.seekPower(in.turretDeg, turretTargetDeg, cfg.turretKp) + ff : 0;
         if (!Double.isFinite(o.turretPower)) {
@@ -1087,9 +1106,9 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         double idx = 0;
         boolean rbFeed = false, holdForBackOff = false;
-        // 6 Dec: storing is a no-turret job - an UNKNOWN turret angle (not configured / not zeroed / fault) does not
-        // stop RB; only a KNOWN angle outside the LOAD RANGE does
-        boolean storeRangeOk = loadRange || !turretOk;
+        // 6 Dec: storing is a no-turret job - an UNKNOWN turret angle (not configured / not zeroed / a fault that voids
+        // the zero) does not stop RB; only a KNOWN angle outside the LOAD RANGE does
+        boolean storeRangeOk = !turretAngleKnown(in) || TurretMath.inLoadRange(in.turretDeg);
         if (gate == Gate.BACK_OFF) {
             idx = backOffVerifying ? 0 : -LR1Config.INDEXER_BACKOFF_POWER;   // round 35: 0 while only verifying
         } else if (gate == Gate.OPEN) {
@@ -1408,7 +1427,8 @@ public class DriverMapLogic implements TeleOpBrain {
     }
 
     /** Y / B: clear the faults; returns what happened (for the "Last button" line) */
-    private String clearFaults(TeleOpLogic.Inputs in, TeleOpLogic.Outputs o, double t, boolean feedHeld) {
+    private String clearFaults(TeleOpLogic.Inputs in, TeleOpLogic.Outputs o, double t, boolean feedHeld,
+                               boolean allowTurret) {
         if (gate != Gate.CLOSED && gate != Gate.FAULT) {
             return "faults not cleared: blocker still open / closing - press again";
         }
@@ -1427,7 +1447,9 @@ public class DriverMapLogic implements TeleOpBrain {
         packed = false;
         resetStuck();
         String res = "faults cleared";
-        if (in.turretFaultKind != TurretGuard.Fault.NONE) {
+        if (in.turretFaultKind != TurretGuard.Fault.NONE && !allowTurret) {
+            res += " (turret fault: tap Y)";               // B never re-powers the turret (TurretFaultClear budget)
+        } else if (in.turretFaultKind != TurretGuard.Fault.NONE) {
             String no = turretClear.refusal(in.turretFaultKind, in.turretZeroTrusted);
             if (no == null) {
                 turretClear.use();
@@ -1490,6 +1512,15 @@ public class DriverMapLogic implements TeleOpBrain {
         return btnKey == null ? "none yet" : btnKey + " -> " + btnText;
     }
 
+    /**
+     * the turret angle is trustworthy (for the LOAD RANGE) - separate from "may aim": a CURRENT fault stops the turret
+     * but keeps a trusted zero; JUMP / LIMIT / ENCODER (zero not trusted) and no zero = unknown
+     */
+    static boolean turretAngleKnown(TeleOpLogic.Inputs in) {
+        return in.turretZeroed && Double.isFinite(in.turretDeg) && (in.turretFault == null
+                || (in.turretFaultKind == TurretGuard.Fault.CURRENT && in.turretZeroTrusted));
+    }
+
     private static String turretWhy(TeleOpLogic.Inputs in) {
         return !in.hasTurret ? "turret not configured" : !in.turretZeroed ? "turret not zeroed"
                 : in.turretFaultKind == TurretGuard.Fault.ENCODER ? "turret encoder not counting - not connected?"
@@ -1505,7 +1536,7 @@ public class DriverMapLogic implements TeleOpBrain {
             r.add("turret not zeroed (INIT: on the mark, HOLD X)");
         } else if (in.turretFault != null) {
             r.add(in.turretFaultKind == TurretGuard.Fault.ENCODER
-                    ? "turret encoder not counting - turret not connected?" : "turret fault (Y / B clears)");
+                    ? "turret encoder not counting - turret not connected?" : "turret fault (Y clears)");
         }
         if (!in.hasShooter) {
             r.add("shooter not configured");
@@ -1630,7 +1661,7 @@ public class DriverMapLogic implements TeleOpBrain {
         if (!gateFault.isEmpty()) {
             w.add("BLOCKER: " + gateFault + " (Y clears)");
         }
-        if (rb && turretOk && !loadRange && in.indexerFault == null) {
+        if (rb && turretAngleKnown(in) && !TurretMath.inLoadRange(in.turretDeg) && in.indexerFault == null) {
             w.add("RB: turret outside the LOAD RANGE (90..270) - indexer holds");
         }
         if (rb && packed) {

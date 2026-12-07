@@ -41,6 +41,8 @@ public class ManualLogic {
     private final TeleOpLogic.Outputs out = new TeleOpLogic.Outputs();
     private TeleOpLogic.Inputs last = null;
     private boolean flywheelOn = false, turretTripped = false, dpadLatch = false, atSpeed = false;
+    private boolean dpadForTurret = false, lastDpadDrive = false, lastRetract = false;
+    private double closedT = -1e9;
     private int preset = 0;
     private double turretHighSince = Double.NaN, flyLowSince = Double.NaN, target = 0;
     private String btnKey = null, btnText = "";
@@ -69,7 +71,15 @@ public class ManualLogic {
         boolean live = !in.start;                          // START + A / B = Driver Station chords
         boolean rt = live && in.rt > 0.5, lt = live && in.lt > 0.5, rb = live && in.rb, lb = live && in.lb;
         boolean turretChord = live && in.back;
-        boolean dpad = live && !turretChord && (in.up || in.down || in.left || in.right);
+        boolean anyDpad = in.up || in.down || in.left || in.right;
+        // a D-pad press used by the turret chord stays the turret's until it is physically released (letting go of
+        // BACK first must not turn a held D-pad left into a full-speed drive)
+        if (!anyDpad) {
+            dpadForTurret = false;
+        } else if (turretChord) {
+            dpadForTurret = true;
+        }
+        boolean dpad = live && !turretChord && !dpadForTurret && anyDpad;
         boolean shooterOk = in.hasShooter && in.shooterFault == null;
         boolean canShoot = shooterOk && in.hasKicker && in.hasBlocker && in.hasIndexer && in.indexerFault == null;
 
@@ -82,10 +92,10 @@ public class ManualLogic {
         if (live && pressed(in.b, last.b)) {
             flywheelOn = false;
             o.rumbleMs = 150;
-            button("B", "flywheel OFF, turret stop, " + clearFaults(o));
+            button("B", "flywheel OFF, turret stop, " + clearFaults(o, false));
         }
         if (live && pressed(in.y, last.y)) {
-            button("Y", clearFaults(o));
+            button("Y", clearFaults(o, true));
         }
         if (live && pressed(in.r3, last.r3)) {
             preset = (preset + 1) % RPM_PRESETS.length;
@@ -102,7 +112,7 @@ public class ManualLogic {
         if (pressed(in.start, last.start)) {
             button("START", "nothing in MANUAL (RED / BLUE: switch the target CELL)");
         }
-        if (dpad && !(last.up || last.down || last.left || last.right)) {
+        if (dpad && (!(last.up || last.down || last.left || last.right) || !lastDpadDrive)) {
             button("D-pad", "FULL speed drive (release = stop)");
         }
 
@@ -161,11 +171,19 @@ public class ManualLogic {
         // ---------- feed / shoot (kicker + indexer FIRST, blocker LAST - the OpMode's write order) ----------
         // RB: SHOOT once the flywheel is ON and at speed (then it keeps going, pausing while the speed is low); before
         // that, and with no shooter / kicker / blocker, RB stores (indexer IN, blocker closed)
-        boolean shootHeld = rb && !lb && flywheelOn && canShoot && (atSpeed || feed.state() != ManualFeed.State.IDLE);
+        // (a new shoot sequence never starts while the scoop swings; the scoop itself refuses while the feed runs)
+        boolean shootHeld = rb && !lb && flywheelOn && canShoot
+                && (feed.state() != ManualFeed.State.IDLE || (atSpeed && !scoopBusy));
         feed.update(t, shootHeld, atSpeed);
+        // the blocker was just commanded closed: no indexer either way until it has had CLOSE_S to get down
+        if (lastRetract && !feed.blockerRetract) {
+            closedT = t;
+        }
+        lastRetract = feed.blockerRetract;
+        boolean blockerSettling = t - closedT < ManualFeed.CLOSE_S;
         double idx = feed.indexer;
         if (feed.state() == ManualFeed.State.IDLE) {
-            idx = rb && !lb ? PACK_POWER : lb && !rb ? -UNJAM_POWER : 0;
+            idx = blockerSettling ? 0 : rb && !lb ? PACK_POWER : lb && !rb ? -UNJAM_POWER : 0;
         }
         boolean idxOk = in.hasIndexer && in.indexerFault == null;
         if (!idxOk || scoopBusy) {
@@ -173,7 +191,7 @@ public class ManualLogic {
         }
         o.indexer = idx;
         o.readIndexerAmps = idx != 0;
-        o.kicker = in.hasKicker ? feed.kicker : 0;
+        o.kicker = in.hasKicker && !scoopBusy ? feed.kicker : 0;
         o.blockerRetract = feed.blockerRetract;
 
         // ---------- collector ----------
@@ -205,7 +223,7 @@ public class ManualLogic {
         o.readTurretAmps = tp != 0;
         if (turretAsked) {
             button("BACK + D-pad", !in.hasTurret ? "can't: turret not configured" : turretTripped
-                    ? "can't: turret CURRENT TRIP - tap Y or B" : tp == 0 ? String.format(Locale.US,
+                    ? "can't: turret CURRENT TRIP - tap Y" : tp == 0 ? String.format(Locale.US,
                     "can't: turret at the +-%.0f deg limit (cable loop)", TURRET_RANGE_DEG)
                     : String.format(Locale.US, "turret %s, %+.0f deg from INIT", tp > 0 ? "RIGHT" : "LEFT", rel));
         }
@@ -231,7 +249,7 @@ public class ManualLogic {
         if (lb && !rb && ("LB".equals(btnKey) || !last.lb)) {
             button("LB", !in.hasIndexer ? "can't: indexer not configured" : in.indexerFault != null
                     ? "can't: indexer JAM - release LB, tap Y or B" : scoopBusy ? "waits: scoop moving"
-                    : idx < 0 ? "indexer OUT" : "waits: blocker closing");
+                    : idx < 0 ? "indexer OUT" : blockerSettling ? "waits: blocker just closed" : "waits: blocker closing");
         }
         if (rb && ("RB".equals(btnKey) || !last.rb)) {
             String s;
@@ -256,7 +274,8 @@ public class ManualLogic {
                         s = "waits: blocker closing";
                         break;
                     default:
-                        s = "indexer IN (store)" + (!flywheelOn ? " - X = flywheel ON to shoot"
+                        s = (blockerSettling ? "waits: blocker just closed" : "indexer IN (store)")
+                                + (!flywheelOn ? " - X = flywheel ON to shoot"
                                 : noShoot != null ? " - can't shoot: " + noShoot
                                 : flywheelDead ? " - can't shoot: flywheel not turning (" + speed
                                 + "): shooter not connected?" : " - shoots at speed (" + speed + ")");
@@ -276,17 +295,22 @@ public class ManualLogic {
             o.warnings.add(in.rollerFault + " (release RT / LT, Y / B clears)");
         }
         if (turretTripped) {
-            o.warnings.add("TURRET CURRENT TRIP (Y / B clears)");
+            o.warnings.add("TURRET CURRENT TRIP (Y clears)");
         }
         if (!scoop.refused().isEmpty()) {
             o.warnings.add(scoop.refused());
         }
+        lastDpadDrive = dpad;
         last = copy(in);
         return o;
     }
 
-    private String clearFaults(TeleOpLogic.Outputs o) {
+    /** B / Y: clear the faults; only Y (allowTurret) clears a turret CURRENT TRIP (re-powers the turret) */
+    private String clearFaults(TeleOpLogic.Outputs o, boolean allowTurret) {
         o.clearFaults = true;                              // the OpMode resets shooter / indexer / roller guards
+        if (turretTripped && !allowTurret) {
+            return "faults cleared (turret trip: tap Y)";
+        }
         turretTripped = false;
         return "faults cleared";
     }

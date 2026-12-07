@@ -315,16 +315,73 @@ public class DriverMapLogicTest {
         s.tap("x");
         s.run(1.0);
         assertTrue(s.out.shooterRpm > 0);
-        s.sim.turretFault = TurretGuard.Fault.CURRENT;
         s.tap("b");
         assertFalse(s.logic.aimMode());
         assertEquals(1, s.clears);
-        assertEquals(1, s.turretClears);
         s.run(1.0);
         assertEquals("flywheel off", 0, s.out.shooterRpm, EPS);
         assertEquals("turret home", TurretMath.MARK_DEG, s.logic.turretTargetDeg(), EPS);
         assertTrue(s.logic.lastButton(), s.logic.lastButton().startsWith("B -> AIM OFF, flywheel off, turret home,"
                 + " faults cleared"));
+    }
+
+    @Test
+    public void bNeverClearsATurretCurrentFaultAndALongBHasNoTapAction() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.sim.turretDeg = 150;
+        s.step();
+        s.sim.turretFault = TurretGuard.Fault.CURRENT;     // latched, zero still trusted
+        int left = s.logic.turretClear.remaining();
+        s.in.b = true;                                       // HOLD B 1.5 s, robot still: pose reset only
+        s.run(1.6);
+        assertEquals(1, s.poseResets);
+        s.in.b = false;
+        s.run(0.2);
+        assertEquals("a long B clears nothing", 0, s.clears);
+        assertEquals(0, s.turretClears);
+        assertEquals(left, s.logic.turretClear.remaining());
+        s.run(2.0);
+        s.tap("b");                                          // a SHORT B: faults, but never the turret's
+        assertEquals(1, s.clears);
+        assertEquals(0, s.turretClears);
+        assertEquals(left, s.logic.turretClear.remaining());
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("turret fault: tap Y"));
+        s.run(2.0);
+        s.tap("y");                                          // only a deliberate Y re-powers the turret
+        assertEquals(1, s.turretClears);
+    }
+
+    @Test
+    public void theTurretHoldsWhileBIsHeldAndGoesHomeOnlyOnAShortRelease() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.sim.turretDeg = 150;
+        s.in.b = true;
+        s.run(0.2);
+        assertEquals("unclassified B: the turret holds", 150, s.logic.turretTargetDeg(), 1.0);
+        s.run(1.5);                                          // long: consumed
+        s.in.b = false;
+        s.run(0.2);
+        assertEquals("after a long B it still holds", 150, s.logic.turretTargetDeg(), 1.0);
+        assertEquals(0, s.clears);
+        s.tap("b");
+        assertEquals(TurretMath.MARK_DEG, s.logic.turretTargetDeg(), EPS);
+    }
+
+    @Test
+    public void aCurrentFaultKeepsTheKnownAngleSoTheLoadRangeStillHoldsTheStack() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.extra = i -> i.turretDeg = 40;
+        s.sim.turretFault = TurretGuard.Fault.CURRENT;     // stopped, but the zero is trusted: angle KNOWN
+        s.in.rb = true;
+        s.run(0.2);
+        assertEquals(0, s.out.indexer, EPS);
+        s.in.rb = false;
+        s.step();
+        s.sim.turretFault = TurretGuard.Fault.ENCODER;     // the zero is void: angle unknown - storing goes on
+        s.sim.turretZeroTrusted = false;
+        s.in.rb = true;
+        s.run(0.2);
+        assertTrue(s.out.indexer > 0);
     }
 
     @Test
