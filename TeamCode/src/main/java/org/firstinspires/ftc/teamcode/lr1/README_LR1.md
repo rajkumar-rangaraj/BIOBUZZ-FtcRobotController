@@ -32,9 +32,9 @@ Configure exactly these names (Driver Station -> Configure Robot). Expansion Hub
 | `br` | Expansion Hub motor 1 | goBILDA 5202/3/4 series motor | 435 RPM, reversed in code |
 | `indexer` | Control Hub motor 2 | goBILDA 5202/3/4 series motor | 1150 RPM, BRAKE |
 | `rollers` | Expansion Hub motor 3 | goBILDA 5202/3/4 series motor | 1150 RPM |
-| `kicker` | Control Hub servo **5** (3 Dec: was 0, hard to reach) | **Continuous Rotation Servo** | goBILDA Super Speed servo (3 Dec, was 25-4) - must be programmed to CONTINUOUS mode (Servo Programmer); servo port 4 stays EMPTY (pair 4-5) |
-| `scoop` | Control Hub servo 2 | Servo | 25-2; servo port 3 stays EMPTY |
-| `blocker` | Expansion Hub servo 0 | Servo | 25-2 + springs; servo port 1 stays EMPTY |
+| `kicker` | Control Hub servo **4** (6 Dec, as wired) | **Continuous Rotation Servo** | goBILDA Super Speed servo (3 Dec, was 25-4) - must be programmed to CONTINUOUS mode (Servo Programmer). 6 Dec: shares the 4-5 pair (one 2 A fuse) with the blocker - if either drops out while shooting, move the blocker to a free Expansion Hub pair |
+| `scoop` | Expansion Hub servo **3** (6 Dec, as wired) | Servo | 25-2; servo port 2 stays EMPTY |
+| `blocker` | Control Hub servo **5** (6 Dec, as wired) | Servo | 25-2 + springs |
 | `pinpoint` | Control Hub I2C bus 0 | goBILDA Pinpoint Odometry Computer | 2 x 4-bar pods |
 | `Webcam 1` | Control Hub USB 2.0 | Webcam | C270 on the turret |
 
