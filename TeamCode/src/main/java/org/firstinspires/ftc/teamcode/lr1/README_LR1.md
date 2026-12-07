@@ -113,6 +113,10 @@ it about its centre). "X/Y went DOWN" = flip that pod direction in `LR1Hardware.
 
 `LR1 System Check (wiring)`, `LR1 S2 Ball Count`, `LR1 I6 Indexer Run-in + Speed Step`, `LR1 S-cal Shooter Speed +
 Scatter`, `LR1 BL0 Blocker Back-drive Torque`, `LR1 BL1 Blocker 200 Cycles`, `LR1 Servo PWM-off Test`.
+`LR1 Scoop Jog` (6 Dec, "the servo does not bring the scoop down"): D-pad up / down = scoop position +-0.01 (PWM on,
+hold = repeat), A = go to DEPLOY, Y = go to STOW, B = PWM OFF (limp); the screen shows the position, the configured
+STOW / DEPLOY values, the PWM state, the port 'scoop' is configured on and the time since the last command (time the
+real swing: `SCOOP_PWM_OFF_S` = that + 0.15 s). Gamepad 1 or 2.
 `LR1 Roller Calibrate (rollers EMPTY)`: the pit calibration the driver map needs to call the stack EMPTY (see the
 driver map's STACK EMPTY rules) - run it with EMPTY rollers before matches and after any roller change.
 
@@ -202,24 +206,39 @@ as set for the TeleOp. Log: `/sdcard/lr1/park_*.csv`. VERIFY on the field: both 
 For testing and as a match fallback when the main TeleOp cannot be used (turret not zeroed, Pinpoint / camera / pose
 problem). **No pre-checks**: INIT (shooter pointing to the BACK), PLAY, drive. The main TeleOp is unchanged.
 
-6 Dec: the **same buttons as the Driver Manual** (TeleOp RED / BLUE) wherever MANUAL does the same job. Every loop's
-buttons and outputs are logged to `/sdcard/lr1/manual_*.csv`.
+6 Dec (evening): the **common button map** below (same button = same job as TeleOp RED / BLUE), brain in the pure,
+unit-tested `ManualLogic`. One driver on **gamepad 1 or 2** (merged, `DriverPad`). The first screen line is
+**"Last button: ..."**: what the last press did, or exactly why it could not (e.g. "RB -> indexer IN (store) - can't
+shoot: shooter not configured"). Every loop's buttons and outputs are logged to `/sdcard/lr1/manual_*.csv`.
 
-| Gamepad 1 | Does |
-|---|---|
-| left stick / right stick X | drive / turn, robot-centric; hold L3 = slow |
-| hold RT / hold LT | intake IN / OUT |
-| hold RB | flywheel OFF: indexer IN (store, blocker closed). Flywheel ON: SHOOT - indexer backs off, blocker opens, indexer + kicker feed while the flywheel is at speed; release = stop, blocker closes 0.3 s later (`ManualFeed`) |
-| hold LB | indexer OUT (unjam), when not shooting |
-| X / B | flywheel ON / OFF (B also stops the turret) |
-| A | scoop out / in (PWM off 1.0 s after each move) |
-| tap Y | clear shooter / indexer / roller / turret-trip faults |
-| D-pad up / down (MANUAL only) | NEAR 2600 / MID 2750 / FAR 2880 RPM |
-| hold D-pad right / left (MANUAL only) | turret right / left (0.25 power), only +-120 deg from where it was at INIT; > 2 A for 0.25 s = trip (tap Y clears); moving it cancels the carried turret zero |
+### Common button map (every LR TeleOp: RED, BLUE, MANUAL)
+
+| Button | RED / BLUE (driver map) | MANUAL (backup) |
+|---|---|---|
+| left stick / right stick X | drive (FIELD-centric with a pose) / turn | drive (always ROBOT-centric) / turn |
+| HOLD L3 | slow drive while held | same |
+| D-pad (hold) | FULL speed drive; release = stop | same (robot-centric) |
+| RT / LT (hold) | intake IN / OUT | same |
+| RB (hold) | indexer IN (stores - also with no / an unzeroed turret); SHOOTS when the blocker may open | indexer IN (stores); SHOOTS once the flywheel is ON and at speed |
+| LB (hold) | indexer OUT | same |
+| X | AIM ON (flywheel + turret track the CELL) | flywheel ON at the preset (turret stays) |
+| B tap | AIM OFF + flywheel off + turret home + clear faults | flywheel OFF + turret stop + clear faults |
+| HOLD B 1.5 s | pose reset: robot STILL on the start mark | - |
+| A | scoop OUT / IN (one press; first press = OUT) | same |
+| Y | clear faults (later: automatic FLOWER pickup) | same |
+| START tap | switch target CELL AUDIENCE / REAR (held > 1 s = nothing) | nothing |
+| BACK | FIELD-centric (stick up = away from you) <-> ROBOT-centric (stick up = where the robot points) | HOLD BACK + D-pad left / right = turret by hand |
+| R3 | forward reset: stick up = where the robot points NOW | RPM preset NEAR 2600 / MID 2750 / FAR 2880 |
+
+MANUAL details: RB with the flywheel ON and at speed: indexer backs off, blocker opens, indexer + kicker feed while at
+speed; release = stop, blocker closes 0.3 s later (`ManualFeed`). Before the flywheel is at speed - or with no
+shooter / kicker / blocker - RB stores (blocker closed). Turret by hand: 0.25 power, only +-120 deg from where it was
+at INIT; > 2 A for 0.25 s = trip (Y / B clears); moving it cancels the carried turret zero. Scoop: PWM off
+`SCOOP_PWM_OFF_S` (1.0 s) after OUT, IN keeps holding.
 
 ## LR1 TeleOp RED / BLUE (group "LR1") - competition TeleOp
 
-One driver, **gamepad 1 only**. Pick the OpMode of your alliance (HIVE, start mark and "forward" come from
+One driver, **gamepad 1 or 2** (merged: a controller registered with START + B as gamepad 2 works too). Pick the OpMode of your alliance (HIVE, start mark and "forward" come from
 `teleop/FieldConstants`; the start mark is `localization/StartPoses` - the ONE start-pose source, also used by AUTO).
 
 **INIT** (gamepad diagram on the screen; a button already held when INIT / START begins must be released first):
@@ -228,35 +247,32 @@ One driver, **gamepad 1 only**. Pick the OpMode of your alliance (HIVE, start ma
   AUTO it is carried: check the lines) and only with the turret still.
 * **HOLD A 1 s** = the robot is STILL on the start mark (refused while the Pinpoint measures > 2 in/s): Pinpoint IMU
   recalibration (goBILDA `resetPosAndIMU`), then - >= 0.3 s later and READY again - the start pose (`setPosition`);
-  the pose is unhealthy meanwhile (fused and Pinpoint-only localizer alike). The pose counts as "set" only after A, a pose reset (START hold; old map: L3 + R3), or an LR1 AUTO of this power cycle that ended
+  the pose is unhealthy meanwhile (fused and Pinpoint-only localizer alike). The pose counts as "set" only after A, a pose reset (HOLD B 1.5 s; old map: L3 + R3), or an LR1 AUTO of this power cycle that ended
   with a healthy localization (`PoseSession`); until then it is UNHEALTHY: robot-centric drive, no auto-aim, no shots.
 
-### Driver map (5 Dec + review round 1, `DriverMapLogic`, `LR1TeleOpBase.USE_DRIVER_MAP = true`)
+### Driver map (5 Dec + review round 1, 6 Dec common map, `DriverMapLogic`, `LR1TeleOpBase.USE_DRIVER_MAP = true`)
 
-(CHECK) = a default chosen for the driver to confirm.
+Every press is answered on the screen, first line **"Last button: ..."** (e.g. "X -> AIM ON - can't aim: turret not
+zeroed, no pose (HOLD B 1.5 s on the start mark)", "B -> AIM OFF, flywheel off, turret home, faults cleared").
 
-| Gamepad 1 | Does |
+| Gamepad 1 or 2 | Does |
 |---|---|
 | left stick | drive + slide, **FIELD-centric** (robot-centric while the pose is unhealthy / not set) |
 | right stick X | turn |
+| HOLD L3 | slow drive (35 %) while held |
 | RT (hold) | rollers IN |
 | LT (hold) | rollers OUT (reverse) |
-| RB (hold) | indexer IN - flywheel on or off: stores balls behind the closed blocker; when the blocker is open it feeds the kicker (= shoots) and runs the rollers IN gently for 0.3 s after the opening / each ball (a ball left in their grip comes in too). Only with the turret zeroed and inside the LOAD RANGE (90..270); stops by itself on a packed stack (rests 0.3 s, tries again) |
-| LB (hold) | indexer REVERSE (only while the blocker is closed and settled) |
+| RB (hold) | indexer IN - flywheel on or off: stores balls behind the closed blocker; when the blocker is open it feeds the kicker (= shoots) and runs the rollers IN gently for 0.3 s after the opening / each ball (a ball left in their grip comes in too). Stores also with no turret / an unzeroed turret / a turret fault (unknown angle); holds only when the turret is KNOWN to be outside the LOAD RANGE (90..270); stops by itself on a packed stack (rests 0.3 s, tries again) |
+| LB (hold) | indexer OUT (only while the blocker is closed and settled) |
 | D-pad (hold) | **FULL speed**, FIELD-centric (up = away from the driver; robot-centric while the pose is unhealthy); sticks ignored while held; release = 0 power (BRAKE) and the sticks must go back to neutral before they drive again |
-| A | scoop deploy / stow, one press, also while driving (first command = STOW). DEPLOY refused while RB / LB / RT is held, while the blocker is not closed, or while balls may be inside (screen: "SCOOP: balls may be inside - hold A 1 s to deploy anyway") - then **HOLD A 1 s** = deploy anyway (still refused with RB / LB / RT held, the scoop swinging or the blocker not closed). On the command loop and during the swing the indexer and the rollers are off |
+| A | scoop OUT / IN, one press, also while driving (the robot starts with it IN: first press = OUT). OUT refused while RB / LB / RT is held; any move refused while the blocker is not closed. "Balls may be inside" is only shown on the line (6 Dec: it could only be cleared by a STACK EMPTY of the shooting path, so the scoop was locked with no turret / shooter). PWM off `SCOOP_PWM_OFF_S` (1.0 s) after OUT (it rests on the stop); IN keeps holding. On the command loop and during the swing the indexer and the rollers are off |
 | **X** | **AIM MODE ON**: flywheel to the shot-table RPM for the distance from the pose; the turret tracks the target CELL from the pose (no tag needed), also while driving. The blocker opens BY ITSELF only when every gate below passes - then the kicker runs and RB shoots |
-| **B** | **AIM MODE OFF**: blocker closes (kicker + indexer stop first, BLOCK once still), the flywheel keeps its RPM until BLOCKED (a ball on the coasting kicker gets a real shot and its dip is seen), then 0; turret to HOME = the alignment mark (180, straight back) and held there (CHECK: "turret at 0 deg" = HOME; code 0 = shooter forward is the forbidden gap) |
-| L3 | slow drive on / off (35 %) (CHECK) |
-| R3 | driver "forward" = where the robot front points now (drive frame only, the pose is not touched) (CHECK) |
-| START (hold 1.5 s, robot still, no other button) | **RESET POSE**: the robot is on the start mark (CHECK). "Still" = Pinpoint speed <= 2 in/s AND turn rate <= 10 deg/s, each measured whenever the Pinpoint gives a number (also with the pose not set); without one: sticks idle 0.5 s |
-| Y (tap, released before 1 s) | clear faults (CHECK; later: auto collect + score): not while the blocker is open or RT / LT / RB / LB is held, at most every 2 s; turret CURRENT fault: only with a trusted zero, max 2 per run; ENCODER / LIMIT / JUMP: pit only. Acts on RELEASE. One gesture: armed only by a fresh Y press outside START (after a START chord Y must be released first); a release that crossed 1 s counts as the HOLD |
-| **HOLD Y 1 s** | **target CELL AUDIENCE <-> REAR** (the driver selects the UP CELL after a TIP; the robot does not sense it). Rumble + "TARGET: REAR" on the screen; the hold does not clear faults |
-| BACK | field-centric <-> robot-centric (CHECK) |
-
-Decisions to CHECK with the driver: (1) B = HOME mark (180), (2) the blocker opens only when aimed AND at speed AND
-the shot gates pass, (3) intake / indexer manual (no 4-ball limit, no pack checks), (4) L3 slow, R3 heading, START
-pose, BACK field/robot, Y tap clear faults / HOLD Y CELL.
+| **B** (tap) | **AIM MODE OFF** + clear faults (as Y): blocker closes (kicker + indexer stop first, BLOCK once still), the flywheel keeps its RPM until BLOCKED (a ball on the coasting kicker gets a real shot and its dip is seen), then 0; turret to HOME = the alignment mark (180, straight back) |
+| **HOLD B 1.5 s** (robot still, no other button) | **RESET POSE**: the robot is on the start mark. "Still" = Pinpoint speed <= 2 in/s AND turn rate <= 10 deg/s, each measured whenever the Pinpoint gives a number (also with the pose not set); without one: sticks idle 0.5 s |
+| **START** (tap, released within 1 s, no other button) | **target CELL AUDIENCE <-> REAR** (the driver selects the UP CELL after a TIP; the robot does not sense it). Held longer = nothing (no accidental switch); START + A / B = Driver Station chords |
+| Y | clear faults (later: automatic FLOWER pickup - no other job on Y): not while the blocker is open or RT / LT / RB / LB is held, at most every 2 s; turret CURRENT fault: only with a trusted zero, max 2 per run; ENCODER / LIMIT / JUMP: pit only |
+| BACK | FIELD-centric (stick up = away from you) <-> ROBOT-centric (stick up = where the robot points) |
+| R3 | forward reset: stick up = where the robot points NOW (drive frame only, the pose is not touched) |
 
 **Blocker gates** (review round 1): it opens only in aim mode with no interlock (devices, turret zeroed, no fault,
 pose healthy, scoop not swinging) AND the turret aimed (AimGate 2 deg / 0.2 s) AND the CELL inside the turret range
@@ -342,7 +358,7 @@ Details:
   belts, motor, gearing). The TeleOp loads it at INIT (INIT line "Rollers calibrated <date>"); clean pulls in play only
   REFINE it within 0.1 A / 5 % of the calibration (drift) - a drag can never become the reference. WITHOUT a (valid)
   calibration: STACK EMPTY still closes the blocker but never clears "balls may be inside" (screen "ROLLERS NOT
-  CALIBRATED - run LR1 Roller Calibrate"; the scoop needs HOLD A). No learning pull any more: the gentle pull is
+  CALIBRATED - run LR1 Roller Calibrate"). No learning pull any more: the gentle pull is
   always 0.3 s of rolling per window.
   Grips are judged against the calibrated level for the reading's power: the current beyond it AND beyond the
   calibrated spin-up current for the reading's speed deficit - the deficit counted as spin-up is capped by the
@@ -406,8 +422,8 @@ Details:
   ends the watch. The applied power (`rollerApplied`) is kept for the dwell: the 0.3 s dwell counts only time the
   rollers really pulled and turned (the applied output after their MotorGuard - 0 while it is OFF / retrying - and >= half the free speed); the pull resumes after a retry. A robot
   WITHOUT rollers: the wait counts as met. FAULTED rollers (JAM): a ball may be stuck in their grip - the fault itself
-  means "maybe loaded", the wait is never met (no STACK EMPTY), the volley can still go on / B still closes; the scoop
-  then needs HOLD A until the fault is cleared (Y) and a clean window has completed. Working again = credit restarts,
+  means "maybe loaded", the wait is never met (no STACK EMPTY), the volley can still go on / B still closes; "balls
+  may be inside" stays until the fault is cleared (Y) and a clean window has completed. Working again = credit restarts,
   maybe loaded. All of this is judged BEFORE the scoop's A press of the same loop.
   STACK EMPTY has no time bound: a free-running empty indexer covers its distance in ~2 s, one that does not move
   trips FEED STUCK. Short RB taps (each release restarts the 1 s window) do NOT trip FEED STUCK either - the blocker then stays open until a gate, B or the pause grace closes it. "Ball at the kicker"
@@ -442,11 +458,11 @@ Details:
   does anything pinch or jam? Repeat with the blocker at BLOCK and a packed stack (does the stack push the limp pin
   open?). Decide from that whether the driver must press B (blocker closed) before STOP at the end of a match.
 * After the back-off the top ball is out of the kicker's reach: nothing leaves until RB pushes the stack forward.
-* "Balls may be inside" (scoop DEPLOY needs HOLD A): set at the start (unknown), by RB storage and by RT; cleared only
+* "Balls may be inside" (6 Dec: only SHOWN when the scoop goes OUT, it no longer blocks it): set at the start (unknown), by RB storage and by RT; cleared only
   by STACK EMPTY (RB moved the whole path with the blocker open and no ball came) - and only with a pit roller
   calibration (`LR1 Roller Calibrate`). Ejecting (LT / LB) does NOT clear it (nothing proves the
-  robot is empty): shoot it empty, or HOLD A 1 s when you know it is empty.
-* No turret re-zero mode in the match (START is the pose reset): zero in INIT (HOLD X) or with the old map.
+  robot is empty): shoot it empty.
+* No turret re-zero mode in the match (HOLD B is the pose reset): zero in INIT (HOLD X) or with the old map.
 * Pose unhealthy: robot-centric drive, flywheel 0, turret HOME, blocker shut; aim mode stays on and resumes when the
   pose is healthy again. Turret not zeroed: the turret never moves, nothing shoots.
 * Every button held when the TeleOp starts must be released first; while START is held nothing else reacts.
@@ -535,7 +551,7 @@ TeleOp VERIFY on the robot / field:
   off-axis 35 deg, yaw gate 60 deg/s.
 * Flywheel kP / kI 0.006 (bench step test); turret current rule outside the slow zone (2 A for 0.25 s - no false
   trips while accelerating?).
-* Scoop positions (`SCOOP_*_POS`, servo tester) - the scoop parts are being printed.
+* Scoop positions (`SCOOP_*_POS`) and the real swing time (`SCOOP_PWM_OFF_S` = swing + 0.15 s) with `LR1 Scoop Jog`.
 * That Pedro leaves field coordinates in the Pinpoint after AUTO (else HOLD A in INIT on the start mark).
 * STOP with a ball in flight (bench): the SDK failsafe leaves the blocker LIMP (it is NOT closed by our code) - the
   BENCH CHECK above.

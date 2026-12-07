@@ -49,9 +49,9 @@ public final class Checks {
         list.add(new ServoCheck(hw, "Blocker", LR1Config.BLOCKER, 0.6, false,
                 LR1Config.BLOCKER_BLOCK_POS, LR1Config.BLOCKER_RETRACT_POS, LR1Config.BLOCKER_BLOCK_POS)
                 .stopAt(LR1Config.BLOCKER_BLOCK_POS));
-        list.add(new ServoCheck(hw, "Scoop", LR1Config.SCOOP, LR1Config.SCOOP_MOVE_S + 0.3, true,
+        list.add(new ServoCheck(hw, "Scoop", LR1Config.SCOOP, LR1Config.SCOOP_PWM_OFF_S + 0.3, true,
                 LR1Config.SCOOP_STOW_POS, LR1Config.SCOOP_DEPLOY_POS, LR1Config.SCOOP_STOW_POS)
-                .pwmOffAt(LR1Config.SCOOP_DEPLOY_POS, LR1Config.SCOOP_MOVE_S)
+                .pwmOffAt(LR1Config.SCOOP_DEPLOY_POS, LR1Config.SCOOP_PWM_OFF_S)
                 .holdAtEnd(LR1Config.SCOOP_STOW_POS));
         list.add(new PinpointCheck(hw));
         list.add(new CameraCheck(hw));

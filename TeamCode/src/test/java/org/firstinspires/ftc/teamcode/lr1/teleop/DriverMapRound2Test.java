@@ -96,61 +96,56 @@ public class DriverMapRound2Test {
         assertTrue(s.sim.violations.toString(), s.sim.violations.isEmpty());
     }
 
-    /** #4: STOWING -> STOWED and an A press in the same loop: the DEPLOY permission is checked (maybe loaded) */
+    /** #4: the swing ends and an A press come in the same loop: the press is judged on THIS loop's state (STOW) */
     @Test
-    public void deployOnTheLoopTheStowEndsIsStillChecked() {
+    public void aPressOnTheLoopTheSwingEndsIsJudgedOnThatLoop() {
         DriverMapHarness s = new DriverMapHarness();
         s.set("a", true);
         s.step();
-        assertEquals(ScoopControl.Cmd.STOW, s.out.scoop);
-        double stowT = s.in.t;
+        assertEquals("first press = OUT (the robot starts with the scoop IN)", ScoopControl.Cmd.DEPLOY, s.out.scoop);
+        double deployT = s.in.t;
         s.set("a", false);
-        while (s.sim.t < stowT + org.firstinspires.ftc.teamcode.lr1.hw.LR1Config.SCOOP_MOVE_S - EPS) {
+        while (s.sim.t < deployT + org.firstinspires.ftc.teamcode.lr1.hw.LR1Config.SCOOP_MOVE_S - EPS) {
             s.step();
         }
-        assertEquals(ScoopControl.State.STOWING, s.logic.scoop.state());
-        s.set("a", true);                                    // this loop the stow ends
+        assertEquals(ScoopControl.State.DEPLOYING, s.logic.scoop.state());
+        s.set("a", true);                                    // this loop the swing ends
         s.step();
-        assertNotEquals(ScoopControl.Cmd.DEPLOY, s.out.scoop);
-        assertEquals(ScoopControl.State.STOWED, s.logic.scoop.state());
+        assertEquals(ScoopControl.Cmd.STOW, s.out.scoop);
+        assertEquals(ScoopControl.State.STOWING, s.logic.scoop.state());
     }
 
     /** #4: the feed is off on the loop the scoop command goes out (not only from the next loop) */
     @Test
     public void feedOffOnTheScoopCommandLoop() {
         DriverMapHarness s = new DriverMapHarness();
+        s.tap("a");                                          // OUT
+        s.run(0.7);
         s.in.rt = 1;
         s.in.lb = true;
         s.step();
         assertTrue(s.out.rollers > 0);
-        s.set("a", true);
+        s.set("a", true);                                    // IN: allowed with the feed buttons held
         s.step();
         assertEquals(ScoopControl.Cmd.STOW, s.out.scoop);
         assertEquals("rollers off on the command loop", 0, s.out.rollers, EPS);
         assertEquals("indexer off on the command loop", 0, s.out.indexer, EPS);
     }
 
-    /** #5: HOLD A 1 s deploys even when balls may be inside; still refused with RB / LB / RT or an open blocker */
+    /** #5 (6 Dec): "balls may be inside" only warns; OUT is still refused with RB / LB / RT held */
     @Test
-    public void holdADeploysAnywayButNotWithAFeedButtonHeld() {
+    public void ballsMaybeInsideOnlyWarnsButAFeedButtonRefusesTheDeploy() {
         DriverMapHarness s = new DriverMapHarness();
-        s.tap("a");                                          // STOW
-        s.run(0.7);
-        s.tap("a");
-        assertEquals(ScoopControl.State.STOWED, s.logic.scoop.state());
-        assertTrue(s.warning("hold A 1 s to deploy anyway"));
+        assertTrue(s.logic.stackMaybeLoaded());
         s.in.rb = true;
-        s.set("a", true);
-        s.run(1.5);
+        s.tap("a");
         assertEquals("refused with RB held", ScoopControl.State.STOWED, s.logic.scoop.state());
+        assertTrue(s.warning("release RB / LB / RT first"));
         s.in.rb = false;
-        s.set("a", false);
         s.step();
-        s.set("a", true);
-        s.run(0.9);
-        assertEquals(ScoopControl.State.STOWED, s.logic.scoop.state());
-        s.run(0.2);
+        s.tap("a");
         assertEquals(ScoopControl.State.DEPLOYING, s.logic.scoop.state());
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("balls may be inside"));
         assertTrue("still maybe loaded", s.logic.stackMaybeLoaded());
     }
 
@@ -160,22 +155,33 @@ public class DriverMapRound2Test {
         return in;
     }
 
-    /** #8: a release that crosses the 1 s threshold between two loops is a HOLD (CELL), never nothing, never both */
+    /** 6 Dec: START is a TAP (released within 1 s; longer = nothing); Y clears faults once, on the press */
     @Test
-    public void yReleaseAcrossTheThresholdIsOneHold() {
+    public void startTapLimitAndTheYPressAreOneActionEach() {
         DriverMapLogic m = new DriverMapLogic(FieldConstants.Alliance.RED, new TeleOpConfig(),
                 org.firstinspires.ftc.teamcode.lr1.logic.ShotTable.lr1());
         m.update(idle(0));
         TeleOpLogic.Inputs in = idle(0.02);
-        in.y = true;
+        in.start = true;
         m.update(in);
-        in = idle(1.0);                                      // held 0.98 s: no hold yet
+        in = idle(1.0);
+        in.start = true;
+        m.update(in);
+        m.update(idle(1.03));                                // released after 1.01 s: too long, nothing
+        assertEquals(FieldConstants.Cell.AUDIENCE, m.cell());
+        in = idle(1.1);
+        in.start = true;
+        m.update(in);
+        m.update(idle(1.3));
+        assertEquals(FieldConstants.Cell.REAR, m.cell());
+        in = idle(4.0);
+        in.y = true;
+        assertTrue(m.update(in).clearFaults);
+        in = idle(4.02);
         in.y = true;
         assertFalse(m.update(in).clearFaults);
-        assertEquals(FieldConstants.Cell.AUDIENCE, m.cell());
-        TeleOpLogic.Outputs o = m.update(idle(1.03));        // released: held 1.01 s
+        assertFalse(m.update(idle(4.04)).clearFaults);
         assertEquals(FieldConstants.Cell.REAR, m.cell());
-        assertFalse(o.clearFaults);
     }
 
     /** #8: Y pressed inside a START chord, START released, Y still held: nothing (needs a fresh Y press) */

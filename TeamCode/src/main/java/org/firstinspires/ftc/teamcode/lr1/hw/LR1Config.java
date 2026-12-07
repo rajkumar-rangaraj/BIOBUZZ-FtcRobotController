@@ -20,9 +20,9 @@ public final class LR1Config {
     public static final String ROLLERS = "rollers";  // EH m3, 1150 RPM
 
     // ---- servos (one per 2 A port pair: the other port of the pair stays EMPTY) ----
-    public static final String KICKER = "kicker";    // CH s5 (3 Dec: s0 hard to reach), goBILDA Super Speed in CONTINUOUS mode -> "Continuous Rotation Servo"
-    public static final String SCOOP = "scoop";      // CH s2, 25-2 position mode -> "Servo"
-    public static final String BLOCKER = "blocker";  // EH s0, 25-2 position mode -> "Servo"
+    public static final String KICKER = "kicker";    // CH s4 (6 Dec, as wired), goBILDA Super Speed in CONTINUOUS mode -> "Continuous Rotation Servo"
+    public static final String SCOOP = "scoop";      // EH s3 (6 Dec, as wired), 25-2 position mode -> "Servo"
+    public static final String BLOCKER = "blocker";  // CH s5 (6 Dec, as wired), 25-2 position mode -> "Servo"
 
     // ---- I2C ----
     public static final String PINPOINT = "pinpoint"; // CH I2C 0, goBILDA Pinpoint
@@ -61,9 +61,9 @@ public final class LR1Config {
             case BR: return "EH m1";
             case INDEXER: return "CH m2";
             case ROLLERS: return "EH m3";
-            case KICKER: return "CH s5";
-            case SCOOP: return "CH s2";
-            case BLOCKER: return "EH s0";
+            case KICKER: return "CH s4";
+            case SCOOP: return "EH s3";
+            case BLOCKER: return "CH s5";
             case PINPOINT: return "CH I2C 0";
             case WEBCAM: return "CH USB 2.0";
             default: return "?";
@@ -244,6 +244,12 @@ public final class LR1Config {
     public static final double SCOOP_STOW_POS = 0.85;
     public static final double SCOOP_DEPLOY_POS = 0.17;       // 0.85 - 204/300
     public static final double SCOOP_MOVE_S = 0.57;
+    /**
+     * After a DEPLOY the PWM stays ON this long, then OFF (the scoop rests on the deploy stop). Must be the MEASURED
+     * swing time + 0.15 s (LR1 Scoop Jog / a phone video); start 1.0 s. Shorter = the PWM goes off mid-swing and the
+     * scoop stops half way. STOW keeps holding (PWM on).
+     */
+    public static final double SCOOP_PWM_OFF_S = 1.0;
 
     // ---- indexer back-off before RETRACT (blocker sequence step 1): -3 mm of ball travel ~ 40 ticks ----
     public static final int INDEXER_BACKOFF_TICKS = 40;

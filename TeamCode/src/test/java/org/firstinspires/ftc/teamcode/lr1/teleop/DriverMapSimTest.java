@@ -258,8 +258,6 @@ public class DriverMapSimTest {
     @Test
     public void scoopWhileDrivingButNotWhileTheBlockerIsOpen() {
         DriverMapHarness s = new DriverMapHarness();
-        s.tap("a");
-        s.run(LR1Config.SCOOP_MOVE_S + 0.1);
         s.shootEmpty();
         s.in.lx = 0.8;
         s.sim.vx = 25;
@@ -277,22 +275,22 @@ public class DriverMapSimTest {
     }
 
     @Test
-    public void startResetRefusedWhileMovingOrTurning() {
+    public void bHoldResetRefusedWhileMovingOrTurning() {
         DriverMapHarness s = new DriverMapHarness();
         s.sim.omega = Math.toRadians(45);                    // turning in place, sticks idle
-        s.in.start = true;
+        s.in.b = true;
         s.run(2.5);
         assertEquals(0, s.poseResets);
-        s.in.start = false;
+        s.in.b = false;
         s.sim.omega = 0;
         s.in.ly = -0.5;                                      // driving with the stick
-        s.in.start = true;
+        s.in.b = true;
         s.run(2.5);
         assertEquals(0, s.poseResets);
-        s.in.start = false;
+        s.in.b = false;
         s.in.ly = 0;
         s.run(0.2);
-        s.in.start = true;
+        s.in.b = true;
         s.run(1.6);
         assertEquals(1, s.poseResets);
         noViolations(s);
@@ -316,13 +314,10 @@ public class DriverMapSimTest {
         s.step();
         assertTrue(s.out.indexer > 0);
         s.in.rb = false;
-        s.set("y", true);                                    // HOLD Y: REAR CELL, no clear
-        s.run(1.2);
-        s.set("y", false);
-        s.step();
+        s.tap("start");                                      // START tap: REAR CELL, no clear
         assertEquals(FieldConstants.Cell.REAR, s.logic.cell());
         assertEquals(1, s.clears);
-        s.tap("l3");
+        s.set("l3", true);                                   // HOLD L3 = slow
         s.tap("back");
         s.sim.h = Math.toRadians(200);
         s.tap("r3");

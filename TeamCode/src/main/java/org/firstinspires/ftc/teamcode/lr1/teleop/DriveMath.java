@@ -60,4 +60,28 @@ public final class DriveMath {
         }
         return p;
     }
+
+    /**
+     * D-pad = FULL speed (every LR TeleOp): up / down / left / right in the driver's frame when field-centric (else the
+     * robot's), the fastest wheel at 1.0. Wheel powers {FL, FR, BL, BR}; all 0 when nothing (or two opposite ones) is
+     * held.
+     */
+    public static double[] dpadFull(boolean up, boolean down, boolean left, boolean right, boolean fieldCentric,
+                                    double headingRad, double driverForwardRad) {
+        double f = (up ? 1 : 0) - (down ? 1 : 0), l = (left ? 1 : 0) - (right ? 1 : 0);
+        if (fieldCentric && (f != 0 || l != 0) && Double.isFinite(headingRad) && Double.isFinite(driverForwardRad)) {
+            double[] r = fieldToRobot(f, l, headingRad, driverForwardRad);
+            f = r[0];
+            l = r[1];
+        }
+        double[] p = MecanumMix.mix(f, l, 0);
+        double max = 0;
+        for (double v : p) {
+            max = Math.max(max, Math.abs(v));
+        }
+        for (int i = 0; i < 4; i++) {
+            p[i] = max > 1e-9 ? p[i] / max : 0;
+        }
+        return p;
+    }
 }

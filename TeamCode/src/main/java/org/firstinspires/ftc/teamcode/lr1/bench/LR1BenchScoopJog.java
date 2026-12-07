@@ -1,0 +1,91 @@
+package org.firstinspires.ftc.teamcode.lr1.bench;
+
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.Range;
+
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+
+/**
+ * Scoop jog (bench, 6 Dec "the servo does not bring the scoop down"): find where the scoop really stops and whether
+ * the servo has the strength. Only the scoop moves. D-pad up / down = position +- 0.01 (PWM on; hold = repeat),
+ * A = go to DEPLOY, Y = go to STOW, B = PWM OFF (limp). The screen shows the commanded position, the configured
+ * STOW / DEPLOY values, the PWM state, the port the configuration put 'scoop' on and the time since the last command
+ * (watch the scoop: when it stops, that time + 0.15 s is LR1Config.SCOOP_PWM_OFF_S). Gamepad 1 or 2.
+ */
+@TeleOp(name = "LR1 Scoop Jog", group = "LR1 Bench")
+public class LR1BenchScoopJog extends LinearOpMode {
+    static final double STEP = 0.01, REPEAT_AFTER_S = 0.5, REPEAT_EVERY_S = 0.1;
+
+    @Override
+    public void runOpMode() {
+        LR1Hardware hw = new LR1Hardware(hardwareMap);
+        try {
+            while (opModeInInit()) {
+                telemetry.addLine("SCOOP JOG - the scoop swings ~170 deg: hands clear.");
+                telemetry.addLine("D-pad up/down = +-0.01 | A = DEPLOY | Y = STOW | B = PWM OFF (limp)");
+                telemetry.addData("scoop", hw.scoop == null ? "NOT CONFIGURED (Servo 'scoop')"
+                        : "on " + LR1Hardware.where(hw.scoop) + " (wired: Expansion Hub servo 3)");
+                telemetry.addData("Not configured", hw.missingText());
+                telemetry.update();
+            }
+            double pos = Double.NaN, cmdT = Double.NaN, heldSince = Double.NaN, lastStepT = 0;
+            boolean lastA = false, lastY = false, lastB = false;
+            ElapsedTime clock = new ElapsedTime();
+            while (opModeIsActive()) {
+                double t = clock.seconds();
+                boolean up = gamepad1.dpad_up || gamepad2.dpad_up, down = gamepad1.dpad_down || gamepad2.dpad_down;
+                boolean a = gamepad1.a || gamepad2.a, y = gamepad1.y || gamepad2.y, b = gamepad1.b || gamepad2.b;
+                double target = Double.NaN;
+                if (up != down) {
+                    boolean first = Double.isNaN(heldSince);
+                    if (first) {
+                        heldSince = t;
+                    }
+                    if (first || (t - heldSince >= REPEAT_AFTER_S && t - lastStepT >= REPEAT_EVERY_S)) {
+                        double from = Double.isNaN(pos) ? LR1Config.SCOOP_STOW_POS : pos;
+                        target = Range.clip(from + (up ? STEP : -STEP), 0, 1);
+                        lastStepT = t;
+                    }
+                } else {
+                    heldSince = Double.NaN;
+                }
+                if (a && !lastA) {
+                    target = LR1Config.SCOOP_DEPLOY_POS;
+                }
+                if (y && !lastY) {
+                    target = LR1Config.SCOOP_STOW_POS;
+                }
+                if (!Double.isNaN(target) && hw.scoop != null) {
+                    pos = target;
+                    hw.servoTo(hw.scoop, pos);
+                    cmdT = t;
+                }
+                if (b && !lastB) {
+                    hw.servoOff(hw.scoop);
+                }
+                lastA = a;
+                lastY = y;
+                lastB = b;
+
+                telemetry.addData("Scoop", hw.scoop == null ? "NOT CONFIGURED" : LR1Hardware.where(hw.scoop));
+                telemetry.addData("Position", Double.isNaN(pos) ? "not commanded yet" : String.format(
+                        java.util.Locale.US, "%.2f (= %.0f deg of %.0f)", pos, pos * LR1Config.SERVO_RANGE_DEG,
+                        LR1Config.SERVO_RANGE_DEG));
+                telemetry.addData("PWM", LR1Hardware.pwmState(hw.scoop));
+                telemetry.addData("Since the last command", Double.isNaN(cmdT) ? "-" : String.format(
+                        java.util.Locale.US, "%.2f s", t - cmdT));
+                telemetry.addData("Configured", "STOW %.2f   DEPLOY %.2f   PWM off %.2f s after DEPLOY",
+                        LR1Config.SCOOP_STOW_POS, LR1Config.SCOOP_DEPLOY_POS, LR1Config.SCOOP_PWM_OFF_S);
+                telemetry.addData("PWM range", "%.0f .. %.0f us", LR1Config.GOBILDA_PWM_MIN_US,
+                        LR1Config.GOBILDA_PWM_MAX_US);
+                telemetry.addLine("D-pad up/down +-0.01 | A DEPLOY | Y STOW | B PWM OFF");
+                telemetry.update();
+            }
+        } finally {
+            hw.stopAll();
+        }
+    }
+}

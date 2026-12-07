@@ -4,7 +4,6 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.logic.AimGate;
 import org.firstinspires.ftc.teamcode.lr1.logic.DipDetector;
 import org.firstinspires.ftc.teamcode.lr1.logic.HoldToConfirm;
-import org.firstinspires.ftc.teamcode.lr1.logic.MecanumMix;
 import org.firstinspires.ftc.teamcode.lr1.logic.ReadyGate;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShootInterlock;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShotTable;
@@ -22,22 +21,26 @@ import java.util.Locale;
  * run either. Unit tested + simulated (DriverMapLogicTest, DriverMapSimTest, DriverMapPedroAimTest).
  *
  * <pre>
- * Gamepad 1 (one driver)        does
+ * One driver, gamepad 1 OR 2 (merged)   does   (6 Dec: the COMMON map - the same button does the same job in MANUAL)
  * left stick / right stick X    drive + slide FIELD-centric (robot-centric while the pose is unhealthy) / turn
+ * HOLD L3                       slow drive while held
  * RT / LT (hold)                rollers IN / OUT
- * RB / LB (hold)                indexer IN (storage behind the closed blocker, or feed when it is open) / REVERSE
+ * RB / LB (hold)                indexer IN (storage behind the closed blocker - also with no / an unzeroed turret - or
+ *                               feed when it is open = SHOOT) / OUT
  * D-pad (hold)                  FULL speed, field-centric (up = away from the driver); sticks ignored; release = stop
  *                               (the sticks must go back to neutral before they drive again)
- * A / HOLD A 1 s                scoop deploy / stow (also while driving) / deploy even if balls may be inside
+ * A                             scoop OUT / IN, one press (also while driving; the first press = OUT)
  * X                             AIM MODE ON: flywheel to the table RPM, turret tracks the CELL; the blocker opens by
  *                               itself when aimed + flywheel ready + every shot gate (kicker runs, RB shoots)
- * B                             AIM MODE OFF: blocker closes (feed still first; flywheel kept until BLOCKED, then
- *                               off), turret HOME (180)
- * L3 / R3                       slow drive on / off  /  driver "forward" = where the robot front points now
- * START (hold 1.5 s, still)     RESET POSE: the robot is on the start mark
+ * B tap                         AIM MODE OFF (blocker closes - feed still first; flywheel kept until BLOCKED, then
+ *                               off), turret HOME (180) + clear faults
+ * HOLD B 1.5 s (alone, still)   RESET POSE: the robot is on the start mark
+ * START tap (alone, < 1 s)      target CELL AUDIENCE <-> REAR (held longer = nothing)
  * BACK                          field-centric / robot-centric
- * Y tap / HOLD Y 1 s            clear faults / target CELL AUDIENCE <-> REAR (one gesture, fresh press only)
+ * R3                            driver "forward" = where the robot front points now
+ * Y                             clear faults
  * </pre>
+ * Every press is answered on the screen ({@link #lastButton()}): what it did, or exactly why it could not.
  *
  * <b>Blocker ("gate")</b> - the BlockerSequence rules with manual feeding:
  * <ul>
@@ -64,12 +67,13 @@ import java.util.Locale;
  *       opening, paused, closing and for {@link #closeStillS} after the BLOCK. The flywheel keeps its RPM while the
  *       blocker is out (a ball on the coasting kicker gets a real shot and its dip is still tracked).</li>
  * </ul>
- * The indexer pushes IN only with the turret zeroed and inside the LOAD RANGE and stops itself when the stack is packed
- * (before MotorGuard's 0.3 s stall rule; rests, then retries). On the scoop's command loop and while it swings the
- * indexer and the rollers are off; DEPLOY (judged on the state of THIS loop) is refused while RB / LB / RT is held or
- * the stack may hold balls - HOLD A 1 s deploys anyway (not with RB / LB / RT held or the blocker not closed) ({@link #stackMaybeLoaded()}: set by
- * RB storage and RT, unknown = set at the start; cleared only by STACK EMPTY). Every button held when the TeleOp starts must be released first; while START is held nothing
- * else reacts (START + A / B are Driver Station chords).
+ * The indexer pushes IN unless the turret angle is KNOWN to be outside the LOAD RANGE (an unknown angle - no turret, not
+ * zeroed, turret fault - does not stop storing) and stops itself when the stack is packed (before MotorGuard's 0.3 s
+ * stall rule; rests, then retries). On the scoop's command loop and while it swings the indexer and the rollers are
+ * off; DEPLOY (judged on the state of THIS loop) is refused while RB / LB / RT is held or the blocker is not closed;
+ * "balls may be inside" ({@link #stackMaybeLoaded()}: set by RB storage and RT, unknown = set at the start; cleared only
+ * by STACK EMPTY) is shown, it no longer blocks the scoop. Every button held when the TeleOp starts must be released
+ * first; while START is held nothing else reacts (START + A / B are Driver Station chords).
  */
 public class DriverMapLogic implements TeleOpBrain {
     public enum Gate { CLOSED, BACK_OFF, OPENING, OPEN, CLOSING, FAULT_CLOSING, FAULT }
@@ -85,10 +89,10 @@ public class DriverMapLogic implements TeleOpBrain {
     /** RT: roller power IN (G407 load power) */
     public static final double DEFAULT_ROLLER_IN_POWER = 0.4;
     public double rollerInPower = DEFAULT_ROLLER_IN_POWER;
-    /** HOLD Y this long = switch the target CELL (a shorter press = clear faults) */
-    public double cellHoldS = 1.0;
-    /** HOLD A this long = deploy the scoop even when balls may be inside */
-    public double scoopOverrideS = 1.0;
+    /** START released within this = a TAP (switch the target CELL); held longer = nothing (no accidental switch) */
+    public double startTapMaxS = 1.0;
+    /** the flywheel counts as "not turning" (shooter not connected?) after this long below 10 % of its command */
+    public double flywheelDeadS = 2.0;
     /** every open gate must pass this long in a row before a back-off / opening starts */
     public double gateOkS = 0.15;
     /** the stack counts as back at the kicker this close to where it was before the back-off (ticks) */
@@ -146,22 +150,26 @@ public class DriverMapLogic implements TeleOpBrain {
     /** yaw rate from the heading whenever there is one (pose set or not) - for "robot still" */
     private final RateEstimator stillYaw = new RateEstimator(0.05, true);
     private final TeleOpLogic.Outputs out = new TeleOpLogic.Outputs();
-    private final HoldToConfirm poseHold, aHold;
+    private final HoldToConfirm poseHold;
     private TeleOpLogic.Inputs last = null;
 
     private FieldConstants.Cell cell = FieldConstants.Cell.AUDIENCE;
     private boolean aimMode = false, slow = false, forceRobotCentric = false, aimed = false, startChord = false;
-    private boolean wasHealthy = true, wasInRange = true, packed = false, dpadLatch = false, yArmed = false, yHoldDone = false;
-    private boolean backedOff = false, aOverrideArmed = false;
+    private boolean wasHealthy = true, wasInRange = true, packed = false, dpadLatch = false, bChord = false;
+    private boolean backedOff = false;
     private boolean ballAtTop = false, firstDipPending = false, emptyLatch = false, stackMaybe = true;
     private boolean lastRbFeed = false;
     // a hold control held when the TeleOp starts must be released first
     private boolean rtArmed, ltArmed, rbArmed, lbArmed, upArmed, downArmed, leftArmed, rightArmed;
     private double sticksIdleSince = Double.NaN, driveOffsetRad = 0, shooterRpmCmd = 0, turretTargetDeg = Double.NaN;
     private Gate gate = Gate.CLOSED;
+    /** the "Last button" line (null = nothing pressed yet) */
+    private String btnKey = null, btnText = "";
+    private double flyLowSince = Double.NaN;
+    private boolean flywheelDead = false;
     private double gateT = 0, lastMoveT = -1e9, lastDipT = -1e9, pausedSince = Double.NaN;
     private double idxRunSince = Double.NaN, idxStallSince = Double.NaN, lastClearT = -1e9, noteT = -1e9;
-    private double lastKicker = 0, lastIndexer = 0, closedT = -1e9, packedT = -1e9, yDownT = Double.NaN;
+    private double lastKicker = 0, lastIndexer = 0, closedT = -1e9, packedT = -1e9, startDownT = Double.NaN, bDownT = 0;
     private double feedOkSince = Double.NaN, backOffRef = Double.NaN;
     private boolean lastRbWant = false;
     /** where the stack was when LB started reversing it (NaN = not reversed since) */
@@ -226,9 +234,9 @@ public class DriverMapLogic implements TeleOpBrain {
         this.table = table;
         this.scoop = new ScoopControl(cfg);
         this.scoop.doublePress = false;
+        this.scoop.assumeStowed();                          // the robot starts with the scoop IN: first A = OUT
         this.poseHold = new HoldToConfirm(cfg.holdPoseS);
         this.gripDetector.thresholdA = cfg.gripThresholdA;
-        this.aHold = new HoldToConfirm(scoopOverrideS);
     }
 
     @Override
@@ -301,16 +309,52 @@ public class DriverMapLogic implements TeleOpBrain {
         boolean angularStill = Double.isFinite(stillYawRate)
                 ? Math.abs(Math.toDegrees(stillYawRate)) <= cfg.stillYawDegS : idleLong;
         boolean robotStill = sticksIdle && linearStill && angularStill;
+        boolean feedHeldNow = rt || lt || rb || lb;
 
-        // ---------- START: hold 1.5 s alone with the robot still = pose on the start mark ----------
+        // ---------- START tap (alone, < startTapMaxS) = switch the target CELL; START + another button = a Driver
+        // Station chord (START + A / B = gamepad assignment): nothing ----------
         boolean otherButton = in.a || in.b || in.x || in.y || in.lb || in.rb || in.up || in.down || in.left
                 || in.right || in.back || in.l3 || in.r3 || in.lt > 0.5 || in.rt > 0.5;
         if (in.start && !last.start) {
             startChord = otherButton;
+            startDownT = t;
         } else if (in.start) {
             startChord |= otherButton;
+        } else if (last.start && !startChord && !Double.isNaN(startDownT)) {
+            if (t - startDownT <= startTapMaxS) {
+                switchCell(o, t);
+                button("START", "target now " + cell + " CELL (aim + flywheel use it)");
+            } else {
+                button("START", "held too long: nothing - TAP it to switch the CELL");
+            }
         }
-        if (poseHold.update(t, in.start && !startChord, robotStill)) {
+        if (!in.start) {
+            startDownT = Double.NaN;
+        }
+
+        // ---------- B: tap = AIM OFF + flywheel off + turret home + clear faults (at once, on the press);
+        // HOLD 1.5 s alone with the robot still = pose on the start mark ----------
+        boolean otherThanB = in.a || in.x || in.y || in.lb || in.rb || in.up || in.down || in.left || in.right
+                || in.back || in.start || in.l3 || in.r3 || in.lt > 0.5 || in.rt > 0.5;
+        if (in.b && !last.b) {
+            bChord = otherThanB;
+            bDownT = t;
+        } else if (in.b) {
+            bChord |= otherThanB;
+        }
+        if (live && pressed(in.b, last.b)) {
+            emptyLatch = false;
+            boolean wasAim = aimMode;
+            aimMode = false;
+            aimGate.reset();
+            o.rumbleMs = Math.max(o.rumbleMs, 150);
+            String cleared = clearFaults(in, o, t, feedHeldNow);
+            String home = in.turretZeroed && (in.turretFault == null || o.clearTurretFault) ? "turret home"
+                    : "turret stays (" + turretWhy(in) + ")";
+            button("B", (wasAim ? "AIM OFF" : "aim already off") + ", flywheel off, " + home + ", " + cleared
+                    + " | HOLD B 1.5 s = pose reset");
+        }
+        if (poseHold.update(t, live && in.b && !bChord, robotStill)) {
             o.resetPoseToStart = true;
             driveOffsetRad = 0;
             yaw.reset();
@@ -318,9 +362,10 @@ public class DriverMapLogic implements TeleOpBrain {
             aimGate.reset();
             o.rumbleMs = Math.max(o.rumbleMs, 300);
             note(t, "POSE RESET: robot on the start mark");
+            button("B hold", "POSE RESET: the robot is on the start mark");
         }
-        if (in.start && !startChord && !robotStill) {
-            note(t, "START: robot moving / turning - pose reset waits until it is STILL");
+        if (live && in.b && !bChord && !robotStill && t - bDownT >= 0.3) {   // a held B, not a tap while driving
+            note(t, "B hold: robot moving / turning - pose reset waits until it is STILL");
         }
 
         // ---------- taps ----------
@@ -331,52 +376,38 @@ public class DriverMapLogic implements TeleOpBrain {
                 aimGate.reset();
                 o.rumbleMs = Math.max(o.rumbleMs, 150);
             }
-        }
-        if (live && pressed(in.b, last.b) && aimMode) {
-            aimMode = false;
-            aimGate.reset();
-            o.rumbleMs = Math.max(o.rumbleMs, 150);
+            button("X", "AIM ON");                          // the reason it cannot aim is added every loop
         }
         if (live && pressed(in.rb, last.rb) && rbArmed) {
             emptyLatch = false;
         }
+        slow = live && in.l3;                               // 6 Dec: HOLD L3 = slow (as MANUAL)
         if (live && pressed(in.l3, last.l3)) {
-            slow = !slow;
+            button("L3", "SLOW drive while held");
         }
         if (live && pressed(in.r3, last.r3)) {
             if (Double.isFinite(in.heading)) {
                 driveOffsetRad = in.heading - FieldConstants.driverForwardRad(alliance);
                 o.rumbleMs = Math.max(o.rumbleMs, 200);
                 note(t, "R3: driver forward = robot front now");
+                button("R3", "forward reset: stick up now = where the robot points"
+                        + (healthy && !forceRobotCentric ? "" : " (used when FIELD-centric)"));
             } else {
                 note(t, "R3: no heading - not reset");
+                button("R3", "can't: no heading (Pinpoint missing?)");
             }
         }
         if (live && pressed(in.back, last.back)) {
             forceRobotCentric = !forceRobotCentric;
+            button("BACK", forceRobotCentric ? "now ROBOT-centric: stick up = where the robot points"
+                    : "now FIELD-centric: stick up = away from you"
+                    + (healthy ? "" : " (no pose yet: ROBOT-centric until the pose is set)"));
         }
-        // Y (one gesture): armed only by a fresh press outside START; HOLD 1 s = switch the CELL (at 1 s, or on a
-        // release that crossed 1 s between two loops), a shorter press = clear faults on release - exactly one action
-        if (!live) {
-            yArmed = false;                                 // START chord: Y needs a release and a fresh press
-        } else if (pressed(in.y, last.y)) {
-            yArmed = true;
-            yHoldDone = false;
-            yDownT = t;
+        if (live && pressed(in.y, last.y)) {
+            button("Y", clearFaults(in, o, t, feedHeldNow));
         }
-        if (yArmed && in.y && !yHoldDone && t - yDownT >= cellHoldS) {
-            switchCell(o, t);
-            yHoldDone = true;
-        }
-        if (yArmed && !in.y) {
-            if (!yHoldDone) {
-                if (t - yDownT >= cellHoldS) {
-                    switchCell(o, t);
-                } else {
-                    clearFaults(in, o, t, rt || lt || rb || lb);
-                }
-            }
-            yArmed = false;
+        if (dpad && !(last.up || last.down || last.left || last.right)) {
+            button("D-pad", "FULL speed drive (release = stop)");
         }
 
         // ---------- localization + shot solution (Pinpoint / Pedro pose; no tag needed) ----------
@@ -396,20 +427,8 @@ public class DriverMapLogic implements TeleOpBrain {
         double frameHeading = in.heading - driveOffsetRad, driverFwd = FieldConstants.driverForwardRad(alliance);
         if (dpad) {
             dpadLatch = true;
-            double f = (up ? 1 : 0) - (down ? 1 : 0), l = (left ? 1 : 0) - (right ? 1 : 0);
-            if (o.fieldCentric && (f != 0 || l != 0)) {
-                double[] r = DriveMath.fieldToRobot(f, l, frameHeading, driverFwd);
-                f = r[0];
-                l = r[1];
-            }
-            double[] p = MecanumMix.mix(f, l, 0);
-            double max = 0;
-            for (double v : p) {
-                max = Math.max(max, Math.abs(v));
-            }
-            for (int i = 0; i < 4; i++) {
-                o.drive[i] = max > 1e-9 ? p[i] / max : 0;   // FULL speed: the fastest wheel at 1.0
-            }
+            double[] p = DriveMath.dpadFull(up, down, left, right, o.fieldCentric, frameHeading, driverFwd);
+            System.arraycopy(p, 0, o.drive, 0, 4);
         } else {
             if (dpadLatch && sticksNeutral) {
                 dpadLatch = false;                          // D-pad released: sticks drive again from neutral
@@ -653,36 +672,29 @@ public class DriverMapLogic implements TeleOpBrain {
         lastLoopRollerVel = Double.isFinite(in.rollerVel) ? in.rollerVel : 0;      // signed: a reverse start
 
         // ---------- scoop (before the feed: its command loop and the whole swing stop the indexer + rollers) ----------
+        // 6 Dec: A = out / in with ONE press, like MANUAL; "balls may be inside" is only shown (it can be cleared only by
+        // a STACK EMPTY of the shooting path, so with no turret / shooter the scoop was locked)
         boolean scoopBusy = false;
+        boolean aPress = live && pressed(in.a, last.a);
+        if (aPress && !in.hasScoop) {
+            button("A", "can't: scoop not configured (servo 'scoop' in the Driver Station config)");
+        }
         if (in.hasScoop) {
             ScoopControl.Cmd adv = scoop.advance(t);        // STOWING -> STOWED etc. first: judge the press on THIS state
-            boolean press = live && pressed(in.a, last.a);
+            boolean press = aPress;
             boolean deployNext = scoop.state() == ScoopControl.State.STOWED;
-            boolean feedHeld = rb || lb || rt;
-            if (press) {
-                aOverrideArmed = false;
-                if (deployNext && feedHeld) {
-                    press = false;
-                    note(t, "SCOOP: release RB / LB / RT first");
-                } else if (deployNext && stackMaybe) {
-                    press = false;
-                    aOverrideArmed = true;
-                    note(t, "SCOOP: balls may be inside - hold A 1 s to deploy anyway");
-                }
-            }
-            if (!in.a || !live) {
-                aOverrideArmed = false;
-            }
-            if (aHold.update(t, live && in.a && aOverrideArmed, true)) {
-                aOverrideArmed = false;
-                if (deployNext && !feedHeld && gate == Gate.CLOSED && !scoop.moving()) {
-                    press = true;                           // the driver's deliberate override
-                    note(t, "SCOOP: deployed anyway (balls may be inside)");
-                } else {
-                    note(t, "SCOOP: not now (RB / LB / RT held or the blocker not closed)");
-                }
+            if (press && deployNext && (rb || lb || rt)) {
+                press = false;
+                note(t, "SCOOP: release RB / LB / RT first");
+                button("A", "can't put the scoop OUT: release RB / LB / RT first");
             }
             ScoopControl.Cmd cmd = scoop.update(t, press, 0, gate != Gate.CLOSED && gate != Gate.FAULT, true, false);
+            if (press) {
+                button("A", cmd == ScoopControl.Cmd.DEPLOY ? "scoop OUT (down)"
+                        + (stackMaybe ? " - balls may be inside: watch the stack" : "")
+                        : cmd == ScoopControl.Cmd.STOW ? "scoop IN (up)"
+                        : "can't: " + scoop.refused().replace("SCOOP: ", ""));
+            }
             o.scoop = cmd != ScoopControl.Cmd.NONE ? cmd : adv;
             scoopBusy = scoop.moving() || o.scoop == ScoopControl.Cmd.DEPLOY || o.scoop == ScoopControl.Cmd.STOW;
         }
@@ -691,7 +703,7 @@ public class DriverMapLogic implements TeleOpBrain {
         interlock = ShootInterlock.reason(in.hasBlocker, in.hasKicker, in.hasIndexer, in.hasShooter, in.hasTurret,
                 in.turretZeroed, in.turretFault, in.shooterFault, in.indexerFault);
         if (interlock == null && !healthy) {
-            interlock = "NO SHOOTING: pose unhealthy / not set (START hold = pose reset)";
+            interlock = "NO SHOOTING: pose unhealthy / not set (HOLD B 1.5 s on the start mark = pose reset)";
         }
         if (interlock == null && scoop.moving()) {
             interlock = "NO SHOOTING: scoop moving";
@@ -744,6 +756,14 @@ public class DriverMapLogic implements TeleOpBrain {
             shooterRpmCmd = Math.min(LR1Config.SHOOTER_MAX_RPM, wantRpm);
         }
         o.shooterRpm = shooterRpmCmd;
+        if (shooterRpmCmd > 0 && !(in.shooterRpm >= 0.1 * shooterRpmCmd)) {
+            if (Double.isNaN(flyLowSince)) {
+                flyLowSince = t;
+            }
+        } else {
+            flyLowSince = Double.NaN;
+        }
+        flywheelDead = !Double.isNaN(flyLowSince) && t - flyLowSince >= flywheelDeadS;
         boolean rpmOk = Double.isFinite(in.shooterRpm) && shooterRpmCmd > 0;
         // a ball out = a credible dip while the kicker ran (as ShootControl); every sample goes to the detector
         boolean dip = dips.update(t, in.shooterRpm, lastKicker != 0, shooterRpmCmd) && rpmOk;
@@ -1029,9 +1049,9 @@ public class DriverMapLogic implements TeleOpBrain {
                         stackMaybe = false;
                         note(t, "STACK EMPTY: blocker closes (RB / X again to reopen)");
                     } else if (rollersCalibrated()) {
-                        note(t, "STACK EMPTY - roller readings not judged (hub slow?): still 'maybe loaded' (HOLD A)");
+                        note(t, "STACK EMPTY - roller readings not judged (hub slow?): still 'maybe loaded'");
                     } else {
-                        note(t, "STACK EMPTY - ROLLERS NOT CALIBRATED: still 'maybe loaded' (scoop: HOLD A)");
+                        note(t, "STACK EMPTY - ROLLERS NOT CALIBRATED: still 'maybe loaded'");
                     }
                     ballAtTop = false;
                     enter(Gate.CLOSING, t);
@@ -1066,7 +1086,10 @@ public class DriverMapLogic implements TeleOpBrain {
             rbNeedsRelease = false;                         // round 31: only a PHYSICAL release (not a START chord mask)
         }
         double idx = 0;
-        boolean rbFeed = false;
+        boolean rbFeed = false, holdForBackOff = false;
+        // 6 Dec: storing is a no-turret job - an UNKNOWN turret angle (not configured / not zeroed / fault) does not
+        // stop RB; only a KNOWN angle outside the LOAD RANGE does
+        boolean storeRangeOk = loadRange || !turretOk;
         if (gate == Gate.BACK_OFF) {
             idx = backOffVerifying ? 0 : -LR1Config.INDEXER_BACKOFF_POWER;   // round 35: 0 while only verifying
         } else if (gate == Gate.OPEN) {
@@ -1076,8 +1099,8 @@ public class DriverMapLogic implements TeleOpBrain {
             }
         } else if ((gate == Gate.CLOSED || gate == Gate.FAULT) && !settling) {
             if (rb && !lb) {
-                boolean holdForBackOff = gate == Gate.CLOSED && !Double.isNaN(preBackOffSince);
-                idx = loadRange && !packedResting(t) && !holdForBackOff && !rbNeedsRelease ? cfg.indexerLoadPower : 0;
+                holdForBackOff = gate == Gate.CLOSED && !Double.isNaN(preBackOffSince);
+                idx = storeRangeOk && !packedResting(t) && !holdForBackOff && !rbNeedsRelease ? cfg.indexerLoadPower : 0;
             } else if (lb && !rb) {
                 idx = -cfg.indexerLoadPower;
             }
@@ -1157,6 +1180,32 @@ public class DriverMapLogic implements TeleOpBrain {
 
         lastKicker = o.kicker;
         lastIndexer = o.indexer;
+
+        // ---------- "Last button": what the press did, or exactly why it could not (refreshed while it matters) ----
+        String why = shootWhy(in, healthy, inRange, loadRange, readyNow, shotGeomOk, tooClose);
+        if ("X".equals(btnKey) && aimMode) {
+            List<String> p = aimProblems(in, healthy);
+            btnText = "AIM ON" + (!p.isEmpty() ? " - can't aim: " + String.join(", ", p)
+                    : (aimed ? ": AIMED" : inRange ? ": aiming" : ": CELL out of turret range - turn the robot")
+                    + String.format(Locale.US, ", flywheel %.0f / %.0f RPM%s", in.shooterRpm, shooterRpmCmd,
+                    readyNow ? " READY" : ""));
+        }
+        // a held button rewrites the line only from its own press on (a later press of another button stays shown)
+        String trig = rt ? "RT" : "LT";
+        if ((rt || lt) && (trig.equals(btnKey) || (rt ? !(last.rt > 0.5) : !(last.lt > 0.5)))) {
+            button(trig, !in.hasRollers ? "can't: rollers not configured" : in.rollerFault != null
+                    ? "can't: rollers JAM - release, tap Y or B" : scoopBusy ? "waits: scoop moving"
+                    : rt && lt ? "RT + LT: nothing" : rt ? "intake IN" : "intake OUT");
+        }
+        if (lb && !rb && ("LB".equals(btnKey) || !last.lb)) {
+            button("LB", !in.hasIndexer ? "can't: indexer not configured" : in.indexerFault != null
+                    ? "can't: indexer JAM - release LB, tap Y or B" : scoopBusy ? "waits: scoop moving"
+                    : o.indexer < 0 ? "indexer OUT" : gate != Gate.CLOSED && gate != Gate.FAULT
+                    ? "waits: blocker open / closing" : "waits: blocker just closed");
+        }
+        if (rb && ("RB".equals(btnKey) || !last.rb)) {
+            button("RB", rbText(in, scoopBusy, storeRangeOk, holdForBackOff, settling, why));
+        }
         warnings(in, o, healthy, t, rb, rt, loadRange, turretOk, tooClose);
         last = copyButtons(in);
         return o;
@@ -1358,18 +1407,16 @@ public class DriverMapLogic implements TeleOpBrain {
         return packed && t - packedT < cfg.packRestS;      // packed: rest, then try again (a ball may wait at the nip)
     }
 
-    private void clearFaults(TeleOpLogic.Inputs in, TeleOpLogic.Outputs o, double t, boolean feedHeld) {
+    /** Y / B: clear the faults; returns what happened (for the "Last button" line) */
+    private String clearFaults(TeleOpLogic.Inputs in, TeleOpLogic.Outputs o, double t, boolean feedHeld) {
         if (gate != Gate.CLOSED && gate != Gate.FAULT) {
-            note(t, "Y: not while the blocker is open");
-            return;
+            return "faults not cleared: blocker still open / closing - press again";
         }
         if (feedHeld) {
-            note(t, "Y: release RT / LT / RB / LB first");    // a stall would be re-commanded at once
-            return;
+            return "faults not cleared: release RT / LT / RB / LB first";   // a stall would be re-commanded at once
         }
         if (t - lastClearT < cfg.clearFaultsEveryS) {
-            note(t, "Y: wait 2 s between clears");
-            return;
+            return "faults cleared < 2 s ago";
         }
         lastClearT = t;
         o.clearFaults = true;                                // the OpMode resets shooter / indexer / roller guards
@@ -1379,25 +1426,154 @@ public class DriverMapLogic implements TeleOpBrain {
         gateFault = "";
         packed = false;
         resetStuck();
-        note(t, "Y: faults cleared");
+        String res = "faults cleared";
         if (in.turretFaultKind != TurretGuard.Fault.NONE) {
             String no = turretClear.refusal(in.turretFaultKind, in.turretZeroTrusted);
             if (no == null) {
                 turretClear.use();
                 o.clearTurretFault = true;
-                note(t, "TURRET CURRENT cleared (" + turretClear.remaining() + " Y clears left)");
+                res += ", TURRET CURRENT cleared (" + turretClear.remaining() + " clears left)";
             } else {
-                note(t, "Y: " + no);
+                res += ", turret NOT: " + no;
                 o.rumbleMs = Math.max(o.rumbleMs, 300);
             }
         }
+        note(t, res);
+        return res;
+    }
+
+    private String rbText(TeleOpLogic.Inputs in, boolean scoopBusy, boolean storeRangeOk, boolean holdForBackOff,
+                          boolean settling, String shootWhy) {
+        if (!in.hasIndexer) {
+            return "can't: indexer not configured";
+        }
+        if (in.indexerFault != null) {
+            return "can't: indexer JAM - release RB, tap Y or B";
+        }
+        if (scoopBusy) {
+            return "waits: scoop moving";
+        }
+        if (in.lb) {
+            return "RB + LB: nothing";
+        }
+        switch (gate) {
+            case OPEN:
+                return out.indexer > 0 ? "SHOOT: feeding the kicker"
+                        : "SHOOT paused: " + (shootWhy == null ? "waiting for the next ball" : shootWhy);
+            case BACK_OFF:
+            case OPENING:
+                return "blocker opening - SHOOT in a moment";
+            case CLOSING:
+            case FAULT_CLOSING:
+                return "waits: blocker closing";
+            default:
+                break;
+        }
+        String shoot = !aimMode ? " (X = AIM ON to shoot)" : shootWhy != null ? " - can't shoot: " + shootWhy : "";
+        if (out.indexer > 0) {
+            return "indexer IN (store)" + shoot;
+        }
+        String w = settling ? "blocker just closed" : rbNeedsRelease ? "STACK EMPTY - release RB, press again"
+                : packed ? "stack packed (full) - rests, retries" : !storeRangeOk ? "turret outside 90..270 - turn the robot"
+                : holdForBackOff ? "blocker about to open" : "waits";
+        return "indexer holds: " + w + shoot;
+    }
+
+    /** the "Last button" line: "X -> AIM ON - can't aim: turret not zeroed" */
+    private void button(String key, String text) {
+        btnKey = key;
+        btnText = text;
+    }
+
+    /** what the driver last pressed and what it did / why it could not (always on the screen) */
+    public String lastButton() {
+        return btnKey == null ? "none yet" : btnKey + " -> " + btnText;
+    }
+
+    private static String turretWhy(TeleOpLogic.Inputs in) {
+        return !in.hasTurret ? "turret not configured" : !in.turretZeroed ? "turret not zeroed"
+                : in.turretFaultKind == TurretGuard.Fault.ENCODER ? "turret encoder not counting - not connected?"
+                : "turret fault";
+    }
+
+    /** everything missing for aim mode (empty = it can aim) */
+    private List<String> aimProblems(TeleOpLogic.Inputs in, boolean healthy) {
+        List<String> r = new ArrayList<>();
+        if (!in.hasTurret) {
+            r.add("turret not configured");
+        } else if (!in.turretZeroed) {
+            r.add("turret not zeroed (INIT: on the mark, HOLD X)");
+        } else if (in.turretFault != null) {
+            r.add(in.turretFaultKind == TurretGuard.Fault.ENCODER
+                    ? "turret encoder not counting - turret not connected?" : "turret fault (Y / B clears)");
+        }
+        if (!in.hasShooter) {
+            r.add("shooter not configured");
+        } else if (in.shooterFault != null) {
+            r.add("shooter FAULT (see the !! line; not connected?) - Y / B clears");
+        } else if (flywheelDead) {
+            r.add("flywheel not turning - shooter not connected?");
+        }
+        if (!in.hasKicker) {
+            r.add("kicker not configured");
+        }
+        if (!in.hasBlocker) {
+            r.add("blocker not configured");
+        }
+        if (!in.hasIndexer) {
+            r.add("indexer not configured");
+        } else if (in.indexerFault != null) {
+            r.add("indexer JAM (Y / B clears)");
+        }
+        if (!healthy) {
+            r.add("no pose (HOLD B 1.5 s on the start mark)");
+        }
+        return r;
+    }
+
+    /** why the blocker does not open for a shot now (null = nothing in the way) */
+    private String shootWhy(TeleOpLogic.Inputs in, boolean healthy, boolean inRange, boolean loadRange,
+                            boolean readyNow, boolean shotGeomOk, boolean tooClose) {
+        if (!aimMode) {
+            return "aim is off - X = AIM ON";
+        }
+        List<String> r = aimProblems(in, healthy);
+        if (!r.isEmpty()) {
+            return String.join(", ", r);
+        }
+        if (!gateFault.isEmpty()) {
+            return "blocker fault (Y / B clears)";
+        }
+        if (scoop.moving()) {
+            return "scoop moving";
+        }
+        if (!inRange) {
+            return "CELL out of turret range - turn the robot";
+        }
+        if (!loadRange) {
+            return "turret outside 90..270 - turn the robot";
+        }
+        if (emptyLatch) {
+            return "STACK EMPTY (RB / X again)";
+        }
+        if (!aimed) {
+            return "not aimed yet";
+        }
+        if (!readyNow) {
+            return String.format(Locale.US, "flywheel not ready (%.0f / %.0f RPM)", in.shooterRpm, shooterRpmCmd);
+        }
+        if (!shotGeomOk) {
+            return !solver.speedOk ? "driving too fast" : !solver.yawOk ? "turning too fast"
+                    : !solver.offAxisOk ? "too far off the CELL axis" : tooClose ? "too close to the CELL" : "shot gates";
+        }
+        return null;
     }
 
     private void warnings(TeleOpLogic.Inputs in, TeleOpLogic.Outputs o, boolean healthy, double t, boolean rb,
                           boolean rt, boolean loadRange, boolean turretOk, boolean tooClose) {
         List<String> w = o.warnings;
         if (!healthy) {
-            w.add("POSE UNHEALTHY / NOT SET: robot-centric, no aim (START hold 1.5 s on the start mark)");
+            w.add("POSE UNHEALTHY / NOT SET: robot-centric, no aim (HOLD B 1.5 s on the start mark)");
         }
         if (in.hasTurret && !in.turretZeroed) {
             w.add("TURRET NOT ZEROED: it does not move, no aim (INIT: turret on the mark, HOLD X)");
@@ -1454,9 +1630,8 @@ public class DriverMapLogic implements TeleOpBrain {
         if (!gateFault.isEmpty()) {
             w.add("BLOCKER: " + gateFault + " (Y clears)");
         }
-        if (rb && !loadRange && in.indexerFault == null) {
-            w.add(in.turretZeroed ? "RB: turret outside the LOAD RANGE (90..270) - indexer holds"
-                    : "RB: turret not zeroed - indexer holds");
+        if (rb && turretOk && !loadRange && in.indexerFault == null) {
+            w.add("RB: turret outside the LOAD RANGE (90..270) - indexer holds");
         }
         if (rb && packed) {
             w.add("RB: stack packed - indexer rests, retries");
@@ -1471,7 +1646,7 @@ public class DriverMapLogic implements TeleOpBrain {
             w.add("ROBOT-CENTRIC (BACK)");
         }
         if (!rollersCalibrated() && in.hasRollers) {
-            w.add("ROLLERS NOT CALIBRATED - run LR1 Roller Calibrate (scoop: HOLD A)");
+            w.add("ROLLERS NOT CALIBRATED - run LR1 Roller Calibrate");
         }
         if (note != null && t - noteT < 2.0) {
             w.add(note);
@@ -1498,7 +1673,8 @@ public class DriverMapLogic implements TeleOpBrain {
     @Override
     public List<String> describe(TeleOpLogic.Inputs in) {
         List<String> l = new ArrayList<>();
-        l.add("TARGET: " + cell + " CELL   (HOLD Y 1 s = switch)");
+        l.add("Last button: " + lastButton());
+        l.add("TARGET: " + cell + " CELL   (tap START = switch)");
         l.add(String.format(Locale.US, "AIM %s  blocker %s  %s", aimMode ? "ON (B = off)" : "off (X = on)", gate,
                 aimed ? "AIMED" : "not aimed"));
         l.add(String.format(Locale.US, "Pose %.1f, %.1f in  %.0f deg  %s", in.poseX, in.poseY,
@@ -1533,6 +1709,8 @@ public class DriverMapLogic implements TeleOpBrain {
         c.start = in.start;
         c.l3 = in.l3;
         c.r3 = in.r3;
+        c.lt = in.lt;
+        c.rt = in.rt;
         return c;
     }
 
@@ -1671,16 +1849,17 @@ public class DriverMapLogic implements TeleOpBrain {
     /** gamepad layout for the INIT screen (short lines: the driver reads them) */
     public static String[] gamepadDiagram() {
         return new String[]{
-                "LT rollers OUT      RT rollers IN",
-                "LB indexer REV      RB indexer IN",
-                "L stick drive (field)   R stick X turn",
-                "D-pad FULL speed (field), release = stop",
-                "X AIM ON   B AIM OFF (turret home)",
-                "A scoop (HOLD A 1 s: deploy anyway)",
-                "Y tap: clear faults",
-                "HOLD Y 1 s: CELL AUDIENCE / REAR",
-                "L3 slow   R3 fwd = robot front",
-                "BACK field/robot   START hold 1.5 s: POSE"
+                "LT intake OUT       RT intake IN",
+                "LB indexer OUT      RB indexer IN / SHOOT",
+                "L stick drive (HOLD L3 = slow)   R stick turn",
+                "D-pad FULL speed, release = stop",
+                "X AIM ON (flywheel + turret)",
+                "B AIM OFF + flywheel off + turret home + clear faults",
+                "HOLD B 1.5 s (robot still on the start mark): POSE RESET",
+                "A scoop OUT / IN      Y clear faults",
+                "START tap: switch target CELL AUDIENCE / REAR",
+                "BACK: FIELD-centric (stick up = away from you) <-> ROBOT-centric (stick up = robot front)",
+                "R3: forward reset - stick up = where the robot points NOW"
         };
     }
 }

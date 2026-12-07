@@ -20,7 +20,7 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Shooter;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
 
 /**
- * LR1 competition TeleOp (one driver, gamepad 1; layout in {@link DriverMapLogic} and README_LR1.md). This class only
+ * LR1 competition TeleOp (one driver, gamepad 1 or 2 - merged, {@link DriverPad}; layout in {@link DriverMapLogic} and README_LR1.md). This class only
  * moves values between the hardware and the driver map ({@link #USE_DRIVER_MAP}: {@link DriverMapLogic}, else the old
  * {@link TeleOpLogic}; both pure, unit tested):
  * <ul>
@@ -110,7 +110,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration cal =
                     org.firstinspires.ftc.teamcode.lr1.logic.RollerCalibration.load(f);
             if (cal == null) {
-                return "!! ROLLERS NOT CALIBRATED - run LR1 Roller Calibrate (rollers EMPTY); scoop needs HOLD A";
+                return "!! ROLLERS NOT CALIBRATED - run LR1 Roller Calibrate (rollers EMPTY)";
             }
             String why = DriverMapLogic.validateCalibration(cal, cfg);
             if (why != null) {
@@ -151,19 +151,20 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             double now = getRuntime();
             boolean turretStill = Math.abs(turret.velDegS()) < cfg.zeroStillDegS;
             // X: only when the turret has NO zero in this power cycle (AUTO's zero is carried) and it is still
-            if (zeroHold.update(now, gamepad1.x, !turret.zeroed() && turretStill)) {
+            if (zeroHold.update(now, gamepad1.x || gamepad2.x, !turret.zeroed() && turretStill)) {
                 turret.zeroOnMark(hw::refresh);
-                gamepad1.rumble(300);
+                DriverPad.rumble(gamepad1, gamepad2, 300);
             }
             // A: robot STILL (measured speed when there is one) - IMU recalibration, then the start pose (review 4 #4)
             double v = Math.hypot(loc.vxInPerS(), loc.vyInPerS());
             boolean robotStill = !Double.isFinite(v) || v <= cfg.stillSpeedInPerS;
-            if (poseHold.update(now, gamepad1.a, robotStill)) {
+            if (poseHold.update(now, gamepad1.a || gamepad2.a, robotStill)) {
                 loc.calibrateAtStart();
                 PoseSession.markValid("start mark confirmed in TeleOp INIT");
-                gamepad1.rumble(300);
+                DriverPad.rumble(gamepad1, gamepad2, 300);
             }
-            telemetry.addLine("LR1 TeleOp " + alliance() + "  - one driver, gamepad 1");
+            telemetry.addLine("LR1 TeleOp " + alliance() + "  - one driver, gamepad 1 or 2 (now: "
+                    + DriverPad.which(gamepad1, gamepad2) + ")");
             for (String l : USE_DRIVER_MAP ? DriverMapLogic.gamepadDiagram() : TeleOpLogic.gamepadDiagram()) {
                 telemetry.addLine(l);
             }
@@ -176,7 +177,8 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             telemetry.addData("Pose", "%.1f, %.1f in  %.0f deg  %s  (%s)", loc.xIn(), loc.yIn(),
                     Math.toDegrees(loc.headingRad()), loc.isHealthy() ? "healthy" : "UNHEALTHY", PoseSession.source());
             if (!PoseSession.valid()) {
-                telemetry.addLine("!! POSE NOT SET: robot on the start mark, HOLD A (else robot-centric, no aim)");
+                telemetry.addLine("!! POSE NOT SET: robot on the start mark, HOLD A (else robot-centric, no aim; after"
+                        + " PLAY: HOLD B 1.5 s)");
             }
             telemetry.addData("Start mark", FieldConstants.start(alliance()).toString());
             if (rollerCal != null) {
@@ -214,25 +216,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
 
             // ---------- inputs ----------
             in.t = t;
-            in.lx = gamepad1.left_stick_x;
-            in.ly = gamepad1.left_stick_y;
-            in.rx = gamepad1.right_stick_x;
-            in.lt = gamepad1.left_trigger;
-            in.rt = gamepad1.right_trigger;
-            in.a = gamepad1.a;
-            in.b = gamepad1.b;
-            in.x = gamepad1.x;
-            in.y = gamepad1.y;
-            in.lb = gamepad1.left_bumper;
-            in.rb = gamepad1.right_bumper;
-            in.up = gamepad1.dpad_up;
-            in.down = gamepad1.dpad_down;
-            in.left = gamepad1.dpad_left;
-            in.right = gamepad1.dpad_right;
-            in.back = gamepad1.back;
-            in.start = gamepad1.start;
-            in.l3 = gamepad1.left_stick_button;
-            in.r3 = gamepad1.right_stick_button;
+            DriverPad.read(in, gamepad1, gamepad2);         // the driver on gamepad 1 OR 2
             in.poseX = loc.xIn();
             in.poseY = loc.yIn();
             in.heading = loc.headingRad();
@@ -278,7 +262,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             // ---------- one-shot requests ----------
             if (out.resetPoseToStart) {
                 loc.resetToStart();
-                PoseSession.markValid(USE_DRIVER_MAP ? "pose reset on the start mark (START hold)"
+                PoseSession.markValid(USE_DRIVER_MAP ? "pose reset on the start mark (B hold)"
                         : "pose reset on the start mark (L3 + R3)");
             }
             if (out.clearFaults) {
@@ -341,7 +325,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             }
 
             if (out.rumbleMs > 0) {
-                gamepad1.rumble(out.rumbleMs);
+                DriverPad.rumble(gamepad1, gamepad2, out.rumbleMs);
             }
 
             // ---------- log + telemetry ----------
@@ -355,16 +339,16 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                         out.kicker, indexer.lastOut(), rollers.lastOut(), x[3], x[4], x[5], x[6]);
             }
             if (loop % cfg.telemetryEvery == 0) {
+                for (String l : logic.describe(in)) {         // first line: "Last button: X -> ..."
+                    telemetry.addLine(l);
+                }
                 for (String w : out.warnings) {
                     telemetry.addLine("!! " + w);
-                }
-                for (String l : logic.describe(in)) {
-                    telemetry.addLine(l);
                 }
                 telemetry.addData("Localizer", loc.status());
                 telemetry.addData("Loop", "%.0f ms%s  battery %.1f V", loopMs, loopMs > 40 ? " SLOW" : "", volts);
                 telemetry.addData("Drive dbg", "stick ly %.2f lx %.2f rx %.2f -> FL %.2f FR %.2f BL %.2f BR %.2f",
-                        gamepad1.left_stick_y, gamepad1.left_stick_x, gamepad1.right_stick_x,
+                        in.ly, in.lx, in.rx,
                         out.drive[0], out.drive[1], out.drive[2], out.drive[3]);
                 telemetry.update();
             }

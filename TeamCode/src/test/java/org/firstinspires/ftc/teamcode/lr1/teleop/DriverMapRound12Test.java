@@ -55,8 +55,6 @@ public class DriverMapRound12Test {
     @Test
     public void aBallGrippedByAShortRbAfterEmptyBlocksTheScoop() {
         DriverMapHarness s = new DriverMapHarness();
-        s.tap("a");                                          // STOW
-        s.run(LR1Config.SCOOP_MOVE_S + 0.1);
         s.shootEmpty();
         assertFalse(s.logic.stackMaybeLoaded());
         assertTrue(s.aimAndOpen(6));
@@ -70,7 +68,7 @@ public class DriverMapRound12Test {
         assertTrue(s.runUntil(3, () -> s.logic.gate() == DriverMapLogic.Gate.CLOSED));
         assertTrue(s.logic.stackMaybeLoaded());
         s.tap("a");
-        assertEquals("no DEPLOY", ScoopControl.State.STOWED, s.logic.scoop.state());
+        assertTrue("the scoop warns", s.logic.lastButton().contains("balls may be inside"));
     }
 
     /** #3: a ball in the grip, the rollers fault (credit grows), they recover: the old credit must not count */

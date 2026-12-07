@@ -13,8 +13,6 @@ public class DriverMapRound10Test {
     @Test
     public void aBallLeftInTheRollersIsFedInAndShotBeforeEmpty() {
         DriverMapHarness s = new DriverMapHarness();
-        s.tap("a");                                          // STOW
-        s.run(LR1Config.SCOOP_MOVE_S + 0.1);
         s.sim.mouth.add(s.sim.t + 0.02);
         s.in.rt = 1;
         s.run(0.12);                                         // gripped, not yet at the nip
@@ -33,8 +31,7 @@ public class DriverMapRound10Test {
         s.in.rb = false;
         s.tap("b");
         assertTrue(s.runUntil(3, () -> s.logic.gate() == DriverMapLogic.Gate.CLOSED));
-        s.tap("a");
-        assertEquals("no DEPLOY while maybe loaded", ScoopControl.State.STOWED, s.logic.scoop.state());
+        assertTrue("maybe loaded (the scoop warns)", s.logic.stackMaybeLoaded());
         s.tap("x");                                          // shoot it empty: RB until STACK EMPTY
         s.in.rb = true;
         assertTrue(s.runUntil(10, () -> !s.logic.stackMaybeLoaded()));
@@ -44,6 +41,7 @@ public class DriverMapRound10Test {
         s.set("a", true);
         s.step();
         assertEquals(ScoopControl.Cmd.DEPLOY, s.out.scoop);
+        assertFalse(s.logic.lastButton().contains("balls may be inside"));
         assertTrue(s.sim.violations.toString(), s.sim.violations.isEmpty());
     }
 

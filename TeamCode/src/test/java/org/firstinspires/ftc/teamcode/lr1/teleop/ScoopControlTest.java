@@ -30,10 +30,17 @@ public class ScoopControlTest {
         assertEquals(ScoopControl.State.STOWED, s.state());
         assertEquals(ScoopControl.Cmd.DEPLOY, dbl(3.0, 0, false, true, false));
         assertEquals(ScoopControl.Cmd.NONE, s.update(3.1 + LR1Config.SCOOP_MOVE_S / 2, false, 0, false, true, false));
-        assertEquals(ScoopControl.Cmd.PWM_OFF, s.update(3.1 + LR1Config.SCOOP_MOVE_S + 0.01, false, 0, false, true,
+        // swing over (feed may run again) but the PWM stays ON until SCOOP_PWM_OFF_S: never off mid-swing
+        assertEquals(ScoopControl.Cmd.NONE, s.update(3.1 + LR1Config.SCOOP_MOVE_S + 0.01, false, 0, false, true,
                 false));
         assertEquals(ScoopControl.State.DEPLOYED, s.state());
         assertFalse(s.moving());
+        assertEquals(ScoopControl.Cmd.NONE, s.update(3.1 + LR1Config.SCOOP_PWM_OFF_S - 0.01, false, 0, false, true,
+                false));
+        assertEquals(ScoopControl.Cmd.PWM_OFF, s.update(3.1 + LR1Config.SCOOP_PWM_OFF_S + 0.01, false, 0, false, true,
+                false));
+        assertEquals("only once", ScoopControl.Cmd.NONE, s.update(3.5 + LR1Config.SCOOP_PWM_OFF_S, false, 0, false,
+                true, false));
         assertEquals(ScoopControl.Cmd.STOW, dbl(5.0, 2, false, true, false));
     }
 
@@ -61,5 +68,17 @@ public class ScoopControlTest {
         assertFalse(s.refused().isEmpty());
         s.update(3.11, false, 0, false, true, false);
         assertTrue(s.refused().isEmpty());
+    }
+
+    @Test
+    public void assumedStowedFirstPressDeploysAndAStowCancelsThePendingPwmOff() {
+        ScoopControl d = new ScoopControl(new TeleOpConfig());
+        d.doublePress = false;
+        d.assumeStowed();
+        assertEquals(ScoopControl.Cmd.DEPLOY, d.update(1.0, true, 0, false, true, false));
+        d.update(1.0 + LR1Config.SCOOP_MOVE_S + 0.01, false, 0, false, true, false);
+        assertEquals(ScoopControl.Cmd.STOW, d.update(1.7, true, 0, false, true, false));
+        assertEquals("STOW keeps holding: no PWM off", ScoopControl.Cmd.NONE,
+                d.update(1.0 + LR1Config.SCOOP_PWM_OFF_S + 0.5, false, 0, false, true, false));
     }
 }

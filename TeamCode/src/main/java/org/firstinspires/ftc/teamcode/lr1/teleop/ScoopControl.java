@@ -12,7 +12,8 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  *       the floor; a position servo cannot be slowed without knowing where it is, so the swing is the normal one);
  *       deploy is refused until it has been stowed once;</li>
  *   <li>DEPLOY only with held == 0 (SOFTWARE_PLAN FLOWER inhibit: the scoop lifts the whole stack); the servo drives
- *       onto the deploy-stop screw for SCOOP_MOVE_S, then its PWM goes OFF (it rests on the stop);</li>
+ *       onto the deploy-stop screw, its PWM stays on for {@link LR1Config#SCOOP_PWM_OFF_S} (the MEASURED swing +
+ *       0.15 s; feed stopped for SCOOP_MOVE_S), then goes OFF (it rests on the stop);</li>
  *   <li>STOW: the servo keeps HOLDING STOW (PWM on), as after the component test.</li>
  * </ul>
  */
@@ -30,9 +31,21 @@ public class ScoopControl {
     public boolean doublePress = true;
     private String refused = "";
     private double refusedT = -1e9;
+    /** DEPLOY: the PWM goes off this long after the command (NaN = nothing pending) */
+    private double pwmOffAt = Double.NaN;
 
     public ScoopControl(TeleOpConfig cfg) {
         this.cfg = cfg;
+    }
+
+    /**
+     * 6 Dec (driver map, MANUAL): the robot starts with the scoop STOWED (inside the start box), so the first press
+     * DEPLOYS - a first press that only re-commands STOW looked like "A does nothing".
+     */
+    public void assumeStowed() {
+        if (state == State.UNKNOWN) {
+            state = State.STOWED;
+        }
     }
 
     /**
@@ -73,6 +86,7 @@ public class ScoopControl {
             state = State.STOWING;
             stateT = t;
             refused = "";
+            pwmOffAt = Double.NaN;
             return Cmd.STOW;
         }
         if (held > 0) {
@@ -82,6 +96,7 @@ public class ScoopControl {
         refused = "";
         state = State.DEPLOYING;
         stateT = t;
+        pwmOffAt = t + LR1Config.SCOOP_PWM_OFF_S;
         return Cmd.DEPLOY;
     }
 
@@ -89,21 +104,26 @@ public class ScoopControl {
      * The timed part only (DEPLOYING -> DEPLOYED, STOWING -> STOWED); {@link #update} calls it first. A caller that
      * must judge a press on the state of THIS loop calls it before (then update's own call is a no-op).
      *
-     * @return PWM_OFF on the loop the scoop reaches DEPLOYED (rests on the stop), else NONE
+     * @return PWM_OFF once, {@link LR1Config#SCOOP_PWM_OFF_S} after a DEPLOY command (the scoop rests on the deploy
+     *         stop; never earlier - the PWM must stay on for the whole real swing), else NONE
      */
     public Cmd advance(double t) {
         if (!refused.isEmpty() && t - refusedT >= REFUSED_SHOW_S) {
             refused = "";
         }
+        Cmd out = Cmd.NONE;
         if (state == State.DEPLOYING && t - stateT >= LR1Config.SCOOP_MOVE_S) {
             state = State.DEPLOYED;
             stateT = t;
-            return Cmd.PWM_OFF;
         } else if (state == State.STOWING && t - stateT >= LR1Config.SCOOP_MOVE_S) {
             state = State.STOWED;
             stateT = t;
         }
-        return Cmd.NONE;
+        if (state == State.DEPLOYED && t >= pwmOffAt) {
+            pwmOffAt = Double.NaN;
+            out = Cmd.PWM_OFF;
+        }
+        return out;
     }
     private void refuse(double t, String why) {
         refused = why;

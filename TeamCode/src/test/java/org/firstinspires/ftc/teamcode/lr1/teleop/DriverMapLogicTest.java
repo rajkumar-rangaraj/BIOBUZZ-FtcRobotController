@@ -219,29 +219,25 @@ public class DriverMapLogicTest {
     }
 
     @Test
-    public void scoopTogglesWhileDrivingOnlyWithAnEmptyRobotAndStopsTheFeedWhileSwinging() {
+    public void scoopTogglesWithOnePressWhileDrivingAndStopsTheFeedWhileSwinging() {
         DriverMapHarness s = new DriverMapHarness();
-        s.tap("a");                                          // first command: STOW (start state unknown)
-        s.run(LR1Config.SCOOP_MOVE_S + 0.1);
-        assertEquals(ScoopControl.State.STOWED, s.logic.scoop.state());
+        assertEquals("the robot starts with the scoop IN", ScoopControl.State.STOWED, s.logic.scoop.state());
         assertTrue("unknown at the start = maybe loaded", s.logic.stackMaybeLoaded());
-        s.tap("a");
-        assertEquals("DEPLOY refused: balls may be in", ScoopControl.State.STOWED, s.logic.scoop.state());
-        assertTrue(s.warning("balls may be inside - hold A 1 s"));
-        s.shootEmpty();
-        assertFalse(s.logic.stackMaybeLoaded());
         s.in.rt = 1;
+        s.step();
         s.tap("a");
         assertEquals("refused while RT is held", ScoopControl.State.STOWED, s.logic.scoop.state());
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("release RB / LB / RT"));
         s.in.rt = 0;
         s.step();
-        assertTrue("RT may have pulled a ball in", s.logic.stackMaybeLoaded());
-        s.shootEmpty();
         s.in.ly = -1;                                        // driving
         s.sim.vy = 30;
         s.set("a", true);
         s.step();
-        assertEquals(ScoopControl.Cmd.DEPLOY, s.out.scoop);
+        assertEquals("first press = OUT, also while driving and with balls maybe inside", ScoopControl.Cmd.DEPLOY,
+                s.out.scoop);
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().startsWith("A -> scoop OUT")
+                && s.logic.lastButton().contains("balls may be inside"));
         s.set("a", false);
         s.in.lb = true;
         s.in.lt = 1;
@@ -250,53 +246,131 @@ public class DriverMapLogicTest {
         assertEquals("indexer off while the scoop swings", 0, s.out.indexer, EPS);
         assertEquals("rollers off while the scoop swings", 0, s.out.rollers, EPS);
         assertTrue("driving goes on", Math.abs(s.out.drive[0]) > 0.5);
+        s.in.lb = false;
+        s.in.lt = 0;
+        s.run(LR1Config.SCOOP_PWM_OFF_S);
+        assertEquals(ScoopControl.State.DEPLOYED, s.logic.scoop.state());
+        s.tap("a");
+        assertEquals(ScoopControl.State.STOWING, s.logic.scoop.state());
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().startsWith("A -> scoop IN"));
     }
 
     @Test
-    public void startHoldResetsThePoseOnlyWhenStillAndNotInAChord() {
+    public void bHoldResetsThePoseOnlyWhenStillAndNotInAChord() {
         DriverMapHarness s = new DriverMapHarness();
         s.sim.x += 25;
         s.sim.vx = 6;                                        // moving
-        s.in.start = true;
+        s.in.b = true;
         s.run(2.0);
         assertEquals(0, s.poseResets);
         assertTrue(s.warning("pose reset waits"));
-        s.in.start = false;
+        s.in.b = false;
         s.sim.vx = 0;
         s.run(0.2);
-        for (String chord : new String[]{"a", "b"}) {        // START + A / B = Driver Station chords
-            s.in.start = true;
-            s.set(chord, true);
+        for (String other : new String[]{"start", "rb"}) {   // START + B = the Driver Station chord; B + RB: no reset
+            s.set("b", true);
+            s.set(other, true);
             s.run(2.0);
-            assertEquals(chord, 0, s.poseResets);
-            s.in.start = false;
-            s.set(chord, false);
+            assertEquals(other, 0, s.poseResets);
+            s.set("b", false);
+            s.set(other, false);
             s.run(0.2);
         }
-        assertEquals("no scoop from the chord", ScoopControl.State.UNKNOWN, s.logic.scoop.state());
-        assertFalse("no aim-mode change from the chord", s.logic.aimMode());
-        s.in.start = true;
+        s.in.start = true;                                   // START + A = the other Driver Station chord
+        s.set("a", true);
+        s.run(0.5);
+        s.in.start = false;
+        s.set("a", false);
+        s.run(0.2);
+        assertEquals("no scoop from the chord", ScoopControl.State.STOWED, s.logic.scoop.state());
+        assertEquals("no CELL switch from the chord", FieldConstants.Cell.AUDIENCE, s.logic.cell());
+        s.in.b = true;
         s.run(1.4);
         assertEquals(0, s.poseResets);
         s.run(0.2);
         assertEquals(1, s.poseResets);
         assertEquals(FieldConstants.start(FieldConstants.Alliance.RED).x, s.sim.x, 1e-6);
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("POSE RESET"));
     }
 
     @Test
-    public void startResetRefusedWhileTurningWithThePoseNotSet() {
+    public void bHoldResetRefusedWhileTurningWithThePoseNotSet() {
         DriverMapHarness s = new DriverMapHarness();
         s.sim.healthy = false;                               // pose never set: the heading still turns
         s.sim.omega = Math.toRadians(30);
-        s.in.start = true;
+        s.in.b = true;
         s.run(3.0);
         assertEquals(0, s.poseResets);
-        s.in.start = false;
+        s.in.b = false;
         s.sim.omega = 0;
         s.run(0.2);
-        s.in.start = true;
+        s.in.b = true;
         s.run(1.6);
         assertEquals(1, s.poseResets);
+    }
+
+    @Test
+    public void bTapTurnsAimOffSendsTheTurretHomeAndClearsFaults() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.tap("x");
+        s.run(1.0);
+        assertTrue(s.out.shooterRpm > 0);
+        s.sim.turretFault = TurretGuard.Fault.CURRENT;
+        s.tap("b");
+        assertFalse(s.logic.aimMode());
+        assertEquals(1, s.clears);
+        assertEquals(1, s.turretClears);
+        s.run(1.0);
+        assertEquals("flywheel off", 0, s.out.shooterRpm, EPS);
+        assertEquals("turret home", TurretMath.MARK_DEG, s.logic.turretTargetDeg(), EPS);
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().startsWith("B -> AIM OFF, flywheel off, turret home,"
+                + " faults cleared"));
+    }
+
+    @Test
+    public void turretHarnessUnpluggedRbStillStoresAndEveryPressSaysWhy() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.sim.turretZeroed = false;                          // turret angle unknown
+        s.extra = i -> {
+            i.hasShooter = false;
+            i.hasKicker = false;
+        };
+        s.in.rb = true;
+        s.run(0.1);
+        assertTrue("RB stores with no turret zero / shooter / kicker", s.out.indexer > 0);
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().startsWith("RB -> indexer IN (store)"));
+        s.in.rb = false;
+        s.step();
+        s.tap("x");
+        String x = s.logic.lastButton();
+        assertTrue(x, x.startsWith("X -> AIM ON - can't aim:") && x.contains("turret not zeroed")
+                && x.contains("shooter not configured") && x.contains("kicker not configured"));
+        s.in.rb = true;
+        s.run(0.1);
+        assertTrue(s.out.indexer > 0);
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("can't shoot: turret not zeroed"));
+        s.in.rb = false;
+        s.step();
+        s.tap("b");
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("turret stays (turret not zeroed)"));
+        s.tap("y");
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().startsWith("Y -> faults cleared"));
+        s.tap("back");
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().startsWith("BACK -> now ROBOT-centric"));
+        s.tap("back");
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().startsWith("BACK -> now FIELD-centric: stick up = away"));
+        s.tap("r3");
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().startsWith("R3 -> forward reset"));
+    }
+
+    @Test
+    public void aTurretKnownOutsideTheLoadRangeStillHoldsTheStack() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.extra = i -> i.turretDeg = 40;                     // zeroed, KNOWN outside 90..270
+        s.in.rb = true;
+        s.run(0.2);
+        assertEquals(0, s.out.indexer, EPS);
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("turret outside 90..270"));
     }
 
     @Test
@@ -312,7 +386,7 @@ public class DriverMapLogicTest {
         for (double p : s.out.drive) {
             assertEquals(0, p, EPS);
         }
-        assertEquals(ScoopControl.State.UNKNOWN, s.logic.scoop.state());
+        assertEquals(ScoopControl.State.STOWED, s.logic.scoop.state());
         assertEquals(FieldConstants.Cell.AUDIENCE, s.logic.cell());
         s.in.x = s.in.rb = s.in.up = s.in.a = s.in.y = false;
         s.in.rt = 0;
@@ -337,12 +411,14 @@ public class DriverMapLogicTest {
         s.in.ly = -1;
         s.step();
         double full = s.out.drive[0];
-        s.tap("l3");
+        s.set("l3", true);                                   // HOLD L3 = slow (6 Dec: as MANUAL)
         s.step();
         assertTrue(s.logic.slow());
         assertEquals(full * s.cfg.slowScale, s.out.drive[0], 1e-6);
-        s.tap("l3");
+        s.set("l3", false);
+        s.step();
         assertFalse(s.logic.slow());
+        assertEquals(full, s.out.drive[0], 1e-6);
         s.in.ly = 0;
         s.sim.h = Math.toRadians(30);
         s.tap("r3");
@@ -364,9 +440,10 @@ public class DriverMapLogicTest {
         DriverMapHarness s = new DriverMapHarness();
         s.sim.turretFault = TurretGuard.Fault.CURRENT;
         s.in.rb = true;
+        s.step();
         s.tap("y");
         assertEquals("refused while RB is held", 0, s.clears);
-        assertTrue(s.warning("release RT / LT / RB / LB"));
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("release RT / LT / RB / LB"));
         s.in.rb = false;
         s.tap("y");
         assertEquals(1, s.clears);
@@ -382,25 +459,36 @@ public class DriverMapLogicTest {
     }
 
     @Test
-    public void yHoldSwitchesTheCellWithoutClearingFaults() {
+    public void startTapSwitchesTheCellButAHoldOrAChordDoesNot() {
         DriverMapHarness s = new DriverMapHarness();
         s.set("y", true);
-        s.run(0.9);
-        assertEquals(FieldConstants.Cell.AUDIENCE, s.logic.cell());
-        int rumbles = 0;
-        for (int i = 0; i < 10; i++) {
-            s.step();
-            rumbles += s.out.rumbleMs > 0 ? 1 : 0;
-        }
-        assertEquals(FieldConstants.Cell.REAR, s.logic.cell());
-        assertEquals(1, rumbles);
-        assertTrue(s.warning("TARGET: REAR"));
-        assertTrue(s.logic.describe(s.in).get(0).contains("TARGET: REAR"));
-        s.run(1.0);                                          // still held: once
-        assertEquals(FieldConstants.Cell.REAR, s.logic.cell());
+        s.run(1.5);
         s.set("y", false);
         s.step();
-        assertEquals("the hold does not clear faults", 0, s.clears);
+        assertEquals("Y has no CELL job any more", FieldConstants.Cell.AUDIENCE, s.logic.cell());
+        s.set("start", true);
+        s.run(0.3);
+        assertEquals("on the release", FieldConstants.Cell.AUDIENCE, s.logic.cell());
+        s.set("start", false);
+        s.step();
+        assertEquals(FieldConstants.Cell.REAR, s.logic.cell());
+        assertTrue(s.out.rumbleMs > 0);
+        assertTrue(s.warning("TARGET: REAR"));
+        assertTrue(s.logic.describe(s.in).get(1).contains("TARGET: REAR"));
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().startsWith("START -> target now REAR CELL"));
+        s.set("start", true);                                // held too long (accidental): nothing
+        s.run(1.5);
+        s.set("start", false);
+        s.step();
+        assertEquals(FieldConstants.Cell.REAR, s.logic.cell());
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("held too long"));
+        s.set("start", true);                                // START + A: a Driver Station chord
+        s.set("a", true);
+        s.step();
+        s.set("a", false);
+        s.set("start", false);
+        s.step();
+        assertEquals(FieldConstants.Cell.REAR, s.logic.cell());
         s.tap("x");
         s.run(0.1);
         assertEquals(FieldConstants.cell(FieldConstants.Alliance.RED, FieldConstants.Cell.REAR).x,

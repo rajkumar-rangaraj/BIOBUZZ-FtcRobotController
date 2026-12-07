@@ -70,8 +70,6 @@ public class DriverMapRound9Test {
     @Test
     public void aFullVolleyEndsEmptyAndTheScoopDeploysWithATap() {
         DriverMapHarness s = new DriverMapHarness();
-        s.tap("a");                                          // STOW first (unknown start)
-        s.run(LR1Config.SCOOP_MOVE_S + 0.1);
         s.preload(3);
         s.tap("x");
         s.in.rb = true;

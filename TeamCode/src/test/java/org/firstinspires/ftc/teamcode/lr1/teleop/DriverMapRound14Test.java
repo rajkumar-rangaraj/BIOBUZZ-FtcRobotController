@@ -17,8 +17,6 @@ public class DriverMapRound14Test {
     public void aRollerJamNeverMeansNothingIsGripped() {
         for (double stallS : new double[]{3.0, 1e6}) {
             DriverMapHarness s = new DriverMapHarness();
-            s.tap("a");                                      // STOW
-            s.run(0.7);
             s.sim.mouth.add(s.sim.t + 0.02);
             s.in.rt = 1;
             s.run(0.12);
@@ -38,8 +36,7 @@ public class DriverMapRound14Test {
             s.in.rb = false;
             s.tap("b");
             assertTrue(at + ": B still closes", s.runUntil(3, () -> s.logic.gate() == DriverMapLogic.Gate.CLOSED));
-            s.tap("a");
-            assertEquals(at, ScoopControl.State.STOWED, s.logic.scoop.state());
+            assertTrue(at, s.logic.stackMaybeLoaded());
         }
     }
 

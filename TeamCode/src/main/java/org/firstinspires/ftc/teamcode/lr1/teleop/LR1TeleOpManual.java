@@ -18,25 +18,16 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Shooter;
  * match when the main TeleOp cannot be used (turret not zeroed, Pinpoint / camera / pose problem). The main
  * TeleOp (LR1TeleOpBase) is unchanged.
  * <p>
- * 6 Dec: the SAME buttons as the Driver Manual (LR1 TeleOp RED / BLUE) wherever MANUAL has the same job.
- * Gamepad 1: left stick + right stick X = drive (robot-centric), hold L3 = slow; hold RT = intake IN, hold LT = intake
- * OUT; hold RB = indexer IN (flywheel ON: SHOOT = back-off, blocker opens, indexer + kicker while at speed; release =
- * stop, blocker closes), hold LB = indexer OUT; X = flywheel ON, B = flywheel OFF + turret stop; A = scoop out / in;
- * tap Y = clear faults. MANUAL only: D-pad up / down = flywheel speed preset, hold D-pad right / left = turret right /
- * left. Every loop's buttons + outputs go to /sdcard/lr1/manual_*.csv.
+ * 6 Dec: the COMMON button map (same buttons as LR1 TeleOp RED / BLUE wherever MANUAL has the same job) lives in the
+ * pure, unit-tested {@link ManualLogic}; this class only moves values between the hardware and it. One driver on
+ * gamepad 1 OR 2 ({@link DriverPad}). Every loop's buttons + outputs go to /sdcard/lr1/manual_*.csv.
  * <p>
- * Kept protections only: turret within +-{@value #TURRET_RANGE_DEG} deg of where it was at INIT (the cable loop) and a
- * turret current cut-off; indexer / roller stall guards; the shooter guard; the blocker never closes on a moving feed.
+ * Kept protections only: turret within +-{@value ManualLogic#TURRET_RANGE_DEG} deg of where it was at INIT (the cable
+ * loop) and a turret current cut-off; indexer / roller stall guards; the shooter guard; the blocker never closes on a
+ * moving feed.
  */
 @TeleOp(name = "LR1 TeleOp MANUAL (backup)", group = "LR1")
 public class LR1TeleOpManual extends LinearOpMode {
-    static final double[] RPM_PRESETS = {2600, 2750, 2880};
-    static final String[] PRESET_NAMES = {"NEAR", "MID", "FAR"};
-    static final double COLLECT_POWER = 0.8, EJECT_POWER = 0.6, PACK_POWER = 0.4, UNJAM_POWER = 0.4;
-    static final double TURRET_POWER = 0.25, TURRET_RANGE_DEG = 120.0, TURRET_TRIP_S = 0.25;
-    static final double FLYWHEEL_OK_FRACTION = 0.95;
-    /** SCOOP_GROUND_FIX: PWM stays on for the measured swing + margin (start 1.0 s), then off */
-    static final double SCOOP_PWM_S = 1.0;
 
     @Override
     public void runOpMode() {
@@ -59,7 +50,8 @@ public class LR1TeleOpManual extends LinearOpMode {
         ProtectedMotor indexer = new ProtectedMotor(LR1Config.INDEXER, hw.indexer);
         indexer.guard.stallPower = LR1Config.INDEXER_STALL_POWER;
         ProtectedMotor rollers = new ProtectedMotor(LR1Config.ROLLERS, hw.rollers);
-        ManualFeed feed = new ManualFeed();
+        ManualLogic logic = new ManualLogic(cfg);
+        TeleOpLogic.Inputs in = new TeleOpLogic.Inputs();
         DcMotorEx[] wheels = {hw.fl, hw.fr, hw.bl, hw.br};
         if (hw.blocker != null) {
             hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
@@ -68,11 +60,12 @@ public class LR1TeleOpManual extends LinearOpMode {
 
         while (opModeInInit()) {
             telemetry.addLine("LR1 TeleOp MANUAL (backup) - no checks, everything by hand");
-            telemetry.addLine("Point the SHOOTER TO THE BACK now: the turret may turn +-" + (int) TURRET_RANGE_DEG
-                    + " deg from here");
-            telemetry.addLine("Same buttons as the Driver Manual: RT intake IN, LT OUT | RB indexer IN / SHOOT, LB OUT");
-            telemetry.addLine("X flywheel ON, B OFF | A scoop | tap Y clear faults | L3 slow");
-            telemetry.addLine("MANUAL only: D-pad up/down = speed, hold D-pad right/left = turret");
+            telemetry.addLine("One driver, gamepad 1 or 2 (now: " + DriverPad.which(gamepad1, gamepad2) + ")");
+            telemetry.addLine("Point the SHOOTER TO THE BACK now: the turret may turn +-"
+                    + (int) ManualLogic.TURRET_RANGE_DEG + " deg from here");
+            for (String l : ManualLogic.gamepadDiagram()) {
+                telemetry.addLine(l);
+            }
             telemetry.addData("Not configured", hw.missingText());
             telemetry.addData("Battery", "%.2f V", hw.volts());
             telemetry.update();
@@ -85,15 +78,11 @@ public class LR1TeleOpManual extends LinearOpMode {
         double turretInit = hw.turret == null ? 0 : hw.turret.getCurrentPosition();
         double ticksPerDeg = LR1Config.TICKS_435 * 2.75 / 360.0;          // goBILDA turret kit 176T / 64T
         ElapsedTime clock = new ElapsedTime();
-        boolean flywheelOn = false, lastA = false, lastUp = false, lastDown = false, lastY = false;
-        boolean scoopOut = false;
-        double scoopT = -10;
         CsvLog log = new CsvLog("manual", "t", "lx", "ly", "rx", "LT", "RT", "LB", "RB", "A", "B", "X", "Y",
                 "dUp", "dDown", "dLeft", "dRight", "L3", "R3", "start", "back", "flywheel", "rpm", "targetRpm",
-                "feed", "indexer", "rollers", "turret", "scoop", "faults");
-        int preset = 0;
-        double turretHighSince = Double.NaN, volts = hw.volts();
-        boolean turretTripped = false;
+                "feed", "indexer", "rollers", "turret", "scoop", "faults", "lastButton");
+        double volts = hw.volts();
+        boolean readTurretAmps = false;
         int loop = 0;
 
         while (opModeIsActive()) {
@@ -103,120 +92,103 @@ public class LR1TeleOpManual extends LinearOpMode {
                 volts = hw.volts();
             }
 
-            // ---------- drive (robot-centric, no pose needed) ----------
-            double[] d = DriveMath.drive(gamepad1.left_stick_x, gamepad1.left_stick_y, gamepad1.right_stick_x, false,
-                    Double.NaN, 0, gamepad1.left_stick_button, cfg);
-            for (int i = 0; i < 4; i++) {
-                LR1Hardware.power(wheels[i], d[i]);
-            }
+            // ---------- inputs ----------
+            in.t = t;
+            DriverPad.read(in, gamepad1, gamepad2);
+            in.hasShooter = shooter.present();
+            in.hasIndexer = indexer.present();
+            in.hasRollers = rollers.present();
+            in.hasKicker = hw.kicker != null;
+            in.hasBlocker = hw.blocker != null;
+            in.hasScoop = hw.scoop != null;
+            in.hasTurret = hw.turret != null;
+            in.turretDeg = hw.turret == null ? Double.NaN : (hw.turret.getCurrentPosition() - turretInit) / ticksPerDeg;
+            in.shooterRpm = shooter.rpm();
+            in.shooterFault = shooter.faulted() ? shooter.faultReason() : null;
+            in.indexerFault = indexer.jammed() ? "INDEXER JAM: " + indexer.guard.lastReason() : null;
+            in.rollerFault = rollers.jammed() ? "ROLLER JAM: " + rollers.guard.lastReason() : null;
+            double turretAmps = readTurretAmps ? LR1Hardware.amps(hw.turret) : Double.NaN;
 
-            // ---------- flywheel ----------
-            if (gamepad1.x) {
-                flywheelOn = true;
-            }
-            if (gamepad1.b) {
-                flywheelOn = false;
-            }
-            if (gamepad1.dpad_up && !lastUp) {
-                preset = Math.min(RPM_PRESETS.length - 1, preset + 1);
-            }
-            if (gamepad1.dpad_down && !lastDown) {
-                preset = Math.max(0, preset - 1);
-            }
-            if (gamepad1.y && !lastY) {
+            TeleOpLogic.Outputs out = logic.update(in, turretAmps);
+
+            if (out.clearFaults) {
                 shooter.resetFault();
                 indexer.guard.reset();
                 rollers.guard.reset();
-                turretTripped = false;
             }
-            lastUp = gamepad1.dpad_up;
-            lastDown = gamepad1.dpad_down;
-            lastY = gamepad1.y;
-            double target = flywheelOn ? RPM_PRESETS[preset] : 0;
-            shooter.setTargetRpm(target);
+
+            // ---------- drive ----------
+            for (int i = 0; i < 4; i++) {
+                LR1Hardware.power(wheels[i], out.drive[i]);
+            }
+
+            // ---------- flywheel ----------
+            shooter.setTargetRpm(out.shooterRpm);
             shooter.update(t, volts);
-            boolean flywheelOk = flywheelOn && !shooter.faulted() && shooter.rpm() >= FLYWHEEL_OK_FRACTION * target;
 
-            // ---------- feed / shoot (kicker + indexer FIRST, blocker LAST) ----------
-            // RB: flywheel ON = shoot; flywheel OFF = indexer IN only (store, blocker stays closed)
-            feed.update(t, flywheelOn && gamepad1.right_bumper, flywheelOk);
-            double idx = feed.indexer;
-            if (feed.state() == ManualFeed.State.IDLE) {
-                if (gamepad1.right_bumper && !flywheelOn) {
-                    idx = PACK_POWER;
-                } else if (gamepad1.left_bumper) {
-                    idx = -UNJAM_POWER;
-                }
-            }
+            // ---------- feed FIRST (kicker, indexer), rollers, then the blocker LAST ----------
             if (hw.kicker != null) {
-                hw.kicker.setPower(feed.kicker);
+                hw.kicker.setPower(out.kicker);
             }
-            indexer.set(t, idx, idx != 0);
-
-            // ---------- collector ----------
-            double roll = gamepad1.right_trigger > 0.5 ? COLLECT_POWER : gamepad1.left_trigger > 0.5 ? -EJECT_POWER : 0;
-            rollers.set(t, roll, roll != 0);
+            indexer.set(t, out.indexer, out.readIndexerAmps);
+            rollers.set(t, out.rollers, out.readRollerAmps);
             if (hw.blocker != null) {
-                hw.blocker.setPosition(feed.blockerRetract ? LR1Config.BLOCKER_RETRACT_POS : LR1Config.BLOCKER_BLOCK_POS);
+                hw.blocker.setPosition(out.blockerRetract ? LR1Config.BLOCKER_RETRACT_POS : LR1Config.BLOCKER_BLOCK_POS);
             }
 
-            // ---------- scoop: A = out / in; PWM off after the swing (the stops hold it) ----------
-            if (gamepad1.a && !lastA && hw.scoop != null) {
-                scoopOut = !scoopOut;
-                hw.servoTo(hw.scoop, scoopOut ? LR1Config.SCOOP_DEPLOY_POS : LR1Config.SCOOP_STOW_POS);
-                scoopT = t;
-            }
-            lastA = gamepad1.a;
-            if (hw.scoop != null && t - scoopT > SCOOP_PWM_S && t - scoopT < SCOOP_PWM_S + 0.2) {
-                hw.servoOff(hw.scoop);
+            // ---------- scoop ----------
+            switch (out.scoop) {
+                case DEPLOY:
+                    hw.servoTo(hw.scoop, LR1Config.SCOOP_DEPLOY_POS);
+                    break;
+                case STOW:
+                    hw.servoTo(hw.scoop, LR1Config.SCOOP_STOW_POS);
+                    break;
+                case PWM_OFF:
+                    hw.servoOff(hw.scoop);
+                    break;
+                default:
+                    break;
             }
 
-            // ---------- turret (by hand, +-120 deg from INIT, current cut-off) ----------
-            double rel = hw.turret == null ? 0 : (hw.turret.getCurrentPosition() - turretInit) / ticksPerDeg;
-            double tp = gamepad1.dpad_right ? TURRET_POWER : gamepad1.dpad_left ? -TURRET_POWER : 0;
-            if ((rel >= TURRET_RANGE_DEG && tp > 0) || (rel <= -TURRET_RANGE_DEG && tp < 0)) {
-                tp = 0;
-            }
-            double tAmps = tp != 0 ? LR1Hardware.amps(hw.turret) : Double.NaN;
-            if (!Double.isNaN(tAmps) && tAmps > LR1Config.TURRET_LIMIT_AMPS) {
-                if (Double.isNaN(turretHighSince)) {
-                    turretHighSince = t;
-                } else if (t - turretHighSince >= TURRET_TRIP_S) {
-                    turretTripped = true;
-                }
-            } else {
-                turretHighSince = Double.NaN;
-            }
-            if (turretTripped || gamepad1.b) {
-                tp = 0;
-            }
-            if (tp != 0) {
+            // ---------- turret (by hand) ----------
+            if (out.turretPower != 0) {
                 TurretZeroMemory.invalidate();              // moved outside the Turret class: the main TeleOp must re-zero
             }
-            LR1Hardware.power(hw.turret, tp);
+            LR1Hardware.power(hw.turret, out.turretPower);
+            readTurretAmps = out.readTurretAmps;
 
-            log.row(t, gamepad1.left_stick_x, gamepad1.left_stick_y, gamepad1.right_stick_x, gamepad1.left_trigger,
-                    gamepad1.right_trigger, b(gamepad1.left_bumper), b(gamepad1.right_bumper), b(gamepad1.a),
-                    b(gamepad1.b), b(gamepad1.x), b(gamepad1.y), b(gamepad1.dpad_up), b(gamepad1.dpad_down),
-                    b(gamepad1.dpad_left), b(gamepad1.dpad_right), b(gamepad1.left_stick_button),
-                    b(gamepad1.right_stick_button), b(gamepad1.start), b(gamepad1.back), b(flywheelOn), shooter.rpm(),
-                    target, feed.state(), idx, roll, tp, scoopOut ? "OUT" : "IN",
+            if (out.rumbleMs > 0) {
+                DriverPad.rumble(gamepad1, gamepad2, out.rumbleMs);
+            }
+
+            log.row(t, in.lx, in.ly, in.rx, in.lt, in.rt, b(in.lb), b(in.rb), b(in.a), b(in.b), b(in.x), b(in.y),
+                    b(in.up), b(in.down), b(in.left), b(in.right), b(in.l3), b(in.r3), b(in.start), b(in.back),
+                    b(logic.flywheelOn()), shooter.rpm(), logic.targetRpm(), logic.feed.state(), indexer.lastOut(),
+                    rollers.lastOut(), out.turretPower, logic.scoop.state(),
                     (shooter.faulted() ? "shooter " : "") + (indexer.jammed() ? "indexer " : "")
-                            + (rollers.jammed() ? "rollers " : "") + (turretTripped ? "turret" : ""));
+                            + (rollers.jammed() ? "rollers " : "") + (logic.turretTripped() ? "turret" : ""),
+                    logic.lastButton().replace(',', ';'));
 
             // ---------- screen ----------
             if (loop % 4 == 0) {
-                telemetry.addLine("MANUAL (backup) - no auto-aim, aim by hand");
-                telemetry.addData("Flywheel", "%s  %s %.0f RPM  now %.0f  %s", flywheelOn ? "ON" : "off",
-                        PRESET_NAMES[preset], RPM_PRESETS[preset], shooter.rpm(),
-                        shooter.faulted() ? "FAULT: " + shooter.faultReason() : flywheelOk ? "READY" : "");
-                telemetry.addData("Feed", "%s%s", feed.state(), feed.state() == ManualFeed.State.FEED && !flywheelOk
-                        ? " (waiting for the flywheel - X on?)" : "");
-                telemetry.addData("Turret", "%+.0f deg from INIT (limit +-%.0f)%s", rel, TURRET_RANGE_DEG,
-                        turretTripped ? "  CURRENT TRIP - tap Y clears" : "");
-                telemetry.addData("Indexer / rollers", "%s / %s", indexer.jammed() ? "JAM (tap Y clears)" : "ok",
-                        rollers.jammed() ? "JAM (tap Y clears)" : "ok");
-                telemetry.addData("Scoop (A)", scoopOut ? "OUT" : "IN");
+                telemetry.addLine("Last button: " + logic.lastButton());
+                for (String w : out.warnings) {
+                    telemetry.addLine("!! " + w);
+                }
+                telemetry.addLine("MANUAL (backup) - no auto-aim, aim by hand / by turning the robot");
+                int p = logic.preset();
+                telemetry.addData("Flywheel", "%s  %s %.0f RPM (R3 = next)  now %.0f  %s",
+                        logic.flywheelOn() ? "ON" : "off", ManualLogic.PRESET_NAMES[p], ManualLogic.RPM_PRESETS[p],
+                        shooter.rpm(), logic.atSpeed() ? "READY" : "");
+                telemetry.addData("Feed", "%s", logic.feed.state());
+                telemetry.addData("Turret", "%+.0f deg from INIT (limit +-%.0f; HOLD BACK + D-pad left/right)",
+                        in.turretDeg, ManualLogic.TURRET_RANGE_DEG);
+                telemetry.addData("Indexer / rollers", "%s / %s", indexer.jammed() ? "JAM (Y / B clears)" : "ok",
+                        rollers.jammed() ? "JAM (Y / B clears)" : "ok");
+                telemetry.addData("Scoop (A)", "%s  %s", logic.scoop.state(), LR1Hardware.pwmState(hw.scoop));
+                telemetry.addData("Pad", DriverPad.which(gamepad1, gamepad2));
+                telemetry.addData("Not configured", hw.missingText());
                 telemetry.addData("Battery", "%.1f V", volts);
                 telemetry.update();
             }

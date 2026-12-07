@@ -19,8 +19,6 @@ public class DriverMapRound13Test {
         DriverMapHarness s = new DriverMapHarness();
         s.sim.idxLagLoops = lag;
         s.sim.idxAccelTauS = tau;
-        s.tap("a");
-        s.run(LR1Config.SCOOP_MOVE_S + 0.1);
         s.shootEmpty();
         assertFalse(s.logic.stackMaybeLoaded());
         assertTrue(s.aimAndOpen(6));
@@ -45,9 +43,8 @@ public class DriverMapRound13Test {
                     }
                     s.tap("b");
                     assertTrue(s.runUntil(3, () -> s.logic.gate() == DriverMapLogic.Gate.CLOSED));
-                    s.tap("a");
                     if (ballInside(s)) {
-                        assertEquals(at + ": no DEPLOY", ScoopControl.State.STOWED, s.logic.scoop.state());
+                        assertTrue(at + ": maybe loaded", s.logic.stackMaybeLoaded());
                     }
                 }
             }
@@ -99,12 +96,10 @@ public class DriverMapRound13Test {
         assertTrue("grip seen (edges " + before + " -> " + s.logic.gripEdges() + ")", s.logic.gripEdges() > before);
     }
 
-    /** #4: the rollers recover from a fault on the same loop as an A press after STACK EMPTY: no DEPLOY */
+    /** #4: the rollers recover from a fault on the same loop as an A press after STACK EMPTY: the deploy warns */
     @Test
-    public void aRollerRecoveryOnTheALoopBlocksTheDeploy() {
+    public void aRollerRecoveryOnTheALoopWarnsOnTheDeploy() {
         DriverMapHarness s = new DriverMapHarness();
-        s.tap("a");
-        s.run(LR1Config.SCOOP_MOVE_S + 0.1);
         s.shootEmpty();
         boolean[] fault = {true};
         s.extra = i -> i.rollerFault = fault[0] ? "ROLLER JAM: stall" : null;
@@ -112,8 +107,9 @@ public class DriverMapRound13Test {
         fault[0] = false;                                    // recovery ...
         s.set("a", true);                                    // ... and A on the same loop
         s.step();
-        assertNotEquals(ScoopControl.Cmd.DEPLOY, s.out.scoop);
+        assertEquals(ScoopControl.Cmd.DEPLOY, s.out.scoop);
         assertTrue(s.logic.stackMaybeLoaded());
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("balls may be inside"));
     }
 
     /** #5: LB pressed while backing off: no BACK_OFF -> OPENING; the blocker opens only after LB is released */
