@@ -176,6 +176,10 @@ public class DriverMapLogic implements TeleOpBrain {
     /** 7 Dec: SHOOT ALL (RB tap) is running; this RB press may still start one; a stopped volley keeps the gate shut */
     private boolean volley = false, rbStart = false, stopLatch = false;
     private double volleyDeadline = Double.POSITIVE_INFINITY;
+    /** a SHOOT press waiting for a recoverable gate (pose) - see update(); at most this long (s) */
+    public double rbPendingMaxS = 3.0;
+    private boolean rbPending = false;
+    private double rbPendingUntil = Double.NaN;
     /** why the last volley ended (null = none ended since the last RB press) */
     private String volleyEnd = null;
     private boolean volleyEndPending = false;
@@ -873,7 +877,20 @@ public class DriverMapLogic implements TeleOpBrain {
         // ---------- SHOOT ALL (7 Dec): an RB PRESS with the flywheel on starts a volley (a press made with it off stays
         // a store until released); it feeds by itself while the gate is open, pauses while a gate fails ----------
         boolean flywheelOn = aimMode && shooterRpmCmd > 0;
-        if (rbStart && rb && !lb && flywheelOn && !volley) {
+        // review (bug bash round 1): an RB press with aim on while a RECOVERABLE gate is down (pose briefly unhealthy ->
+        // RPM 0) stays a pending SHOOT request while RB is held, for at most rbPendingMaxS; a fault / aim off / release
+        // cancels it. Meanwhile RB stores as any press made with the flywheel off
+        if (rbStart && rb && !lb && aimMode && !flywheelOn && !volley && deviceInterlock == null
+                && in.rollerFault == null) {
+            rbPending = true;
+            rbPendingUntil = t + rbPendingMaxS;
+        }
+        if (rbPending && (!rb || lb || !aimMode || volley || t > rbPendingUntil || deviceInterlock != null
+                || in.rollerFault != null)) {
+            rbPending = false;
+        }
+        if ((rbStart || rbPending) && rb && !lb && flywheelOn && !volley) {
+            rbPending = false;
             volley = true;
             rbNeedsRelease = true;                          // a SHOOT press never stores, until released
             volleyDeadline = t + volleyMaxS;                // absolute: also while it waits for / lost the gates
@@ -1350,6 +1367,12 @@ public class DriverMapLogic implements TeleOpBrain {
         volleyEnd = why;
         volleyEndPending = true;
         rbStart = false;
+    }
+
+    /** the PLAY BLOCK write (review): no indexer for closeStillS from it, as after any close */
+    @Override
+    public void blockerClosedAt(double t) {
+        closedT = Math.max(closedT, t);
     }
 
     /** STACK EMPTY travel (every dip, RT, LB, entering OPEN) */

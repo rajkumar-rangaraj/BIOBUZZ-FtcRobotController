@@ -245,4 +245,29 @@ public class ParkPlanTest {
                 && all.contains("OUR alliance side"));
         assertTrue("no 'against the wall' row", !all.contains("against the wall"));
     }
+
+    @Test
+    public void aLegNeverRestartsFromOutsideItsCorridorAfterADropout() {
+        AutoField.Pose start = ParkPlan.start(AutoField.Alliance.RED, AutoField.Start.CELL_WALL);
+        List<AutoField.Pose> legs = ParkPlan.legs(AutoField.Alliance.RED, AutoField.Start.CELL_WALL, AutoField.Slot.A);
+        ParkSequencer s = new ParkSequencer(legs, ParkPlan.Mode.PARK_ONLY, 0, start);
+        assertSame(legs.get(0), s.update(0, true, null, false, start));
+        assertNull(s.update(0.2, false, null, true, null));         // dropout: the leg is dropped
+        assertTrue(!s.legActive());
+        AutoField.Pose off = new AutoField.Pose(start.x + ParkSequencer.CORRIDOR_IN + 3, start.y, 0);
+        assertNull("no restart from outside the corridor", s.update(0.3, true, null, false, off));
+        assertSame(ParkSequencer.Step.FAULT, s.step());
+        assertTrue(s.fault(), s.fault().contains("off its line"));
+        ParkSequencer ok = new ParkSequencer(legs, ParkPlan.Mode.PARK_ONLY, 0, start);
+        ok.update(0, true, null, false, start);
+        ok.update(0.2, false, null, true, null);
+        assertSame("inside: restarts", legs.get(0), ok.update(0.3, true, null, false, start));
+    }
+
+    @Test
+    public void theFollowerNeverRunsOnOrAfterTheCutLoop() {
+        assertTrue(ParkSequencer.followerMayRun(ParkSequencer.DRIVE_CUT_S - 0.01, ParkSequencer.Step.DRIVE));
+        assertTrue(!ParkSequencer.followerMayRun(ParkSequencer.DRIVE_CUT_S, ParkSequencer.Step.DRIVE));
+        assertTrue(!ParkSequencer.followerMayRun(5, ParkSequencer.Step.FAULT));
+    }
 }

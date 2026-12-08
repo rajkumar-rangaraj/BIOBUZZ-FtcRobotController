@@ -207,8 +207,9 @@ pose for the TeleOp). **D-pad up / down** = wait 0-20 s, **HOLD X 1 s** = turret
 Route: back-off -> `AutoField.LANE_X` (between the HIVE and a partner in the other slot, turning the short way to face
 our wall) -> along the lane -> straight into the slot, intake 3 in off the wall (LEAVE still counts). A 0.1 s
 localization loss stops the robot for the rest of AUTO. 8 Dec bug bash (BB05 #3/#4): a leg still driving after 6 s,
-or the robot more than 8 in off its leg's line, = FAULT: it stops and NEVER skips ahead to the next leg; the drive is
-cut at 28 s on the AUTO's own clock wherever it is. The old pose is invalidated at INIT; only a NORMAL, healthy end
+or the robot more than 8 in off its leg's line (also checked before a leg starts / restarts after a localization
+dropout, and while it waits after the back-off), = FAULT: it stops and NEVER skips ahead to the next leg; the drive is
+cut at 28 s from PLAY on the AUTO's own clock wherever it is (the follower is not updated on / after that loop). The old pose is invalidated at INIT; only a NORMAL, healthy end
 (not an exception) marks the pose as set for the TeleOp (TeleOp INIT HOLD A then is refused - it would overwrite it). Log: `/sdcard/lr1/park_*.csv`. VERIFY on the field: both start poses on the tape, the slot rows.
 
 ## LR1 TeleOp MANUAL (backup) (group "LR1")
@@ -293,7 +294,8 @@ Turret by hand: 0.25 power. 8 Dec bug bash (BB03 #2/#5, BB04 #1): with a turret 
 OpMode (`TurretZeroMemory`, encoder unchanged) the limits are ABSOLUTE - the soft limits 10..350 deg with a 5 deg margin
 (`TurretMath`) - and the zero is kept up to date for the next OpMode; with no carried zero only +-120 deg from where it
 was at INIT (moving it then cancels any zero). Encoder watchdog: powered 0.3 s with < 3 deg of motion = "TURRET
-ENCODER?" trip (check E-TUR; Y clears). Only a NEW D-pad press made with BACK held jogs: BACK pressed during a D-pad
+ENCODER?" trip (check E-TUR; Y clears the trip but the jog stays OFF for the rest of the OpMode and the carried
+zero is voided; a cleared CURRENT trip keeps the absolute limits - the range is never widened). Only a NEW D-pad press made with BACK held jogs: BACK pressed during a D-pad
 dash stops the dash and does NOT jog; a D-pad press used for the turret stays the turret's until released (letting go
 of BACK first does not drive). After the blocker closes the indexer waits 0.3 s (`ManualFeed.CLOSE_S`); no shot starts
 while the scoop swings; > 2 A for 0.25 s = trip (only Y clears it).
@@ -317,7 +319,9 @@ One driver, **gamepad 1 or 2** (merged: a controller registered with START + B a
 * **HOLD X 1 s** = the turret is ON the alignment mark (zero) - only if it has no zero in this power cycle (after
   AUTO it is carried: check the lines) and only with the turret still.
 * 8 Dec bug bash (BB02 #9, G403): INIT never moves the blocker (AUTO may have left it limp anywhere); BLOCK is
-  written right after PLAY. Same in MANUAL.
+  written right after PLAY, and the 0.3 s close settle counts from that write (RB held through PLAY waits). Same in
+  MANUAL. PLAY also hands the AUTO pose to this TeleOp (`PoseSession.consumeAutoCarry`): a later TeleOp of the same
+  power cycle may HOLD A again.
 * **HOLD A 1 s** = the robot is STILL on the start mark (refused while the Pinpoint measures > 2 in/s; 8 Dec: also
   refused, with a message, while a HEALTHY pose carried from AUTO is in use - the robot left the mark): Pinpoint IMU
   recalibration (goBILDA `resetPosAndIMU`), then - >= 0.3 s later and READY again - the start pose (`setPosition`);
@@ -354,7 +358,9 @@ zeroed, no pose (HOLD B 1.5 s on the start mark)", "B -> AIM OFF, flywheel off, 
 
 * **RB held with aim on STORES** while its SHOOT ALL still waits for the gates (blocker shut) - collecting with aim on
   no longer piles balls up in the rollers (BB01 F1). Once every gate passes the same press shoots (as before); the
-  stillness wait before a back-off stops the store first.
+  stillness wait before a back-off stops the store first. An RB press made while the pose is briefly unhealthy (RPM 0)
+  stays a pending SHOOT request while RB is held, for at most 3 s (`rbPendingMaxS`); a fault, aim off, LB or a
+  release cancels it.
 * A **roller JAM closes an idle open blocker** (kicker + indexer stop first, BLOCK on stillness) so Y can clear it
   (BB01 F5).
 * **B**: the feed stops at once (as before); released as a tap while the blocker is still out, the turret HOLDS until

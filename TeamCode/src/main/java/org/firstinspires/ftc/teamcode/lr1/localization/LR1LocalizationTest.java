@@ -36,6 +36,7 @@ public class LR1LocalizationTest extends LinearOpMode {
     @Override
     public void runOpMode() {
         LR1Hardware hw = new LR1Hardware(hardwareMap);
+        PoseSession.invalidate("LR1 Localization Test (it rewrites the Pinpoint pose)");
         FusedLocalizer loc = null;
         try {
             Turret turret = new Turret(hw.turret);

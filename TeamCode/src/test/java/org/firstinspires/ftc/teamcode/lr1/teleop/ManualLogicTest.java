@@ -922,4 +922,67 @@ public class ManualLogicTest {
         assertEquals(0, out.kicker, EPS);
         assertFalse("shows the real command", m.kickerOn());
     }
+
+    @Test
+    public void aClearedCurrentTripKeepsTheAbsoluteLimitsAnEncoderTripEndsTheJog() {
+        in.turretZeroed = true;
+        in.turretDeg = 330;
+        in.back = true;
+        step();
+        in.right = true;
+        for (int i = 0; i < 20; i++) {                       // > 2 A for 0.25 s while it moves: CURRENT trip
+            in.t = t;
+            in.idxSent = 0;
+            out = m.update(in, 3.0);
+            t += 0.02;
+            in.turretDeg += 0.5;
+        }
+        assertTrue(m.turretTripped());
+        assertFalse(m.turretEncoderFault());
+        in.right = in.back = false;
+        step();
+        in.y = true;
+        step();
+        in.y = false;
+        assertFalse(m.turretTripped());
+        in.back = true;
+        step();
+        in.turretDeg = 346;                                  // the absolute 345 limit still holds after the clear
+        in.right = true;
+        step();
+        assertEquals(0, out.turretPower, EPS);
+        in.turretDeg = 300;
+        step();
+        assertEquals(ManualLogic.TURRET_POWER, out.turretPower, EPS);
+        for (int i = 0; i < 25; i++) {                       // the encoder stops counting: ENCODER trip
+            step();
+        }
+        assertTrue(m.turretEncoderFault());
+        in.right = in.back = false;
+        step();
+        in.y = true;
+        step();
+        in.y = false;
+        in.back = true;
+        step();
+        in.right = true;
+        for (int i = 0; i < 5; i++) {
+            step();
+            in.turretDeg += 5;
+            assertEquals("no jog after an encoder trip, even cleared", 0, out.turretPower, EPS);
+        }
+        assertTrue(m.lastButton(), m.lastButton().contains("ENCODER fault - no jog"));
+    }
+
+    @Test
+    public void rbHeldThroughPlayWaitsForThePlayBlockWriteToSettle() {
+        m.blockerClosedAt(t);                                // the OpMode's BLOCK write at PLAY
+        in.rb = true;
+        step();
+        assertEquals(0, out.indexer, EPS);
+        run(ManualFeed.CLOSE_S - 0.06);
+        assertEquals(0, out.indexer, EPS);
+        run(0.1);
+        assertEquals(ManualLogic.PACK_POWER, out.indexer, EPS);
+    }
 }

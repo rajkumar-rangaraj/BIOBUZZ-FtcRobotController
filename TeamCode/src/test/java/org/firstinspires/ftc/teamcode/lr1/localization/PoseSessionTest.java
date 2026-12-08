@@ -30,4 +30,13 @@ public class PoseSessionTest {
         assertNull("no pose: A allowed", PoseSession.initStartMarkRefusal(true));
         assertFalse(PoseSession.valid());
     }
+
+    @Test
+    public void aTeleOpStartConsumesTheAutoCarryButKeepsThePose() {
+        PoseSession.markValidFromAuto("AUTO ended healthy");
+        PoseSession.consumeAutoCarry();                      // LR1TeleOpBase right after PLAY
+        assertTrue(PoseSession.valid());
+        assertFalse(PoseSession.fromAuto());
+        assertNull("a later TeleOp may re-set it on the mark", PoseSession.initStartMarkRefusal(true));
+    }
 }

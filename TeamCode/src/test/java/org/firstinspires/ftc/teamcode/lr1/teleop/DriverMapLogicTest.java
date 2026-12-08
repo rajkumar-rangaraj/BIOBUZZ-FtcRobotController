@@ -872,4 +872,47 @@ public class DriverMapLogicTest {
     private static void noViolationsOf(DriverMapHarness s) {
         assertTrue(s.sim.violations.toString(), s.sim.violations.isEmpty());
     }
+
+    @Test
+    public void rbHeldThroughPlayWaitsForThePlayBlockWriteToSettle() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.logic.blockerClosedAt(s.sim.t);
+        s.in.rb = false;
+        s.step();
+        s.logic.blockerClosedAt(s.sim.t);
+        s.in.rb = true;
+        s.step();
+        assertEquals(0, s.out.indexer, EPS);
+        assertTrue(s.runUntil(0.5, () -> s.out.indexer > 0));
+    }
+
+    @Test
+    public void anRbPressDuringABriefPoseLossShootsOnceThePoseIsBackWithoutARelease() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.preload(2);
+        s.tap("x");
+        s.run(0.5);
+        s.sim.healthy = false;                               // pose briefly unhealthy: RPM 0
+        s.run(0.2);
+        s.in.rb = true;                                      // RB pressed now, held
+        s.run(0.3);
+        assertFalse(s.logic.volley());
+        s.sim.healthy = true;
+        assertTrue("the held press shoots after recovery", s.runUntil(1.0, () -> s.logic.volley()));
+        s.in.rb = false;
+        s.tap("b");
+        DriverMapHarness f = new DriverMapHarness();         // a FAULT cancels the pending request
+        f.tap("x");
+        f.run(0.5);
+        f.sim.healthy = false;
+        f.run(0.2);
+        f.in.rb = true;
+        f.run(0.2);
+        f.extra = i -> i.indexerFault = "INDEXER JAM: stall";
+        f.run(0.2);
+        f.extra = i -> { };
+        f.sim.healthy = true;
+        f.run(1.0);
+        assertFalse("cancelled by the fault", f.logic.volley());
+    }
 }

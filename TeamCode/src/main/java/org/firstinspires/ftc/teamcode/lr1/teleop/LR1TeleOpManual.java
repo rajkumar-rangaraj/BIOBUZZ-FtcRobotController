@@ -96,12 +96,14 @@ public class LR1TeleOpManual extends LinearOpMode {
         if (hw.blocker != null) {
             hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
+        logic.blockerClosedAt(0);                          // review: the close settle counts from this BLOCK write
 
         hw.refresh();
         double turretInit = hw.turret == null ? 0 : hw.turret.getCurrentPosition();
         double ticksPerDeg = LR1Config.TICKS_435 * 2.75 / 360.0;          // goBILDA turret kit 176T / 64T
         // 8 Dec bug bash (BB03 #2): a carried zero (AUTO / an earlier OpMode, encoder unchanged) gives ABSOLUTE limits
-        boolean turretZero = hw.turret != null && TurretZeroMemory.carryOver(turretInit);
+        final boolean turretZero = hw.turret != null && TurretZeroMemory.carryOver(turretInit);
+        boolean rememberZero = turretZero;
         ElapsedTime clock = new ElapsedTime();
         log = new CsvLog("manual", "t", "lx", "ly", "rx", "LT", "RT", "LB", "RB", "A", "B", "X", "Y",
                 "dUp", "dDown", "dLeft", "dRight", "L3", "R3", "start", "back", "flywheel", "rpm", "targetRpm",
@@ -201,11 +203,14 @@ public class LR1TeleOpManual extends LinearOpMode {
             }
 
             // ---------- turret (by hand) ----------
-            if (turretZero && logic.turretTripped()) {
-                turretZero = false;                         // a trip (encoder / current): the zero is no longer trusted
-                TurretZeroMemory.invalidate();
-            }
-            if (turretZero) {
+            // review: a CURRENT trip keeps the absolute limits (the encoder still counts); an ENCODER trip disables the
+            // jog for this OpMode (ManualLogic) and voids the carried zero - the limits are never widened
+            if (logic.turretEncoderFault()) {
+                if (rememberZero) {
+                    TurretZeroMemory.invalidate();
+                }
+                rememberZero = false;
+            } else if (rememberZero) {
                 TurretZeroMemory.remember(turretTicks);     // carried zero kept up to date: the next OpMode keeps it
             } else if (out.turretPower != 0) {
                 TurretZeroMemory.invalidate();              // moved with no zero: the main TeleOp must re-zero

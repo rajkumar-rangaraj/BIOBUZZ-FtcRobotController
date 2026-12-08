@@ -33,6 +33,14 @@ public final class PoseSession {
         source = why;
     }
 
+    /**
+     * A TeleOp started (PLAY) on the AUTO carry: it is now the TeleOp's pose. Stays valid, but a later TeleOp of the
+     * same power cycle no longer refuses INIT HOLD A for it (the pose may be stale by then).
+     */
+    public static synchronized void consumeAutoCarry() {
+        fromAuto = false;
+    }
+
     /** the valid pose was carried from an LR1 AUTO */
     public static synchronized boolean fromAuto() {
         return fromAuto;

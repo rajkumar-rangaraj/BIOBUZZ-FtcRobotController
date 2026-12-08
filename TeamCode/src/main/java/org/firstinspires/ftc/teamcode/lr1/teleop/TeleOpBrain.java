@@ -26,4 +26,8 @@ public interface TeleOpBrain {
 
     /** something is feeding: log every loop */
     boolean busy();
+
+    /** the OpMode wrote BLOCK at {@code t} (the PLAY write: a blocker AUTO left open may still be closing) */
+    default void blockerClosedAt(double t) {
+    }
 }

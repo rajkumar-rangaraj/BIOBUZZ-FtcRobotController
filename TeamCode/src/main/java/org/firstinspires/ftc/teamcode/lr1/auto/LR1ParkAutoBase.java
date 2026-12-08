@@ -139,6 +139,7 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
         if (isStopRequested()) {
             return;
         }
+        ElapsedTime clock = new ElapsedTime();               // review: the 28 s cut counts from PLAY, not setup
 
         boolean confirmed = start != null;
         boolean drive = follower != null && LR1PedroConstants.FORESIGHT_TUNED && confirmed;
@@ -156,13 +157,12 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
             follower.setPose(pedro(startPose));
         }
         log = new CsvLog("park", "t", "step", "leg", "x", "y", "headingDeg", "busy", "health");
-        ElapsedTime clock = new ElapsedTime();
         String fault = null;
         while (opModeIsActive()) {
             hw.refresh();
             double t = clock.seconds();
-            if (follower != null && seq.step() != ParkSequencer.Step.FAULT) {
-                follower.update();
+            if (follower != null && ParkSequencer.followerMayRun(t, seq.step())) {
+                follower.update();                            // never on / after the cut loop
             }
             String health = localizationHealth();
             String latched = watch.update(t, health);

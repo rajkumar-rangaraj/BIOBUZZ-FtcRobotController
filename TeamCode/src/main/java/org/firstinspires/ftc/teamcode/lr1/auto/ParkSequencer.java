@@ -78,6 +78,10 @@ public final class ParkSequencer {
             legActive = false;          // restart this leg from the real pose once healthy
             return null;
         }
+        // review: also while it waits after the back-off (pushed there?) - before the WAIT returns
+        if (here != null && (legActive || backedOff) && offCorridor(here)) {
+            return offLineFault(here);
+        }
         if (step == Step.WAIT) {
             if (t < waitS) {
                 return null;
@@ -87,10 +91,6 @@ public final class ParkSequencer {
         if (legActive && busy && t - legT > LEG_TIMEOUT_S) {
             return fault(String.format(java.util.Locale.US, "leg %d still driving after %.0f s (blocked?) - stopped",
                     leg + 1, LEG_TIMEOUT_S));
-        }
-        if (here != null && (legActive || step == Step.WAIT && backedOff) && offCorridor(here)) {
-            return fault(String.format(java.util.Locale.US, "leg %d: %.0f in off its line - stopped", leg + 1,
-                    offLineIn(here)));
         }
         if (legActive && t - legT > BUSY_GRACE_S && !busy) {
             legActive = false;
@@ -108,11 +108,26 @@ public final class ParkSequencer {
             }
         }
         if (!legActive) {
+            // review: a leg (re)starts only from INSIDE its corridor (e.g. after a localization dropout) - Pedro would
+            // otherwise drive a fresh straight line from wherever the robot is
+            if (here != null && offCorridor(here)) {
+                return offLineFault(here);
+            }
             legActive = true;
             legT = t;
             return legs.get(leg);
         }
         return null;
+    }
+
+    private AutoField.Pose offLineFault(AutoField.Pose here) {
+        return fault(String.format(java.util.Locale.US, "leg %d: %.0f in off its line - stopped", Math.min(leg,
+                legs.size() - 1) + 1, offLineIn(here)));
+    }
+
+    /** the OpMode may run the follower this loop (not cut / faulted): checked BEFORE follower.update() */
+    public static boolean followerMayRun(double t, Step step) {
+        return t < DRIVE_CUT_S && step != Step.FAULT && step != Step.DONE;
     }
 
     private AutoField.Pose fault(String why) {

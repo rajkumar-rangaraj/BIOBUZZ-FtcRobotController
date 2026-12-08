@@ -200,6 +200,8 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         if (hw.blocker != null) {
             hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
+        logic.blockerClosedAt(0);                          // review: the close settle counts from this BLOCK write
+        PoseSession.consumeAutoCarry();                    // the AUTO pose is this TeleOp's now
 
         log = new CsvLog("teleop", "t", "loopMs", "x", "y", "headingDeg", "healthy", "dist", "virtDist", "turretDeg",
                 "turretTarget", "rpm", "targetRpm", "ready", "aimed", "shoot", "held", "intake", "kicker", "indexer",

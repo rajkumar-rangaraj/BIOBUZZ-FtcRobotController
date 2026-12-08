@@ -84,6 +84,8 @@ public class ManualLogic {
     private int preset = 0;
     private double turretRefDeg = Double.NaN, turretRefT = Double.NaN;
     private String turretTripWhy = "";
+    /** review: an encoder trip disables the jog for the rest of this OpMode (Y clears the trip, never this) */
+    private boolean turretEncoderDead = false;
     private double turretHighSince = Double.NaN, flyLowSince = Double.NaN, target = 0;
     private String btnKey = null, btnText = "";
 
@@ -367,7 +369,7 @@ public class ManualLogic {
         } else {
             turretHighSince = Double.NaN;
         }
-        if (turretTripped || in.b || !in.hasTurret) {
+        if (turretTripped || turretEncoderDead || in.b || !in.hasTurret) {
             tp = 0;
         }
         // encoder watchdog: powered TURRET_ENC_S with < TURRET_ENC_DEG of motion = a dead E-TUR (the limit above would
@@ -379,6 +381,7 @@ public class ManualLogic {
             turretRefT = t;
         } else if (t - turretRefT >= TURRET_ENC_S) {
             turretTripped = true;
+            turretEncoderDead = true;
             turretTripWhy = "TURRET ENCODER? no counts while powered - check E-TUR";
             turretRefDeg = Double.NaN;
             tp = 0;
@@ -386,7 +389,9 @@ public class ManualLogic {
         o.turretPower = tp;
         o.readTurretAmps = tp != 0;
         if (turretAsked) {
-            button("BACK + D-pad", !in.hasTurret ? "can't: turret not configured" : turretTripped
+            button("BACK + D-pad", !in.hasTurret ? "can't: turret not configured" : turretEncoderDead && !turretTripped
+                    ? "can't: turret ENCODER fault - no jog in this OpMode (fix E-TUR, re-zero: main TeleOp INIT HOLD X)"
+                    : turretTripped
                     ? "can't: " + turretTripWhy + " - tap Y" : !Double.isFinite(rel) ? "can't: no turret angle"
                     : tp == 0 ? (in.turretZeroed ? String.format(Locale.US,
                     "can't: turret at its %.0f..%.0f deg limit (cable loop)", lo, hi) : String.format(Locale.US,
@@ -457,6 +462,11 @@ public class ManualLogic {
         } else if (Double.isNaN(feedOnSince)) {
             feedOnSince = tWrite;                           // forward feed power really went on here
         }
+    }
+
+    /** the PLAY BLOCK write (review): the indexer / kicker wait CLOSE_S from it, as after any close */
+    public void blockerClosedAt(double t) {
+        closedT = Math.max(closedT, t);
     }
 
     /**
@@ -661,6 +671,11 @@ public class ManualLogic {
 
     public boolean turretTripped() {
         return turretTripped;
+    }
+
+    /** an encoder trip happened in this OpMode: the turret angle is not trusted, no jog any more */
+    public boolean turretEncoderFault() {
+        return turretEncoderDead;
     }
 
     /** INIT / help screen (short lines) */
