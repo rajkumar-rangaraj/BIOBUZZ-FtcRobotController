@@ -21,6 +21,8 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  *       failed retract: kicker + indexer stop, never fire again in this volley, ONE new back-off with RETRACT
  *       re-commanded, then "BLOCKER?" + rumble and HOLD (nothing moves) until Y; after Y the brain must close (end
  *       the volley) before a new open. NOTE: a volley with no ball at the kicker also gets no dip (Y clears it).</li>
+ *   <li>item 5: with the blocker shut (ball 1 may be held on the stop) a forward push is cut at {@link #heldCapA}
+ *       (about 22 N on the REX) and rests {@link #capRestS}; the 4 A MotorGuard cut stays for everything else.</li>
  * </ul>
  */
 public class BlockerV17 {
@@ -50,6 +52,10 @@ public class BlockerV17 {
     public double backOffMaxA = 1.0;
     /** no switch: before the first dip the kicker may run this long in total (s), the indexer not forward at all */
     public double proofKickS = 0.15;
+    /** forward indexer current cap while ball 1 may be held at the shut blocker (A) and the rest after a cut (s) */
+    public double heldCapA = 3.0, capRestS = 0.3;
+    private double capT = Double.NaN;
+
     /** with the switch: the first kick must give a dip within this much kicker-running time (s) */
     public double firstDipS = 0.40;
     /** RETRACTED not confirmed within this (s) of the RETRACT command = FAULT (switch or time + current) */
@@ -92,6 +98,16 @@ public class BlockerV17 {
         if (state != State.FAULT && !want) {
             enter(State.CLOSED, t);
             waitClose = false;                              // the brain closed: a new volley may open again
+        }
+        if (state == State.CLOSED && idx > 0) {
+            // item 5: ball 1 may sit on the stop - every forward push is read and cut at 3 A
+            if (lastIndexer > 0 && Double.isFinite(in.idxAmps) && in.idxAmps >= heldCapA) {
+                capT = t;
+            }
+            if (Double.isFinite(capT) && t - capT < capRestS) {
+                idx = 0;
+                note = String.format(java.util.Locale.US, "indexer %.0f A cap: ball 1 on the stop - rests", heldCapA);
+            }
         }
         if (state == State.CLOSED && want && !waitClose) {
             // never RETRACT while the kicker runs or the indexer pushes; back off first unless already backed off

@@ -290,4 +290,28 @@ public class BlockerV17Test {
         assertEquals(BlockerV17.State.FAULT, b.state());
         assertTrue(b.fault().startsWith("BLOCKER?"));
     }
+
+    // ---------------- item 5 ----------------
+
+    @Test
+    public void item5AForwardPushOnTheShutBlockerIsCutAt3Amps() {
+        step(false, 0, 0.4);
+        assertEquals(0.4, o.indexer, EPS);
+        assertTrue("the current is read while pushing", o.readIndexerAmps);
+        in.idxAmps = 2.9;                                    // under the cap: pushes on
+        step(false, 0, 0.4);
+        assertEquals(0.4, o.indexer, EPS);
+        in.idxAmps = 3.1;                                    // ball 1 pressed on the REX
+        step(false, 0, 0.4);
+        assertEquals("cut at 3 A", 0, o.indexer, EPS);
+        in.idxAmps = Double.NaN;
+        int rest = 0;
+        while (o.indexer == 0 && rest < 50) {
+            step(false, 0, 0.4);
+            rest++;
+        }
+        assertTrue("rests ~0.3 s: " + rest, rest >= 13 && rest <= 16);
+        assertEquals(0.4, o.indexer, EPS);
+        assertEquals("reverse is never capped", -0.4, step(false, 0, -0.4).indexer, EPS);
+    }
 }
