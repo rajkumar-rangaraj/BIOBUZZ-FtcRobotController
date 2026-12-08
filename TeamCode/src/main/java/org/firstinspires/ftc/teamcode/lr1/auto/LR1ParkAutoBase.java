@@ -161,10 +161,16 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
         }
         log = new CsvLog("park", "t", "step", "leg", "x", "y", "headingDeg", "busy", "health");
         String fault = null;
+        boolean cutDone = false;                             // the 28 s cut latched (drive zeroed, never again)
         while (opModeIsActive()) {
-            hw.refresh();
             double t = clock.seconds();
-            if (follower != null && ParkSequencer.followerMayRun(t, seq.step())) {
+            if (!cutDone && ParkSequencer.driveRefusal(t) != null) {
+                stopDriving();                                // review 3: zero power BEFORE any (maybe stalled) read
+                cutDone = true;
+            }
+            hw.refresh();
+            t = clock.seconds();
+            if (follower != null && !cutDone && ParkSequencer.followerMayRun(t, seq.step())) {
                 follower.update();                            // never on / after the cut loop
                 t = clock.seconds();                          // review 2: sequence on the time AFTER the update
             } else if (follower != null) {
