@@ -847,6 +847,7 @@ public class DriverMapLogic implements TeleOpBrain {
         boolean flywheelOn = aimMode && shooterRpmCmd > 0;
         if (rbStart && rb && !lb && flywheelOn && !volley) {
             volley = true;
+            rbNeedsRelease = true;                          // a SHOOT press never stores, until released
             volleyDeadline = t + volleyMaxS;                // absolute: also while it waits for / lost the gates
             volleyEnd = null;
             emptyLatch = false;
@@ -1572,8 +1573,7 @@ public class DriverMapLogic implements TeleOpBrain {
                     v = "SHOOT ALL paused: blocker closing" + (shootWhy == null ? "" : " - " + shootWhy);
                     break;
                 default:
-                    v = "SHOOT ALL waits: " + (shootWhy == null ? "blocker about to open" : shootWhy)
-                            + (out.indexer > 0 ? " (indexer IN meanwhile)" : "");
+                    v = "SHOOT ALL waits: " + (shootWhy == null ? "blocker about to open" : shootWhy);
                     break;
             }
             return v + " | RB again / B = stop";

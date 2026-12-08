@@ -169,6 +169,17 @@ class DriverMapHarness {
         step();
     }
 
+    /**
+     * 7 Dec review: RB pressed with LB held is a STORE press (no volley) even with aim on; LB is let go after this one
+     * loop, so the next loop stores (RB still held). Used where a test needs RB storage while aimed.
+     */
+    void storePress() {
+        in.lb = true;
+        in.rb = true;
+        step();
+        in.lb = false;
+    }
+
     void set(String button, boolean v) {
         switch (button) {
             case "a": in.a = v; break;

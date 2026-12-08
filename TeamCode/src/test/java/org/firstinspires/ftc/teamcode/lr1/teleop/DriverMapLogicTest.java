@@ -449,11 +449,13 @@ public class DriverMapLogicTest {
         s.in.rt = 0;
         s.step();
         assertEquals("releasing a Y held from the start clears nothing", 0, s.clears);
-        s.in.x = s.in.rb = s.in.up = true;
+        s.in.rb = s.in.up = true;                            // RB pressed with aim off: a STORE press
         s.in.rt = 1;
         s.step();
-        assertTrue(s.logic.aimMode());
         assertTrue(s.out.indexer > 0);
+        s.in.x = true;
+        s.step();
+        assertTrue(s.logic.aimMode());
         assertTrue(s.out.rollers > 0);
         double max = 0;
         for (double p : s.out.drive) {

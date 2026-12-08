@@ -63,7 +63,7 @@ public class DriverMapRound33Test {
                 qAtOpening[0] = q[0];
             }
         };
-        s.in.rb = true;
+        s.storePress();                                 // 7 Dec: a STORE press (with LB), RB held
         double[] minClear = {Double.POSITIVE_INFINITY};
         boolean open = s.runUntil(4, () -> {
             s.in.rb = false;

@@ -243,6 +243,7 @@ public class ManualLogic {
         // ... nor while the blocker is still getting down after a close (no reopen within CLOSE_S of the close command)
         if (rbStart && rb && !lb && flywheelOn && canShoot && !volley) {
             volley = true;
+            rbNoStore = true;                               // a SHOOT press never stores, until released
             volleyDeadline = t + VOLLEY_MAX_S;              // absolute: also while it waits for speed / is paused
             noDipFeedS = 0;
             emptyTicks = 0;
@@ -301,9 +302,8 @@ public class ManualLogic {
                     advanced = true;
                 }
             }
-            if (!advanced) {
-                noDipFeedS += rawDt;
-            }
+            // the fallback clock: powered feeding time since the last confirmed advance
+            noDipFeedS = advanced ? 0 : noDipFeedS + rawDt;
         }
         lastKicker = o.kicker;
 
@@ -392,6 +392,14 @@ public class ManualLogic {
     }
 
     /**
+     * The OpMode wrote this loop's kicker + indexer commands at {@code tWrite} (read AFTER those writes, BEFORE the
+     * blocker): a close's still / limit timers count from the real zero-power write.
+     */
+    public void feedWritten(double tWrite) {
+        feed.feedWritten(tWrite);
+    }
+
+    /**
      * The OpMode wrote this loop's blocker command at {@code tWrite} (same clock as Inputs.t, read AFTER the servo
      * write): a CLOSE's 0.3 s settle counts from then, so a slow loop (the blocker is written last) cannot shorten it.
      */
@@ -453,7 +461,7 @@ public class ManualLogic {
                 default:
                     s = "SHOOT ALL waits: " + (scoopBusy ? "scoop moving" : blockerSettling ? "blocker just closed"
                             : flywheelDead ? "flywheel not turning (" + speed + "): shooter not connected?"
-                            : "flywheel " + speed) + (idx > 0 ? " (indexer IN meanwhile)" : "");
+                            : "flywheel " + speed);
                     break;
             }
             return s + " | RB again / B = stop";

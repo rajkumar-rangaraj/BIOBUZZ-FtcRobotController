@@ -26,9 +26,25 @@ public class ManualFeed {
     private void go(State s, double t) {
         if (s == State.CLOSING && state != State.CLOSING) {
             closingT0 = t;
+            stopPending = true;
         }
         state = s;
         since = t;
+    }
+
+    private boolean stopPending = false;
+
+    /**
+     * The OpMode wrote the (zero) kicker + indexer power for the loop that started CLOSING at {@code tWrite} (same
+     * clock, read AFTER the motor writes): the still and the close-limit timers count from that real write, so a slow
+     * write cannot shorten them (as ManualLogic.blockerWritten for the settle).
+     */
+    public void feedWritten(double tWrite) {
+        if (stopPending && state == State.CLOSING) {
+            since = Math.max(since, tWrite);
+            closingT0 = Math.max(closingT0, tWrite);
+        }
+        stopPending = false;
     }
 
     /**

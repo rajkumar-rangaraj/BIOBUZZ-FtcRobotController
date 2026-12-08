@@ -33,6 +33,7 @@ public class ManualSimTest {
         sim.inputs(in);
         double rpmIn = in.shooterRpm;
         out = m.update(in, Double.NaN);
+        m.feedWritten(in.t);
         m.blockerWritten(in.t);
         double target = m.targetRpm();
         if (out.kicker != 0 && !(target > 0 && rpmIn >= ManualLogic.FLYWHEEL_OK_FRACTION * target)) {

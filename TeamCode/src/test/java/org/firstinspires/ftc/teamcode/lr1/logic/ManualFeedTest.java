@@ -87,6 +87,31 @@ public class ManualFeedTest {
     }
 
     @Test
+    public void theCloseTimersCountFromTheRealZeroPowerWrite() {
+        ManualFeed f = new ManualFeed();
+        f.update(0.0, true, true);
+        f.update(0.2, true, true);
+        f.update(0.7, true, true);
+        f.update(1.0, false, true, false);                   // CLOSING decided at 1.0 ...
+        f.feedWritten(1.2);                                  // ... the zero power really went out at 1.2
+        f.update(1.49, false, true, false);
+        assertEquals("still only 0.29 s since the write", ManualFeed.State.CLOSING, f.state());
+        f.update(1.5, false, true, false);
+        assertEquals(ManualFeed.State.IDLE, f.state());
+        f.update(2.0, true, true);
+        f.update(2.2, true, true);
+        f.update(2.7, true, true);
+        f.update(3.0, false, true, true);
+        f.feedWritten(3.1);
+        for (double t = 3.02; t < 4.09; t += 0.02) {
+            f.update(t, false, true, true);
+            assertEquals(ManualFeed.State.CLOSING, f.state());
+        }
+        f.update(4.1, false, true, true);
+        assertEquals("closeMaxS after the real write", ManualFeed.State.IDLE, f.state());
+    }
+
+    @Test
     public void abortClosesEverythingAtOnce() {
         ManualFeed f = new ManualFeed();
         f.update(0.0, true, true);

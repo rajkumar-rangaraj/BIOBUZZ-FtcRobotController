@@ -35,7 +35,7 @@ public class DriverMapRound30Test {
         s.run(0.3);
         double ref = s.logic.backOffRefTicks();
         assertTrue("backed off: " + (ref - s.sim.idxTicks), ref - s.sim.idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS - 5);
-        s.in.rb = true;                                      // a short RB: the stack goes most of the way forward
+        s.storePress();                                 // 7 Dec: a STORE press (with LB), RB held
         assertTrue(s.runUntil(2, () -> s.sim.idxTicks >= ref - 40));
         s.in.rb = false;
         s.run(0.3);

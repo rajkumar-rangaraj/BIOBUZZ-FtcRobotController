@@ -133,6 +133,7 @@ public class LR1TeleOpManual extends LinearOpMode {
                 hw.kicker.setPower(out.kicker);
             }
             indexer.set(t, out.indexer, out.readIndexerAmps);
+            logic.feedWritten(clock.seconds());              // a close's still timers count from the real zero write
             rollers.set(t, out.rollers, out.readRollerAmps);
             if (hw.blocker != null) {
                 hw.blocker.setPosition(out.blockerRetract ? LR1Config.BLOCKER_RETRACT_POS : LR1Config.BLOCKER_BLOCK_POS);

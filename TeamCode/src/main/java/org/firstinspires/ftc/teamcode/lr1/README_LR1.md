@@ -244,13 +244,13 @@ MANUAL details (7 Dec, coach: every button stays, only shooting changed):
   (`ManualFeed`): indexer back-off 0.15 s -> blocker RETRACT, 0.4 s dwell -> indexer at the feed power 0.8 - only while
   the flywheel is at speed (it pauses in every dip and resumes). It feeds by itself, nothing held, until STACK EMPTY:
   the indexer moved (nipToKicker + 1) ball pitches (~970 ticks, as RED / BLUE) beyond its highest position since the
-  last dip, or - only while the encoder shows no forward travel (none / dead) - 1.5 s of feeding without a dip, or 8 s after the tap (absolute: waiting for speed / paused counts).
-  Then the feed stops first and the blocker closes once the feed has been still 0.3 s (a dip or indexer motion
+  last dip, or - only while the encoder shows no forward travel (none / dead) - 1.5 s of powered feeding without a dip since the last confirmed advance, or 8 s after the tap (absolute: waiting for speed / paused counts).
+  Then the feed stops first and the blocker closes once the feed has been still 0.3 s (timed from the real zero-power write of kicker + indexer) (a dip or indexer motion
   restarts that wait), or 1.0 s after the close started at the latest, then 0.3 s settle. **RB again or B = stop** (same safe close; B also turns the
   flywheel off). LB held during a volley pauses the feed. No shot starts while the scoop swings or within 0.3 s of a
   close.
 * **RB hold with the flywheel OFF** (or with no shooter / kicker / blocker) = store exactly as before (indexer IN 0.4,
-  blocker closed, it never opens). The press that stops a volley stores nothing until RB is released.
+  blocker closed, it never opens). A SHOOT press (or the press that stops a volley) stores nothing until RB is released - also while the volley waits for speed or after it ended.
 
 Turret by hand: 0.25 power, only +-120 deg from where it was
 at INIT; a D-pad press used for the turret stays the turret's until released (letting go of BACK first does not
@@ -284,7 +284,7 @@ zeroed, no pose (HOLD B 1.5 s on the start mark)", "B -> AIM OFF, flywheel off, 
 | HOLD L3 | slow drive (35 %) while held |
 | RT (hold) | rollers IN |
 | LT (hold) | rollers OUT (reverse) |
-| RB (hold) | indexer IN - stores balls behind the closed blocker (aim off / flywheel off, or while SHOOT ALL waits for the gate). Stores also with no turret / an unzeroed turret / a turret fault that voids the zero (unknown angle); holds when the turret angle is KNOWN (zeroed; also with a CURRENT fault, whose zero stays trusted) to be outside the LOAD RANGE (90..270); stops by itself on a packed stack (rests 0.3 s, tries again). A press made with the flywheel off stays a store until released (X does not turn it into a volley) |
+| RB (hold) | indexer IN - stores balls behind the closed blocker (a STORE press: made with aim / the flywheel off, or with LB held; it keeps storing until released. A SHOOT press never stores - not while it waits for the gate, not after its volley ended, until released). Stores also with no turret / an unzeroed turret / a turret fault that voids the zero (unknown angle); holds when the turret angle is KNOWN (zeroed; also with a CURRENT fault, whose zero stays trusted) to be outside the LOAD RANGE (90..270); stops by itself on a packed stack (rests 0.3 s, tries again). A press made with the flywheel off stays a store until released (X does not turn it into a volley) |
 | **RB TAP** (7 Dec) | **SHOOT ALL** (aim on, flywheel spinning): tapped before the gates pass it waits; once the blocker is open (it opens BY ITSELF when every gate below passes) the indexer feeds by itself - nothing held - and runs the rollers IN gently for 0.3 s after the opening / each ball (a ball left in their grip comes in too), until STACK EMPTY (then the blocker closes, no reopen until RB / X again). A lost gate or a dip pauses it (the blocker closes after 1.0 s of pause and reopens by itself when the gates pass again: the volley goes on). Ends also on FEED STUCK / BLOCKER? / back-off fault, an indexer / shooter fault, aim off, or `volleyMaxS` = 8 s after the tap (absolute: waiting for the gates / paused counts; then closed until RB / X). **RB again = stop** (feed stops first, the blocker closes when still; stays closed until RB / X) |
 | kicker (no button, 7 Dec) | runs BY ITSELF while the blocker is OPEN and every gate passes (aimed, in range, flywheel ready for the current target with a settled dip baseline, slow, LOAD RANGE ...); stops in the same loop when any gate is lost, in a dip, during a scoop swing, on any fault / interlock. A ball is never launched unaimed in RED / BLUE |
 | LB (hold) | indexer OUT (only while the blocker is closed and settled) |

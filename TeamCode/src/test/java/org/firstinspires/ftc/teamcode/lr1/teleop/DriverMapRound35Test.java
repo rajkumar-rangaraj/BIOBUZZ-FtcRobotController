@@ -67,7 +67,7 @@ public class DriverMapRound35Test {
                         after[0]++;
                     }
                 };
-                s.in.rb = true;
+                s.storePress();                                 // 7 Dec: a STORE press (with LB), RB held
                 double[] minIdx = {Double.POSITIVE_INFINITY}, minClear = {Double.POSITIVE_INFINITY};
                 boolean open = s.runUntil(5, () -> {
                     s.in.rb = false;

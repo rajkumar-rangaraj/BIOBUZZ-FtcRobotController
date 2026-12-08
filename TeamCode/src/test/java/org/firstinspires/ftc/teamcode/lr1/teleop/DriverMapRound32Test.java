@@ -42,7 +42,7 @@ public class DriverMapRound32Test {
         bad[0] = false;
         s.run(rbAfter);
         int logAt = s.gateLog.size();
-        s.in.rb = true;                                      // one RB load loop ...
+        s.storePress();                                 // 7 Dec: a STORE press (with LB), RB held
         double[] minClear = {Double.POSITIVE_INFINITY}, lastCmdT = {Double.NaN}, openingT = {Double.NaN};
         boolean open = s.runUntil(4, () -> {
             if (s.out.indexer != 0 && s.logic.gate() == DriverMapLogic.Gate.CLOSED) {

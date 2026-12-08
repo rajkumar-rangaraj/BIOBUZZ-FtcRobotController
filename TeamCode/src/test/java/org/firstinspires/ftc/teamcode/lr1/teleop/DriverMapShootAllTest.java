@@ -201,6 +201,29 @@ public class DriverMapShootAllTest {
     }
 
     @Test
+    public void aShootPressNeverStoresEvenAfterItsDeadline() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.logic.volleyMaxS = 1.5;
+        s.sim.balls.add(0.0);                                // a ball at the nip: a store press would push it
+        s.extra = i -> i.shooterReady = false;               // the gates never pass: the volley waits
+        s.tap("x");
+        s.in.rb = true;                                      // a SHOOT press, held
+        s.step();
+        assertTrue(s.logic.volley());
+        for (int i = 0; i < 150; i++) {                      // through the deadline and 1.5 s beyond, still held
+            s.step();
+            assertEquals("no store from a SHOOT press", 0, s.out.indexer, 0);
+        }
+        assertFalse(s.logic.volley());
+        assertTrue(s.logic.volleyEnd(), s.logic.volleyEnd().startsWith("max time"));
+        s.in.rb = false;
+        s.tap("b");                                          // aim off
+        s.in.rb = true;                                      // a fresh press with the flywheel off = store
+        assertTrue(s.runUntil(1.0, () -> s.out.indexer > 0));
+        noViolations(s);
+    }
+
+    @Test
     public void noFeedWhileTheScoopSwings() {
         DriverMapHarness s = new DriverMapHarness();
         s.preload(3);

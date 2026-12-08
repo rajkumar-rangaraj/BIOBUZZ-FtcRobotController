@@ -67,7 +67,7 @@ public class ManualLogicTest {
         assertEquals(ManualLogic.RPM_PRESETS[0], out.shooterRpm, EPS);
         in.rb = true;
         run(2.5);                                            // the flywheel does not turn (not connected)
-        assertEquals("stores meanwhile", ManualLogic.PACK_POWER, out.indexer, EPS);
+        assertEquals("a SHOOT press never stores (review round 2)", 0, out.indexer, EPS);
         assertEquals(ManualFeed.State.IDLE, m.feed.state());
         assertTrue(m.lastButton(), m.lastButton().contains("shooter not connected?"));
         in.shooterRpm = ManualLogic.RPM_PRESETS[0];          // at speed: SHOOT ALL starts (RB held = a tap)
@@ -304,6 +304,51 @@ public class ManualLogicTest {
         assertEquals("STACK EMPTY", m.volleyEnd());
         assertTrue("not the 1.5 s fallback: " + feedS, feedS > ManualLogic.NO_DIP_FEED_S + 0.5);
         assertTrue(feedS >= m.emptyTravelTicks() / 450 - 0.05);
+    }
+
+    @Test
+    public void aShootPressNeverStoresEvenAfterItsDeadline() {
+        in.x = true;
+        step();
+        in.x = false;
+        in.shooterRpm = 0.5 * ManualLogic.RPM_PRESETS[0];    // never at speed: the volley waits
+        in.rb = true;                                        // a SHOOT press, held
+        step();
+        assertTrue(m.volley());
+        while (m.volley()) {
+            step();
+            assertEquals("waiting: no store", 0, out.indexer, EPS);
+        }
+        run(1.0);
+        assertEquals("timed out, still held: no store", 0, out.indexer, EPS);
+        in.rb = false;
+        in.b = true;                                         // flywheel off
+        step();
+        in.b = false;
+        step();
+        in.rb = true;                                        // a fresh press with the flywheel off = store
+        step();
+        assertEquals(ManualLogic.PACK_POWER, out.indexer, EPS);
+    }
+
+    @Test
+    public void repeatedEncoderSamplesBetweenAdvancesDoNotTripTheFallback() {
+        in.x = true;
+        step();
+        in.x = false;
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        in.idxTicks = 0;
+        run(0.3);
+        tapRb();
+        int feedLoops = 0;
+        while (m.volley() && feedLoops < 400) {
+            if (out.indexer > 0 && ++feedLoops % 3 == 0) {
+                in.idxTicks += 18;                           // a new reading every 60 ms, repeated in between
+            }
+            step();
+        }
+        assertEquals("STACK EMPTY", m.volleyEnd());
+        assertTrue("ended by the distance: " + in.idxTicks, in.idxTicks >= m.emptyTravelTicks() - 18);
     }
 
     @Test
