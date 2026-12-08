@@ -224,6 +224,35 @@ public class DriverMapShootAllTest {
     }
 
     @Test
+    public void aFaultEndsTheVolleyAndClearingItNeverResumesIt() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.preload(4);
+        assertTrue(s.aimAndOpen(5));
+        s.tap("rb");
+        assertTrue(s.runUntil(5, () -> s.sim.fired >= 1));
+        s.sim.turretFault = org.firstinspires.ftc.teamcode.lr1.logic.TurretGuard.Fault.CURRENT;
+        s.step();
+        assertFalse("the fault ENDS the volley", s.logic.volley());
+        assertTrue(s.logic.volleyEnd(), s.logic.volleyEnd().startsWith("fault"));
+        assertTrue(s.runUntil(2, () -> s.logic.gate() == DriverMapLogic.Gate.CLOSED));
+        s.run(2.0);
+        int fired = s.sim.fired;
+        s.tap("y");                                          // clears the turret CURRENT fault
+        assertEquals(1, s.turretClears);
+        boolean[] fed = {false};
+        s.runUntil(4, () -> {
+            fed[0] |= s.out.indexer > 0 || s.out.blockerRetract;
+            return false;
+        });
+        assertFalse("no reopen / feed after Y without a fresh RB tap", fed[0]);
+        assertEquals(fired, s.sim.fired);
+        s.tap("rb");                                         // a fresh tap shoots the rest
+        assertTrue(s.gateLog.toString(), s.runUntil(10, () -> !s.logic.volley()));
+        assertEquals(4, s.sim.fired);
+        noViolations(s);
+    }
+
+    @Test
     public void noFeedWhileTheScoopSwings() {
         DriverMapHarness s = new DriverMapHarness();
         s.preload(3);

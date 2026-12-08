@@ -34,6 +34,34 @@ public class ManualLogicTest {
     }
 
     @Test
+    public void aFaultEndsTheVolleyAndClearingItNeverResumesIt() {
+        in.x = true;
+        step();
+        in.x = false;
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        run(0.3);
+        tapRb();
+        run(0.8);
+        assertEquals(ManualFeed.State.FEED, m.feed.state());
+        in.shooterFault = "SHOOTER FAULT: test";
+        step();
+        assertFalse(m.volley());
+        in.y = true;                                         // Y clears it (the OpMode resets the guard)
+        step();
+        in.y = false;
+        in.shooterFault = null;
+        for (int i = 0; i < 150; i++) {
+            step();
+            assertFalse("no resume without a fresh RB tap", m.volley());
+            assertEquals(0, out.indexer, EPS);
+        }
+        assertEquals(ManualFeed.State.IDLE, m.feed.state());
+        assertFalse(out.blockerRetract);
+        tapRb();
+        assertTrue(m.volley());
+    }
+
+    @Test
     public void guardOffRetryTimeIsNotCreditedToTheNoBallFallback() {
         in.x = true;
         step();

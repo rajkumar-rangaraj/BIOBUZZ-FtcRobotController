@@ -275,7 +275,8 @@ public class ManualLogic {
         }
         if (volley && !flywheelOn) {
             endVolley("flywheel off");
-        } else if (volley && !canShoot) {
+        } else if (volley && (!canShoot || in.rollerFault != null || turretTripped)) {
+            // ANY fault ENDS the volley: clearing it (Y / B) never resumes it - only a fresh RB tap does
             endVolley("can't shoot (fault / not configured)");
         } else if (volley && feed.state() == ManualFeed.State.FEED && emptyTicks >= emptyTravelTicks()) {
             endVolley("STACK EMPTY");

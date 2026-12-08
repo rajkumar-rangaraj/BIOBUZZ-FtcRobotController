@@ -761,6 +761,8 @@ public class DriverMapLogic implements TeleOpBrain {
         // ---------- interlocks ----------
         interlock = ShootInterlock.reason(in.hasBlocker, in.hasKicker, in.hasIndexer, in.hasShooter, in.hasTurret,
                 in.turretZeroed, in.turretFault, in.shooterFault, in.indexerFault);
+        // a device / zero / fault interlock (not the pose or the scoop, which only pause a volley)
+        String deviceInterlock = interlock;
         if (interlock == null && !healthy) {
             interlock = "NO SHOOTING: pose unhealthy / not set (HOLD B 1.5 s on the start mark = pose reset)";
         }
@@ -857,8 +859,11 @@ public class DriverMapLogic implements TeleOpBrain {
         rbStart = false;                                    // only the press loop itself decides store vs shoot
         if (volley && !aimMode) {
             endVolley("aim off");
-        } else if (volley && (in.indexerFault != null || in.shooterFault != null)) {
-            endVolley("fault");
+        } else if (volley && (deviceInterlock != null || in.rollerFault != null)) {
+            // ANY fault ENDS the volley: clearing it (Y) never resumes it - only a fresh RB tap does
+            endVolley("fault: " + (deviceInterlock != null ? deviceInterlock : in.rollerFault));
+            stopLatch = true;
+            rbNeedsRelease = in.rb;
         } else if (volley && t >= volleyDeadline) {
             endVolley(String.format(Locale.US, "max time %.0f s", volleyMaxS));
             stopLatch = true;
@@ -1160,6 +1165,7 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         if (volley && (gate == Gate.FAULT || gate == Gate.FAULT_CLOSING)) {
             endVolley("blocker fault");
+            stopLatch = true;                               // Y clearing it never resumes the volley
         }
 
         o.blockerRetract = gate == Gate.OPENING || gate == Gate.OPEN || gate == Gate.CLOSING
