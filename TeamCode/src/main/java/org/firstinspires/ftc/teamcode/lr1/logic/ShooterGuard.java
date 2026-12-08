@@ -38,6 +38,7 @@ public class ShooterGuard {
         ENCODER_CABLE("current normal but 0 RPM = ENCODER CABLE (E-SHO)"),
         JAMMED("HIGH current + 0 RPM = JAMMED (ball / belt)"),
         BACKWARDS("turning BACKWARDS = motor leads / direction"),
+        OVERCURRENT("HIGH current while turning = binding / rubbing"),
         LOW_SPEED("current flows, encoder turns but too slow = LOW SPEED (belt slip / drag?)"),
         UNKNOWN("no speed, current not read");
 
@@ -118,7 +119,7 @@ public class ShooterGuard {
             lowLast = amps;
         }
         if (!Double.isNaN(lowSince) && t - lowSince >= faultS) {
-            if (m < 0) {
+            if (m < -encoderZeroRpm) {                     // 8 Dec bug bash (BB04 #7): one -43 RPM count is noise
                 return fault(Diagnosis.BACKWARDS, String.format(Locale.US, "SHOOTER BACKWARDS: %.0f for a target of "
                         + "%.0f - motor direction / leads?", m, target));
             }
@@ -140,8 +141,8 @@ public class ShooterGuard {
             ampsSince = high ? (Double.isNaN(ampsSince) ? t : ampsSince) : Double.NaN;
             if (!Double.isNaN(ampsSince) && t - ampsSince >= ampsS) {
                 faultAmps = amps;
-                return fault(Diagnosis.JAMMED, String.format(Locale.US, "SHOOTER CURRENT: %.1f A > %.1f A for %.1f s"
-                        + " - binding / rubbing flywheel? (%s)", amps, ampsLimit, ampsS, Diagnosis.JAMMED.label));
+                return fault(Diagnosis.OVERCURRENT, String.format(Locale.US, "SHOOTER CURRENT: %.1f A > %.1f A for "
+                        + "%.1f s - %s", amps, ampsLimit, ampsS, Diagnosis.OVERCURRENT.label));
             }
         }
         return power;

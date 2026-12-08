@@ -219,4 +219,30 @@ public class ShooterGuardTest {
         assertEquals(ShooterGuard.Diagnosis.LOW_SPEED, g.diagnosis());
         assertTrue(g.reason(), g.reason().contains("LOW SPEED"));
     }
+
+    @Test
+    public void oneNegativeCountIsNotBackwardsAndARunningOvercurrentHasItsOwnLabel() {
+        ShooterGuard g = new ShooterGuard();
+        double t = 0;
+        while (t < 2 && !g.faulted()) {
+            g.update(t, 1.0, -43, 2600, 0.0);               // one count backwards (vibration), no current
+            t += 0.02;
+        }
+        assertEquals(ShooterGuard.Diagnosis.POWER_CABLE, g.diagnosis());
+        ShooterGuard back = new ShooterGuard();
+        t = 0;
+        while (t < 2 && !back.faulted()) {
+            back.update(t, 1.0, -60, 2600, 3.0);
+            t += 0.02;
+        }
+        assertEquals(ShooterGuard.Diagnosis.BACKWARDS, back.diagnosis());
+        ShooterGuard oc = new ShooterGuard();
+        t = 0;
+        while (t < 6 && !oc.faulted()) {
+            oc.update(t, 0.9, 2500, 2600, 8.5);
+            t += 0.02;
+        }
+        assertEquals(ShooterGuard.Diagnosis.OVERCURRENT, oc.diagnosis());
+        assertTrue(oc.reason(), oc.reason().startsWith("SHOOTER CURRENT") && !oc.reason().contains("JAMMED"));
+    }
 }
