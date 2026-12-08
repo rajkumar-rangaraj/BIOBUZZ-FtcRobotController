@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.lr1.teleop;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.logic.DipDetector;
 import org.firstinspires.ftc.teamcode.lr1.logic.ManualFeed;
+import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
 
 import java.util.Locale;
 
@@ -29,16 +30,24 @@ import java.util.Locale;
  * A                             scoop OUT / IN (one press; the first press = OUT)
  * Y                             clear faults
  * MANUAL only:  R3              RPM preset NEAR -> MID -> FAR -> NEAR
- *               HOLD BACK + D-pad left / right   turret by hand (+-{@value #TURRET_RANGE_DEG} deg from INIT)
+ *               HOLD BACK + D-pad left / right   turret by hand: inside the soft limits 10..350 deg (with a margin)
+ *                                                when the zero was carried (TurretZeroMemory), else +-{@value
+ *                                                #TURRET_RANGE_DEG} deg from INIT; only a NEW D-pad press made with
+ *                                                BACK held jogs (a drive press stays a drive press); encoder watchdog
  * START                         nothing in MANUAL (RED / BLUE: switch the target CELL)
  * </pre>
- * Inputs: {@link TeleOpLogic.Inputs} with {@code turretDeg} = the turret angle FROM INIT (NaN = no turret).
+ * Inputs: {@link TeleOpLogic.Inputs} with {@code turretZeroed} = the zero was carried (then {@code turretDeg} = the
+ * ABSOLUTE turret angle, TurretMath), else {@code turretDeg} = the angle FROM INIT (NaN = no turret).
  */
 public class ManualLogic {
     public static final double[] RPM_PRESETS = {2600, 2750, 2880};
     public static final String[] PRESET_NAMES = {"NEAR", "MID", "FAR"};
     public static final double COLLECT_POWER = 0.8, EJECT_POWER = 0.6, PACK_POWER = 0.4, UNJAM_POWER = 0.4;
     public static final double TURRET_POWER = 0.25, TURRET_RANGE_DEG = 120.0, TURRET_TRIP_S = 0.25;
+    /** with a carried zero: stay this far inside TurretMath's soft limits (10..350) */
+    public static final double TURRET_LIMIT_MARGIN_DEG = 5.0;
+    /** encoder watchdog (8 Dec bug bash BB04 #1): powered this long with less than this much motion = trip */
+    public static final double TURRET_ENC_S = 0.3, TURRET_ENC_DEG = 3.0;
     public static final double FLYWHEEL_OK_FRACTION = 0.95;
     /** the flywheel counts as "not turning" (shooter not connected?) after this long below 10 % of its target */
     public static final double FLYWHEEL_DEAD_S = 2.0;
@@ -66,10 +75,12 @@ public class ManualLogic {
     private boolean flywheelOn = false, turretTripped = false, atSpeed = false;
     private final DpadDrive dpadDrive = new DpadDrive();
     private TeleOpLogic.Inputs lastIn = null;
-    private boolean dpadForTurret = false, lastDpadDrive = false, lastRetract = false, shooterFaultSeen = false;
+    private boolean dpadForDrive = false, dpadForTurret = false, lastDpadDrive = false, lastRetract = false, shooterFaultSeen = false;
     private double closedT = -1e9;
     private boolean closePending = false;
     private int preset = 0;
+    private double turretRefDeg = Double.NaN, turretRefT = Double.NaN;
+    private String turretTripWhy = "";
     private double turretHighSince = Double.NaN, flyLowSince = Double.NaN, target = 0;
     private String btnKey = null, btnText = "";
 
@@ -103,10 +114,15 @@ public class ManualLogic {
         boolean anyDpad = in.up || in.down || in.left || in.right;
         // a D-pad press used by the turret chord stays the turret's until it is physically released (letting go of
         // BACK first must not turn a held D-pad left into a full-speed drive)
+        // ... and (8 Dec bug bash BB03 #5) a press that started as a DRIVE press stays one: BACK pressed during a dash
+        // stops the dash but never jogs the turret - only a NEW press made with BACK held does
         if (!anyDpad) {
             dpadForTurret = false;
-        } else if (turretChord) {
+            dpadForDrive = false;
+        } else if (turretChord && !dpadForDrive) {
             dpadForTurret = true;
+        } else if (!turretChord && !dpadForTurret) {
+            dpadForDrive = true;
         }
         boolean dpad = live && !turretChord && !dpadForTurret && anyDpad;
         boolean shooterOk = in.hasShooter && in.shooterFault == null;
@@ -330,10 +346,12 @@ public class ManualLogic {
 
         // ---------- turret by hand: HOLD BACK + D-pad right / left, +-120 deg from INIT, current cut-off ----------
         double rel = in.turretDeg;
-        double tp = turretChord && in.right && !in.left ? TURRET_POWER : turretChord && in.left && !in.right
-                ? -TURRET_POWER : 0;
+        boolean jog = turretChord && dpadForTurret;
+        double tp = jog && in.right && !in.left ? TURRET_POWER : jog && in.left && !in.right ? -TURRET_POWER : 0;
         boolean turretAsked = tp != 0;
-        if (Double.isFinite(rel) && ((rel >= TURRET_RANGE_DEG && tp > 0) || (rel <= -TURRET_RANGE_DEG && tp < 0))) {
+        double hi = in.turretZeroed ? TurretMath.MAX_DEG - TURRET_LIMIT_MARGIN_DEG : TURRET_RANGE_DEG;
+        double lo = in.turretZeroed ? TurretMath.MIN_DEG + TURRET_LIMIT_MARGIN_DEG : -TURRET_RANGE_DEG;
+        if (!Double.isFinite(rel) || (rel >= hi && tp > 0) || (rel <= lo && tp < 0)) {
             tp = 0;
         }
         if (Double.isFinite(turretAmps) && turretAmps > LR1Config.TURRET_LIMIT_AMPS) {
@@ -341,6 +359,7 @@ public class ManualLogic {
                 turretHighSince = t;
             } else if (t - turretHighSince >= TURRET_TRIP_S) {
                 turretTripped = true;
+                turretTripWhy = "TURRET CURRENT TRIP";
             }
         } else {
             turretHighSince = Double.NaN;
@@ -348,13 +367,29 @@ public class ManualLogic {
         if (turretTripped || in.b || !in.hasTurret) {
             tp = 0;
         }
+        // encoder watchdog: powered TURRET_ENC_S with < TURRET_ENC_DEG of motion = a dead E-TUR (the limit above would
+        // never be reached: the cable would wrap) - trip, Y clears
+        if (tp == 0 || !Double.isFinite(rel)) {
+            turretRefDeg = Double.NaN;
+        } else if (Double.isNaN(turretRefDeg) || Math.abs(rel - turretRefDeg) >= TURRET_ENC_DEG) {
+            turretRefDeg = rel;
+            turretRefT = t;
+        } else if (t - turretRefT >= TURRET_ENC_S) {
+            turretTripped = true;
+            turretTripWhy = "TURRET ENCODER? no counts while powered - check E-TUR";
+            turretRefDeg = Double.NaN;
+            tp = 0;
+        }
         o.turretPower = tp;
         o.readTurretAmps = tp != 0;
         if (turretAsked) {
             button("BACK + D-pad", !in.hasTurret ? "can't: turret not configured" : turretTripped
-                    ? "can't: turret CURRENT TRIP - tap Y" : tp == 0 ? String.format(Locale.US,
-                    "can't: turret at the +-%.0f deg limit (cable loop)", TURRET_RANGE_DEG)
-                    : String.format(Locale.US, "turret %s, %+.0f deg from INIT", tp > 0 ? "RIGHT" : "LEFT", rel));
+                    ? "can't: " + turretTripWhy + " - tap Y" : !Double.isFinite(rel) ? "can't: no turret angle"
+                    : tp == 0 ? (in.turretZeroed ? String.format(Locale.US,
+                    "can't: turret at its %.0f..%.0f deg limit (cable loop)", lo, hi) : String.format(Locale.US,
+                    "can't: turret at the +-%.0f deg limit (cable loop)", TURRET_RANGE_DEG))
+                    : String.format(Locale.US, in.turretZeroed ? "turret %s, %.0f deg" : "turret %s, %+.0f deg from INIT",
+                    tp > 0 ? "RIGHT" : "LEFT", rel));
         }
 
         // ---------- "Last button": refreshed while it matters ----------
@@ -397,7 +432,7 @@ public class ManualLogic {
             o.warnings.add(in.rollerFault + " (release RT / LT, Y / B clears)");
         }
         if (turretTripped) {
-            o.warnings.add("TURRET CURRENT TRIP (Y clears)");
+            o.warnings.add(turretTripWhy + " (Y clears)");
         }
         if (!scoop.refused().isEmpty()) {
             o.warnings.add(scoop.refused());

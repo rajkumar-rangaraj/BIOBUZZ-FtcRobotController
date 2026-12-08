@@ -791,4 +791,84 @@ public class ManualLogicTest {
         in.y = false;
         assertTrue(out.rearmShooter);
     }
+
+    @Test
+    public void aCarriedZeroGivesAbsoluteTurretLimits() {
+        in.turretZeroed = true;
+        in.turretDeg = 200;
+        in.back = true;
+        step();
+        in.right = true;
+        step();
+        assertEquals(ManualLogic.TURRET_POWER, out.turretPower, EPS);
+        in.turretDeg = 344;                                  // keeps moving (no watchdog trip)
+        step();
+        assertEquals(ManualLogic.TURRET_POWER, out.turretPower, EPS);
+        in.turretDeg = 345;                                  // 350 - 5 deg margin
+        step();
+        assertEquals(0, out.turretPower, EPS);
+        assertTrue(m.lastButton(), m.lastButton().contains("15..345 deg limit"));
+        in.right = false;
+        step();
+        in.turretDeg = 16;
+        in.left = true;
+        step();
+        assertEquals(-ManualLogic.TURRET_POWER, out.turretPower, EPS);
+        in.turretDeg = 15;
+        step();
+        assertEquals(0, out.turretPower, EPS);
+    }
+
+    @Test
+    public void aTurretEncoderThatDoesNotCountTripsTheJogWithinAThirdOfASecond() {
+        in.back = true;
+        step();
+        in.right = true;
+        double t0 = t;
+        while (out == null || !m.turretTripped()) {
+            step();
+            if (t - t0 > 1) {
+                break;
+            }
+        }
+        assertTrue(m.turretTripped());
+        assertTrue("trip after ~0.3 s: " + (t - t0), t - t0 <= ManualLogic.TURRET_ENC_S + 0.06);
+        assertEquals(0, out.turretPower, EPS);
+        assertTrue(out.warnings.toString(), out.warnings.toString().contains("TURRET ENCODER"));
+        in.turretDeg = 10;                                   // a turret that turns never trips
+        in.right = in.back = false;
+        step();
+        in.y = true;
+        step();
+        in.y = false;
+        assertFalse(m.turretTripped());
+        in.back = true;
+        step();
+        in.right = true;
+        for (int k = 0; k < 50; k++) {
+            step();
+            in.turretDeg += 4;
+        }
+        assertFalse(m.turretTripped());
+    }
+
+    @Test
+    public void bAckPressedDuringADashStopsItButNeverJogsTheTurret() {
+        in.left = true;                                      // a drive dash
+        step();
+        assertTrue(Math.abs(out.drive[0]) > 0.5);
+        in.back = true;                                      // BACK while the dash is held
+        for (int k = 0; k < 5; k++) {
+            step();
+            assertEquals("no turret jog from a drive press", 0, out.turretPower, EPS);
+            for (double p : out.drive) {
+                assertEquals("the dash stops at once", 0, p, EPS);
+            }
+        }
+        in.left = false;                                     // a NEW press with BACK held jogs
+        step();
+        in.left = true;
+        step();
+        assertEquals(-ManualLogic.TURRET_POWER, out.turretPower, EPS);
+    }
 }

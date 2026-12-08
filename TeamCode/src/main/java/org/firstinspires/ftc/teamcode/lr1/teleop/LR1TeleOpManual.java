@@ -11,6 +11,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.logic.ManualFeed;
+import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretZeroMemory;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.ProtectedMotor;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.Shooter;
@@ -24,8 +25,9 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Shooter;
  * pure, unit-tested {@link ManualLogic}; this class only moves values between the hardware and it. One driver on
  * gamepad 1 OR 2 ({@link DriverPad}). Every loop's buttons + outputs go to /sdcard/lr1/manual_*.csv.
  * <p>
- * Kept protections only: turret within +-{@value ManualLogic#TURRET_RANGE_DEG} deg of where it was at INIT (the cable
- * loop) and a turret current cut-off; indexer / roller stall guards; the shooter guard; the blocker never closes on a
+ * Kept protections only: turret inside the soft limits when its zero was carried (TurretZeroMemory), else within
+ * +-{@value ManualLogic#TURRET_RANGE_DEG} deg of where it was at INIT (the cable loop), a turret current cut-off and an
+ * encoder watchdog; indexer / roller stall guards; the shooter guard; the blocker never closes on a
  * moving feed. 7 Dec: the kicker runs by itself whenever the flywheel is at speed; RB tap = SHOOT ALL.
  */
 @TeleOp(name = "LR1 TeleOp MANUAL (backup)", group = "LR1")
@@ -63,7 +65,7 @@ public class LR1TeleOpManual extends LinearOpMode {
         while (opModeInInit()) {
             telemetry.addLine("LR1 TeleOp MANUAL (backup) - no checks, everything by hand");
             telemetry.addLine("One driver, gamepad 1 or 2 (now: " + DriverPad.which(gamepad1, gamepad2) + ")");
-            telemetry.addLine("Point the SHOOTER TO THE BACK now: the turret may turn +-"
+            telemetry.addLine("Point the SHOOTER TO THE BACK now: with no carried zero the turret may turn +-"
                     + (int) ManualLogic.TURRET_RANGE_DEG + " deg from here");
             for (String l : ManualLogic.gamepadDiagram()) {
                 telemetry.addLine(l);
@@ -79,6 +81,8 @@ public class LR1TeleOpManual extends LinearOpMode {
         hw.refresh();
         double turretInit = hw.turret == null ? 0 : hw.turret.getCurrentPosition();
         double ticksPerDeg = LR1Config.TICKS_435 * 2.75 / 360.0;          // goBILDA turret kit 176T / 64T
+        // 8 Dec bug bash (BB03 #2): a carried zero (AUTO / an earlier OpMode, encoder unchanged) gives ABSOLUTE limits
+        boolean turretZero = hw.turret != null && TurretZeroMemory.carryOver(turretInit);
         ElapsedTime clock = new ElapsedTime();
         CsvLog log = new CsvLog("manual", "t", "lx", "ly", "rx", "LT", "RT", "LB", "RB", "A", "B", "X", "Y",
                 "dUp", "dDown", "dLeft", "dRight", "L3", "R3", "start", "back", "flywheel", "rpm", "targetRpm",
@@ -115,7 +119,10 @@ public class LR1TeleOpManual extends LinearOpMode {
             in.hasBlocker = hw.blocker != null;
             in.hasScoop = hw.scoop != null;
             in.hasTurret = hw.turret != null;
-            in.turretDeg = hw.turret == null ? Double.NaN : (hw.turret.getCurrentPosition() - turretInit) / ticksPerDeg;
+            double turretTicks = hw.turret == null ? Double.NaN : hw.turret.getCurrentPosition();
+            in.turretZeroed = turretZero;
+            in.turretDeg = hw.turret == null ? Double.NaN : turretZero ? TurretMath.ticksToDeg(turretTicks)
+                    : (turretTicks - turretInit) / ticksPerDeg;
             in.shooterRpm = shooter.rpm();
             in.shooterFault = shooter.faulted() ? shooter.faultReason() : null;
             in.shooterDiag = shooter.faulted() ? shooter.diagnosis().label : null;
@@ -174,8 +181,14 @@ public class LR1TeleOpManual extends LinearOpMode {
             }
 
             // ---------- turret (by hand) ----------
-            if (out.turretPower != 0) {
-                TurretZeroMemory.invalidate();              // moved outside the Turret class: the main TeleOp must re-zero
+            if (turretZero && logic.turretTripped()) {
+                turretZero = false;                         // a trip (encoder / current): the zero is no longer trusted
+                TurretZeroMemory.invalidate();
+            }
+            if (turretZero) {
+                TurretZeroMemory.remember(turretTicks);     // carried zero kept up to date: the next OpMode keeps it
+            } else if (out.turretPower != 0) {
+                TurretZeroMemory.invalidate();              // moved with no zero: the main TeleOp must re-zero
             }
             LR1Hardware.power(hw.turret, out.turretPower);
             readTurretAmps = out.readTurretAmps;
@@ -208,8 +221,14 @@ public class LR1TeleOpManual extends LinearOpMode {
                 telemetry.addData("Feed", "%s  %s  kicker %s  shots %d", logic.feed.state(),
                         logic.volley() ? "SHOOT ALL (RB / B = stop)" : "RB tap = SHOOT ALL",
                         logic.kickerOn() ? "ON" : "off", logic.shots());
-                telemetry.addData("Turret", "%+.0f deg from INIT (limit +-%.0f; HOLD BACK + D-pad left/right)",
-                        in.turretDeg, ManualLogic.TURRET_RANGE_DEG);
+                if (turretZero) {
+                    telemetry.addData("Turret", "%.0f deg (zero carried; limits %.0f..%.0f; HOLD BACK + D-pad left/right)",
+                            in.turretDeg, TurretMath.MIN_DEG + ManualLogic.TURRET_LIMIT_MARGIN_DEG,
+                            TurretMath.MAX_DEG - ManualLogic.TURRET_LIMIT_MARGIN_DEG);
+                } else {
+                    telemetry.addData("Turret", "%+.0f deg from INIT (no zero: limit +-%.0f; HOLD BACK + D-pad left/right)",
+                            in.turretDeg, ManualLogic.TURRET_RANGE_DEG);
+                }
                 telemetry.addData("Indexer / rollers", "%s / %s", indexer.jammed() ? "JAM (Y / B clears)" : "ok",
                         rollers.jammed() ? "JAM (Y / B clears)" : "ok");
                 telemetry.addData("Scoop (A)", "%s  %s", logic.scoop.state(), LR1Hardware.pwmState(hw.scoop));
