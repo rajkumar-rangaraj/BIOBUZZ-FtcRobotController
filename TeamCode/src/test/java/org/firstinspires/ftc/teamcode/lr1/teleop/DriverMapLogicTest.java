@@ -730,4 +730,23 @@ public class DriverMapLogicTest {
         s.run(0.1);
         assertEquals("left still held: nothing until released", 0, s.out.drive[0], EPS);
     }
+
+    @Test
+    public void onlyYReArmsTheShooterBClearsTheRestWithoutUsingARearm() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.extra = i -> {
+            i.shooterFault = "SHOOTER NO SPEED";
+            i.shooterDiag = "x";
+        };
+        s.step();
+        boolean[] rearm = {false};
+        s.beforeSim = o -> rearm[0] |= o.rearmShooter;
+        s.tap("b");                                          // B tap = clear faults, but never a shooter re-arm
+        assertEquals(1, s.clears);
+        assertFalse(rearm[0]);
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("shooter fault stays (only Y re-arms it)"));
+        s.run(2.1);                                          // clearFaultsEveryS
+        s.tap("y");
+        assertTrue(rearm[0]);
+    }
 }

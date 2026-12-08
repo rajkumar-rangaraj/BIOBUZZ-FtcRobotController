@@ -107,6 +107,8 @@ public class TeleOpLogic implements TeleOpBrain {
         public boolean readTurretAmps, readIndexerAmps, readRollerAmps;
         // one-shot requests (true for one loop)
         public boolean zeroTurret, resetPoseToStart, clearFaults;
+        /** Y only: the OpMode re-arms a latched shooter fault (Shooter.resetFault - bounded); B never does */
+        public boolean rearmShooter;
         /** B cleared a turret CURRENT fault (TurretFaultClear rules): reset the turret guard */
         public boolean clearTurretFault;
         /** rumble this many ms now (0 = none) */
@@ -158,7 +160,7 @@ public class TeleOpLogic implements TeleOpBrain {
         Outputs o = out;
         o.warnings.clear();
         o.rumbleMs = 0;
-        o.zeroTurret = o.resetPoseToStart = o.clearFaults = o.clearTurretFault = false;
+        o.zeroTurret = o.resetPoseToStart = o.clearFaults = o.clearTurretFault = o.rearmShooter = false;
         o.scoop = ScoopControl.Cmd.NONE;
         double t = in.t;
         loop++;
@@ -292,6 +294,7 @@ public class TeleOpLogic implements TeleOpBrain {
                     && t - lastClearT >= cfg.clearFaultsEveryS) {
                 shoot.resetFault();
                 o.clearFaults = true;                      // the OpMode resets shooter / indexer / roller guards
+                o.rearmShooter = true;
                 lastClearT = t;
                 if (in.turretFaultKind != TurretGuard.Fault.NONE) {
                     String no = turretClear.refusal(in.turretFaultKind, in.turretZeroTrusted);

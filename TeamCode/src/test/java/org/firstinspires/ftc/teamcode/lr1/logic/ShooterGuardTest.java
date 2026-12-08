@@ -173,6 +173,7 @@ public class ShooterGuardTest {
         assertTrue("taps never restart the no-speed timer", g.faulted());
         assertEquals(1.0, t, 0.08);
         for (int k = 0; k < g.maxRearms; k++) {
+            t += g.rearmPauseS + 0.01;
             assertNull(g.rearmRefusal(t));
             assertTrue(g.rearm(t));
             assertFalse("a second tap does nothing", g.rearm(t));
@@ -186,14 +187,25 @@ public class ShooterGuardTest {
     }
 
     @Test
-    public void aJamRearmsOnlyAfterAPause() {
-        ShooterGuard g = new ShooterGuard();
-        double t = tripAt(g, 0, 8.8);
-        assertEquals(ShooterGuard.Diagnosis.JAMMED, g.diagnosis());
-        assertTrue(g.rearmRefusal(t + 1), g.rearmRefusal(t + 1).startsWith("JAMMED - wait"));
-        assertFalse(g.rearm(t + 1));
-        assertEquals("the refused tap used nothing", g.maxRearms, g.rearmsLeft());
-        assertTrue(g.rearm(t + g.jamRearmPauseS + 0.01));
+    public void everyTripRearmsOnlyAfterAPauseWhateverItsLabel() {
+        double[] amps = {8.8, 6.0, 0.0};                     // JAMMED, ENCODER_CABLE (a stall < 7.5 A?), POWER_CABLE
+        for (double a : amps) {
+            ShooterGuard g = new ShooterGuard();
+            double t = tripAt(g, 0, a);
+            String no = g.rearmRefusal(t + 1);
+            assertTrue(g.diagnosis() + ": " + no, no != null && no.contains("wait 4 s"));
+            assertFalse(g.rearm(t + 1));
+            assertEquals("the refused tap used nothing", g.maxRearms, g.rearmsLeft());
+            assertTrue(g.rearm(t + g.rearmPauseS + 0.01));
+        }
+        ShooterGuard back = new ShooterGuard();              // backwards
+        double t = 0;
+        while (!back.faulted()) {
+            t += 0.02;
+            back.update(t, 1.0, -300, 2600, Double.NaN);
+        }
+        assertFalse(back.rearm(t + 1));
+        assertTrue(back.rearm(t + back.rearmPauseS + 0.01));
     }
 
     @Test

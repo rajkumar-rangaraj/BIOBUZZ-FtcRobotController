@@ -91,6 +91,7 @@ public class ManualLogic {
         o.warnings.clear();
         o.rumbleMs = 0;
         o.clearFaults = false;
+        o.rearmShooter = false;
         o.scoop = ScoopControl.Cmd.NONE;
         double t = in.t;
         if (last == null) {
@@ -432,9 +433,12 @@ public class ManualLogic {
     }
 
     /** what a clear does to a latched shooter fault ("" = none latched) */
-    static String shooterRearmText(TeleOpLogic.Inputs in, boolean spinning, String howToSpin) {
+    static String shooterRearmText(TeleOpLogic.Inputs in, boolean byY, boolean spinning, String howToSpin) {
         if (in == null || in.shooterFault == null) {
             return "";
+        }
+        if (!byY) {
+            return " - shooter fault stays (only Y re-arms it)";
         }
         if (in.shooterRearmNo != null) {
             return " - shooter NOT re-armed: " + in.shooterRearmNo;
@@ -450,12 +454,13 @@ public class ManualLogic {
 
     /** B / Y: clear the faults; only Y (allowTurret) clears a turret CURRENT TRIP (re-powers the turret) */
     private String clearFaults(TeleOpLogic.Outputs o, boolean allowTurret) {
-        o.clearFaults = true;                              // the OpMode resets shooter / indexer / roller guards
+        o.clearFaults = true;                              // the OpMode resets indexer / roller guards
+        o.rearmShooter = allowTurret;                      // only Y re-arms the shooter (B: flywheel off)
         if (turretTripped && !allowTurret) {
             return "faults cleared (turret trip: tap Y)";
         }
         turretTripped = false;
-        return "faults cleared" + shooterRearmText(lastIn, flywheelOn, "X = flywheel ON");
+        return "faults cleared" + shooterRearmText(lastIn, allowTurret, flywheelOn, "X = flywheel ON");
     }
 
     private void button(String key, String text) {

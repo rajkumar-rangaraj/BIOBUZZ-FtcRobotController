@@ -230,10 +230,11 @@ harness. The guard now reads the shooter current EVERY loop while the speed stay
 | no reading | no speed, current not read (`UNKNOWN`) | check all of the above |
 
 The diagnosis takes the "Last button" line ("SHOOTER FAULT -> shooter FAULT: ... - fix it, then tap Y") and the full
-reason with the current is on the "!!" line. **Tap Y** (or B) after the fix: the guard is re-armed and the flywheel
+reason with the current is on the "!!" line. **Tap Y** after the fix: the guard is re-armed and the flywheel
 spins up again at once if it is still ON / aim is still on - no OpMode restart. Review limits: only a LATCHED fault is
-re-armed (taps with no fault do nothing), at most **3 re-arms per OpMode run** (never given back), and JAMMED /
-BACKWARDS only 5 s after the trip; a refused Y says why on the "Last button" line. VERIFY the 0.3 A / 7.5 A thresholds
+re-armed (taps with no fault do nothing), at most **3 re-arms per OpMode run** (never given back), EVERY trip only
+5 s after it (whatever its label - the label is only for troubleshooting), and **only Y** re-arms the shooter (B
+clears the other faults and turns the flywheel off, using no re-arm); a refused Y says why on the "Last button" line. VERIFY the 0.3 A / 7.5 A thresholds
 on the bench (unplug E-SHO; hold the flywheel).
 
 ### Common button map (every LR TeleOp: RED, BLUE, MANUAL)

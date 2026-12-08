@@ -262,7 +262,7 @@ public class DriverMapLogic implements TeleOpBrain {
         TeleOpLogic.Outputs o = out;
         o.warnings.clear();
         o.rumbleMs = 0;
-        o.zeroTurret = o.resetPoseToStart = o.clearFaults = o.clearTurretFault = false;
+        o.zeroTurret = o.resetPoseToStart = o.clearFaults = o.clearTurretFault = o.rearmShooter = false;
         o.scoop = ScoopControl.Cmd.NONE;
         o.turretLimp = false;
         double t = in.t;
@@ -1534,14 +1534,15 @@ public class DriverMapLogic implements TeleOpBrain {
             return "faults cleared < 2 s ago";
         }
         lastClearT = t;
-        o.clearFaults = true;                                // the OpMode resets shooter / indexer / roller guards
+        o.clearFaults = true;                                // the OpMode resets indexer / roller guards
         if (gate == Gate.FAULT) {
             gate = Gate.CLOSED;
         }
         gateFault = "";
         packed = false;
         resetStuck();
-        String res = "faults cleared" + ManualLogic.shooterRearmText(in, aimMode, "X = AIM ON spins it");
+        o.rearmShooter = allowTurret;                        // only Y re-arms the shooter (B: flywheel off)
+        String res = "faults cleared" + ManualLogic.shooterRearmText(in, allowTurret, aimMode, "X = AIM ON spins it");
         if (in.turretFaultKind != TurretGuard.Fault.NONE && !allowTurret) {
             res += " (turret fault: tap Y)";               // B never re-powers the turret (TurretFaultClear budget)
         } else if (in.turretFaultKind != TurretGuard.Fault.NONE) {

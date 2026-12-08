@@ -26,7 +26,8 @@ import java.util.Locale;
  *   <li>no reading at all = {@link Diagnosis#UNKNOWN}.</li>
  * </ul>
  * Y re-arms it through {@link #rearm} (review 8 Dec): only a LATCHED fault, at most {@link #maxRearms} per OpMode run
- * (never given back), JAMMED / BACKWARDS only {@link #jamRearmPauseS} after the trip - so repeated taps can never keep
+ * (never given back), and EVERY trip (no speed / backwards / overcurrent - whatever its label: the label is only for
+ * troubleshooting) only {@link #rearmPauseS} after it - so repeated taps can never keep
  * a stalled flywheel powered. {@link #reset()} = a clean start (a new component-test run).
  */
 public class ShooterGuard {
@@ -57,8 +58,8 @@ public class ShooterGuard {
     public double noCurrentA = 0.3, jamA = 7.5, jamNotFallingFrac = 0.9;
     /** Y re-arms of a latched fault per guard (= per OpMode run); each one = a fresh ~1 s full-power attempt */
     public int maxRearms = 3;
-    /** a JAMMED / BACKWARDS fault re-arms only this long after it tripped (s: the motor cools, the driver looks) */
-    public double jamRearmPauseS = 5.0;
+    /** any fault re-arms only this long after it tripped (s: the motor cools, the driver looks; review round 2) */
+    public double rearmPauseS = 5.0;
     private int rearmsUsed = 0;
 
     /** |speed| up to this (RPM) = "the encoder reads ~0" (one count per velocity window is ~43 RPM) */
@@ -189,8 +190,8 @@ public class ShooterGuard {
         if (rearmsUsed >= maxRearms) {
             return "no re-arms left (" + maxRearms + " used) - fix it, restart the OpMode";
         }
-        double wait = jamRearmPauseS - (t - faultT);
-        if ((diagnosis == Diagnosis.JAMMED || diagnosis == Diagnosis.BACKWARDS) && wait > 0) {
+        double wait = rearmPauseS - (t - faultT);
+        if (wait > 0) {
             return String.format(Locale.US, "%s - wait %.0f s, then Y", diagnosis.name(), Math.ceil(wait));
         }
         return null;

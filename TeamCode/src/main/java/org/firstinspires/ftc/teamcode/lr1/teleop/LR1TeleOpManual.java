@@ -129,8 +129,10 @@ public class LR1TeleOpManual extends LinearOpMode {
 
             TeleOpLogic.Outputs out = logic.update(in, turretAmps);
 
+            if (out.rearmShooter) {
+                shooter.resetFault(t);                      // Y only: a latched fault, 3 per run, 5 s after the trip
+            }
             if (out.clearFaults) {
-                shooter.resetFault(t);                      // only a latched fault, bounded re-arms
                 indexer.guard.reset();
                 rollers.guard.reset();
             }

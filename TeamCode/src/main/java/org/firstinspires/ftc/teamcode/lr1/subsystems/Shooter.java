@@ -16,8 +16,8 @@ import org.firstinspires.ftc.teamcode.lr1.logic.ShooterGuard;
  * read every 5th loop, EVERY loop while the guard watches a no-speed window: it classifies the fault - 8 Dec,
  * {@link ShooterGuard.Diagnosis}). {@link #resetFault(double)} (Y) re-arms the guard: the flywheel spins up again at once
  * when it is still commanded (after reseating a cable, no OpMode restart) - review: only with a fault LATCHED, at
- * most ShooterGuard.maxRearms (3) times per OpMode run (clears never give them back), and a JAMMED / BACKWARDS fault
- * only ShooterGuard.jamRearmPauseS (5 s) after it tripped: repeated Y taps can never keep a stalled flywheel powered.
+ * most ShooterGuard.maxRearms (3) times per OpMode run (clears never give them back), and any fault only
+ * ShooterGuard.rearmPauseS (5 s) after it tripped; only Y re-arms (B turns the flywheel off, uses no re-arm): repeated Y taps can never keep a stalled flywheel powered.
  */
 public class Shooter {
 

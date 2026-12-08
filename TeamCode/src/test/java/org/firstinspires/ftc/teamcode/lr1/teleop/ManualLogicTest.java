@@ -773,4 +773,22 @@ public class ManualLogicTest {
         assertTrue(m.lastButton(), m.lastButton().equals("Y -> faults cleared - shooter NOT re-armed: no re-arms left"
                 + " (3 used) - fix it, restart the OpMode"));
     }
+
+    @Test
+    public void onlyYReArmsTheShooterBClearsTheRestWithoutUsingARearm() {
+        in.shooterFault = "SHOOTER NO SPEED";
+        in.shooterDiag = "x";
+        step();
+        in.b = true;
+        step();
+        in.b = false;
+        assertTrue(out.clearFaults);
+        assertFalse("B never re-arms the shooter", out.rearmShooter);
+        assertTrue(m.lastButton(), m.lastButton().endsWith("faults cleared - shooter fault stays (only Y re-arms it)"));
+        step();
+        in.y = true;
+        step();
+        in.y = false;
+        assertTrue(out.rearmShooter);
+    }
 }
