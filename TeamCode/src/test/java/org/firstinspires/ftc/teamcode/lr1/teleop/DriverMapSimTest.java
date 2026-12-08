@@ -240,19 +240,17 @@ public class DriverMapSimTest {
                 s.set(dirs[d], true);
                 s.in.lx = 0.9;                               // ignored while a D-pad is held
                 s.in.ly = -0.4;
-                s.in.rx = -0.6;
                 s.step();
                 double[] want = (double[]) c[2 + d];
                 for (int i = 0; i < 4; i++) {
-                    assertEquals(at + " wheel " + i, want[i], s.out.drive[i], 1e-6);
+                    assertEquals(at + " wheel " + i, want[i] * DpadDrive.DPAD_SPEED, s.out.drive[i], 1e-6);
                 }
+                s.in.lx = s.in.ly = 0;
                 s.set(dirs[d], false);
-                s.step();
+                s.run(DpadDrive.DPAD_STOP_S + 2 * s.sim.dt);
                 for (double v : s.out.drive) {
-                    assertEquals(at + ": release = 0 (stick still deflected)", 0, v, 0);
+                    assertEquals(at + ": released, ramped to 0", 0, v, 0);
                 }
-                s.in.lx = s.in.ly = s.in.rx = 0;
-                s.step();
             }
             noViolations(s);
         }

@@ -2,6 +2,8 @@ package org.firstinspires.ftc.teamcode.lr1.teleop;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.firstinspires.ftc.teamcode.lr1.logic.MecanumMix;
 import org.junit.Test;
@@ -73,5 +75,42 @@ public class DriveMathTest {
     public void fieldCentricStickRightSlidesRightWhenFacingAway() {
         double[] p = DriveMath.drive(1, 0, 0, true, RED_FWD, RED_FWD, false, cfg);
         assertArrayEquals(MecanumMix.mix(0, -1, 0), p, 1e-12);
+    }
+
+    @Test
+    public void dpadTranslationIsCappedAt85PercentAndTheTurnIsAddedWithinOne() {
+        double[] f = DriveMath.dpad(1, 0, 0, 1, false, Double.NaN, Double.NaN);
+        assertArrayEquals(new double[]{0.85, 0.85, 0.85, 0.85}, f, 1e-12);
+        double[] diag = DriveMath.dpad(1, 1, 0, 1, false, 0, 0);           // fastest wheel 0.85, not 1.7
+        assertArrayEquals(new double[]{0, 0.85, 0.85, 0}, diag, 1e-12);
+        double[] turn = DriveMath.dpad(1, 0, 0.5, 1, false, 0, 0);        // 0.85 +- 0.5 -> scaled to <= 1
+        assertArrayEquals(new double[]{0.35 / 1.35, 1, 0.35 / 1.35, 1}, turn, 1e-12);
+        double[] half = DriveMath.dpad(1, 0, 0, 0.5, false, 0, 0);        // the release ramp halfway
+        assertArrayEquals(new double[]{0.425, 0.425, 0.425, 0.425}, half, 1e-12);
+        double[] only = DriveMath.dpad(0, 0, 0.3, 1, false, 0, 0);       // up + down: just the turn
+        assertArrayEquals(MecanumMix.mix(0, 0, 0.3), only, 1e-12);
+        // field-centric: RED robot facing +y, "up" = away from the driver = the robot's right
+        double[] fc = DriveMath.dpad(1, 0, 0, 1, true, Math.PI / 2, RED_FWD);
+        assertArrayEquals(new double[]{0.85, -0.85, -0.85, 0.85}, fc, 1e-12);
+    }
+
+    @Test
+    public void dpadReleaseRampsToZeroTheLeftStickTakesOverAndStopIsImmediate() {
+        DpadDrive d = new DpadDrive();
+        assertEquals(1, d.update(0, true, false, false, false, false), 0);
+        assertEquals("release loop: still full", 1, d.update(0.02, false, false, false, false, false), 1e-12);
+        assertEquals(0.5, d.update(0.02 + DpadDrive.DPAD_STOP_S / 2, false, false, false, false, false), 1e-9);
+        assertTrue(d.ramping());
+        assertEquals(0, d.update(0.02 + DpadDrive.DPAD_STOP_S, false, false, false, false, false), 1e-9);
+        assertFalse(d.engaged());
+        d.update(1, false, false, true, false, false);
+        d.update(1.02, false, false, false, false, false);
+        assertEquals("left stick takes over", 0, d.update(1.04, false, false, false, false, true), 0);
+        d.update(2, true, false, false, false, false);
+        d.stop();
+        assertFalse(d.engaged());
+        assertEquals("held after a stop: nothing", 0, d.update(2.02, true, false, false, false, false), 0);
+        assertEquals("no ramp either", 0, d.update(2.04, false, false, false, false, false), 0);
+        assertEquals("a fresh press drives", 1, d.update(2.06, true, false, false, false, false), 0);
     }
 }

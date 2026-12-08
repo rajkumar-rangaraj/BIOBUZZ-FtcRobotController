@@ -12,7 +12,8 @@ import java.util.Locale;
  * wherever MANUAL has that job:
  * <pre>
  * left stick / right stick X    drive (always ROBOT-centric: stick up = robot front) / turn; HOLD L3 = slow
- * D-pad (hold)                  FULL speed; release = stop (sticks drive again from neutral)
+ * D-pad (hold)                  85 % ({@link DpadDrive}, robot-centric) + right stick X turn; release = ramp to 0
+ *                               over 0.3 s (the left stick takes over at once); B / BACK / START = 0 at once
  * RT / LT (hold)                intake IN / OUT
  * RB (hold, flywheel OFF)       indexer IN (store, blocker closed)
  * RB TAP (flywheel ON)          7 Dec: SHOOT ALL - back-off, blocker opens, the indexer feeds by itself (pausing while
@@ -62,7 +63,8 @@ public class ManualLogic {
     public final ScoopControl scoop;
     private final TeleOpLogic.Outputs out = new TeleOpLogic.Outputs();
     private TeleOpLogic.Inputs last = null;
-    private boolean flywheelOn = false, turretTripped = false, dpadLatch = false, atSpeed = false;
+    private boolean flywheelOn = false, turretTripped = false, atSpeed = false;
+    private final DpadDrive dpadDrive = new DpadDrive();
     private boolean dpadForTurret = false, lastDpadDrive = false, lastRetract = false, shooterFaultSeen = false;
     private double closedT = -1e9;
     private boolean closePending = false;
@@ -121,6 +123,7 @@ public class ManualLogic {
             button("X", "flywheel ON");                    // the reason it cannot spin is added below
         }
         if (live && pressed(in.b, last.b)) {
+            dpadDrive.stop();                              // 8 Dec: the D-pad part stops at once (no release ramp)
             flywheelOn = false;
             o.rumbleMs = 150;
             if (volley) {
@@ -163,27 +166,24 @@ public class ManualLogic {
             button("START", "nothing in MANUAL (RED / BLUE: switch the target CELL)");
         }
         if (dpad && (!(last.up || last.down || last.left || last.right) || !lastDpadDrive)) {
-            button("D-pad", "FULL speed drive (release = stop)");
+            button("D-pad", "drive 85 %, right stick turns (release = 0.3 s ramp to stop)");
         }
 
         // ---------- drive (robot-centric) ----------
-        boolean sticksNeutral = DriveMath.deadband(in.lx, cfg.stickDeadband) == 0
-                && DriveMath.deadband(in.ly, cfg.stickDeadband) == 0
-                && DriveMath.deadband(in.rx, cfg.stickDeadband) == 0;
-        if (dpad) {
-            dpadLatch = true;
-            double[] p = DriveMath.dpadFull(in.up, in.down, in.left, in.right, false, Double.NaN, Double.NaN);
+        // 8 Dec: D-pad = 85 % + right stick X turn; release = 0.3 s ramp (the left stick takes over); a chord that
+        // takes the D-pad (BACK = turret, START) stops it at once
+        if (!live || (anyDpad && !dpad)) {
+            dpadDrive.stop();
+        }
+        boolean leftStick = DriveMath.deadband(in.lx, cfg.stickDeadband) != 0
+                || DriveMath.deadband(in.ly, cfg.stickDeadband) != 0;
+        dpadDrive.update(t, dpad && in.up, dpad && in.down, dpad && in.left, dpad && in.right, leftStick);
+        if (dpadDrive.engaged()) {
+            double[] p = dpadDrive.powers(in.rx, false, Double.NaN, Double.NaN, cfg);
             System.arraycopy(p, 0, o.drive, 0, 4);
         } else {
-            if (dpadLatch && sticksNeutral) {
-                dpadLatch = false;
-            }
-            if (dpadLatch) {
-                java.util.Arrays.fill(o.drive, 0);
-            } else {
-                double[] d = DriveMath.drive(in.lx, in.ly, in.rx, false, Double.NaN, 0, live && in.l3, cfg);
-                System.arraycopy(d, 0, o.drive, 0, 4);
-            }
+            double[] d = DriveMath.drive(in.lx, in.ly, in.rx, false, Double.NaN, 0, live && in.l3, cfg);
+            System.arraycopy(d, 0, o.drive, 0, 4);
         }
 
         // ---------- flywheel ----------
@@ -565,7 +565,7 @@ public class ManualLogic {
                 "LB indexer OUT      RB hold = indexer IN (store, flywheel off)",
                 "RB TAP (flywheel ON) = SHOOT ALL until empty; RB again / B = stop",
                 "Kicker runs BY ITSELF at speed: a ball on it launches as soon as the flywheel is at speed",
-                "L stick drive (HOLD L3 = slow)   R stick turn   D-pad FULL speed",
+                "L stick drive (HOLD L3 = slow)   R stick turn   D-pad 85 % (R stick turns)",
                 "X flywheel ON   B flywheel OFF + clear faults   A scoop OUT / IN   Y clear faults",
                 "MANUAL only: R3 = RPM preset NEAR / MID / FAR",
                 "MANUAL only: HOLD BACK + D-pad left / right = turret by hand",

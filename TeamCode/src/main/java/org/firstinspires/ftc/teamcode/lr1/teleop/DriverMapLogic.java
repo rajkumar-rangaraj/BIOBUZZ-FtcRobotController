@@ -29,8 +29,9 @@ import java.util.Locale;
  * RB TAP (flywheel on)          7 Dec: SHOOT ALL - feeds by itself while the blocker is open (back-off, open, feed)
  *                               until STACK EMPTY / a fault / {@link #volleyMaxS}; RB again or B = stop (blocker closes);
  *                               a gate lost pauses it. A press made with the flywheel off stays a store until released
- * D-pad (hold)                  FULL speed, field-centric (up = away from the driver); sticks ignored; release = stop
- *                               (the sticks must go back to neutral before they drive again)
+ * D-pad (hold)                  85 % ({@link DpadDrive}), field-centric (up = away from the driver); the right stick X
+ *                               still turns, the left stick is ignored; release = ramp to 0 over 0.3 s (the left
+ *                               stick takes over at once); B / START = 0 at once
  * A                             scoop OUT / IN, one press (also while driving; the first press = OUT)
  * X                             AIM MODE ON: flywheel to the table RPM, turret tracks the CELL; the blocker opens by
  *                               itself when aimed + flywheel ready + every shot gate (the kicker runs by itself then)
@@ -162,8 +163,9 @@ public class DriverMapLogic implements TeleOpBrain {
 
     private FieldConstants.Cell cell = FieldConstants.Cell.AUDIENCE;
     private boolean aimMode = false, slow = false, forceRobotCentric = false, aimed = false, startChord = false;
-    private boolean wasHealthy = true, wasInRange = true, packed = false, dpadLatch = false, bChord = false;
+    private boolean wasHealthy = true, wasInRange = true, packed = false, bChord = false;
     private boolean shooterFaultSeen = false;
+    private final DpadDrive dpadDrive = new DpadDrive();
     private boolean backedOff = false, bTap = false, bWasAim = false, bLong = false, bPoseReset = false;
     /** turret target while aim is off and a B press is unclassified / was long (NaN = HOME) */
     private double turretHoldDeg = Double.NaN;
@@ -307,7 +309,7 @@ public class DriverMapLogic implements TeleOpBrain {
         boolean sticksNeutral = DriveMath.deadband(in.lx, cfg.stickDeadband) == 0
                 && DriveMath.deadband(in.ly, cfg.stickDeadband) == 0
                 && DriveMath.deadband(in.rx, cfg.stickDeadband) == 0;
-        boolean sticksIdle = !dpad && sticksNeutral;
+        boolean sticksIdle = !dpad && sticksNeutral && !dpadDrive.engaged();
         if (!sticksIdle) {
             sticksIdleSince = Double.NaN;
         } else if (Double.isNaN(sticksIdleSince)) {
@@ -361,6 +363,7 @@ public class DriverMapLogic implements TeleOpBrain {
             bChord |= otherThanB;
         }
         if (live && pressed(in.b, last.b)) {
+            dpadDrive.stop();                               // 8 Dec: the D-pad part stops at once (no release ramp)
             emptyLatch = false;
             stopLatch = false;
             if (volley) {
@@ -473,7 +476,7 @@ public class DriverMapLogic implements TeleOpBrain {
             button("Y", clearFaults(in, o, t, feedHeldNow, true));
         }
         if (dpad && !(last.up || last.down || last.left || last.right)) {
-            button("D-pad", "FULL speed drive (release = stop)");
+            button("D-pad", "drive 85 %, right stick turns (release = 0.3 s ramp to stop)");
         }
 
         // ---------- localization + shot solution (Pinpoint / Pedro pose; no tag needed) ----------
@@ -491,20 +494,19 @@ public class DriverMapLogic implements TeleOpBrain {
         // ---------- drive ----------
         o.fieldCentric = healthy && !forceRobotCentric;
         double frameHeading = in.heading - driveOffsetRad, driverFwd = FieldConstants.driverForwardRad(alliance);
-        if (dpad) {
-            dpadLatch = true;
-            double[] p = DriveMath.dpadFull(up, down, left, right, o.fieldCentric, frameHeading, driverFwd);
+        // 8 Dec: D-pad = 85 % + right stick X turn; release = 0.3 s ramp (the left stick takes over); START = stop
+        if (!live) {
+            dpadDrive.stop();
+        }
+        boolean leftStick = DriveMath.deadband(in.lx, cfg.stickDeadband) != 0
+                || DriveMath.deadband(in.ly, cfg.stickDeadband) != 0;
+        dpadDrive.update(t, up, down, left, right, leftStick);
+        if (dpadDrive.engaged()) {
+            double[] p = dpadDrive.powers(in.rx, o.fieldCentric, frameHeading, driverFwd, cfg);
             System.arraycopy(p, 0, o.drive, 0, 4);
         } else {
-            if (dpadLatch && sticksNeutral) {
-                dpadLatch = false;                          // D-pad released: sticks drive again from neutral
-            }
-            if (dpadLatch) {
-                java.util.Arrays.fill(o.drive, 0);
-            } else {
-                double[] d = DriveMath.drive(in.lx, in.ly, in.rx, o.fieldCentric, frameHeading, driverFwd, slow, cfg);
-                System.arraycopy(d, 0, o.drive, 0, 4);
-            }
+            double[] d = DriveMath.drive(in.lx, in.ly, in.rx, o.fieldCentric, frameHeading, driverFwd, slow, cfg);
+            System.arraycopy(d, 0, o.drive, 0, 4);
         }
 
         // ---------- rollers: health + GRIPS by sensor (before the scoop: they count for this loop's A press) ----------
@@ -2018,7 +2020,7 @@ public class DriverMapLogic implements TeleOpBrain {
                 "RB TAP (flywheel on) = SHOOT ALL until empty; RB again / B = stop",
                 "Kicker runs by itself while the blocker is open and every gate passes",
                 "L stick drive (HOLD L3 = slow)   R stick turn",
-                "D-pad FULL speed, release = stop",
+                "D-pad 85 % + R stick turn, release = 0.3 s ramp to stop",
                 "X AIM ON (flywheel + turret)",
                 "B AIM OFF + flywheel off + turret home + clear faults",
                 "HOLD B 1.5 s (robot still on the start mark): POSE RESET",

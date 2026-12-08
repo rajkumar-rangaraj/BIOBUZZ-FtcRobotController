@@ -1,10 +1,12 @@
 package org.firstinspires.ftc.teamcode.lr1.teleop;
 
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
@@ -80,7 +82,7 @@ public class LR1TeleOpManual extends LinearOpMode {
         ElapsedTime clock = new ElapsedTime();
         CsvLog log = new CsvLog("manual", "t", "lx", "ly", "rx", "LT", "RT", "LB", "RB", "A", "B", "X", "Y",
                 "dUp", "dDown", "dLeft", "dRight", "L3", "R3", "start", "back", "flywheel", "rpm", "targetRpm",
-                "feed", "indexer", "rollers", "turret", "scoop", "faults", "lastButton", "shooterAmps", "shooterDiag");
+                "feed", "indexer", "rollers", "turret", "scoop", "faults", "lastButton", "shooterAmps", "shooterDiag", "headingDeg", "FL", "FR", "BL", "BR");
         double volts = hw.volts();
         boolean readTurretAmps = false;
         int loop = 0;
@@ -90,6 +92,15 @@ public class LR1TeleOpManual extends LinearOpMode {
             double t = clock.seconds();
             if (loop++ % 10 == 0) {
                 volts = hw.volts();
+            }
+            double headingDeg = Double.NaN;                 // log only (8 Dec: "the robot rotates when stopping")
+            if (hw.pinpoint != null) {
+                try {
+                    hw.pinpoint.update(GoBildaPinpointDriver.ReadData.ONLY_UPDATE_HEADING);
+                    headingDeg = hw.pinpoint.getHeading(AngleUnit.DEGREES);
+                } catch (RuntimeException e) {
+                    headingDeg = Double.NaN;                // the backup TeleOp never stops for the Pinpoint
+                }
             }
 
             // ---------- inputs ----------
@@ -174,7 +185,8 @@ public class LR1TeleOpManual extends LinearOpMode {
                     rollers.lastOut(), out.turretPower, logic.scoop.state(),
                     (shooter.faulted() ? "shooter " : "") + (indexer.jammed() ? "indexer " : "")
                             + (rollers.jammed() ? "rollers " : "") + (logic.turretTripped() ? "turret" : ""),
-                    logic.lastButton().replace(',', ';'), shooter.amps(), shooter.diagnosis());
+                    logic.lastButton().replace(',', ';'), shooter.amps(), shooter.diagnosis(),
+                    headingDeg, out.drive[0], out.drive[1], out.drive[2], out.drive[3]);
 
             // ---------- screen ----------
             if (loop % 4 == 0) {

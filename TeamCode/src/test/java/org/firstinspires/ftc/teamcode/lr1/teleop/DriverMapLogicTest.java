@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.lr1.teleop;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -187,35 +188,69 @@ public class DriverMapLogicTest {
     }
 
     @Test
-    public void dpadIgnoresSticksAndAReleaseStopsUntilTheSticksAreNeutral() {
+    public void dpadDrivesAt85PercentTheRightStickTurnsAndAReleaseRampsDown() {
         DriverMapHarness s = new DriverMapHarness();
         s.sim.h = Math.toRadians(90);                        // RED driver forward = +x; robot faces +y
         s.in.up = true;
-        s.in.lx = 0.7;                                       // ignored while a D-pad is held
-        s.in.rx = 0.5;
+        s.in.lx = 0.7;                                       // the left stick is ignored while a D-pad is held
         s.step();
-        double[] want = {1, -1, -1, 1};                      // away from the driver = the robot's right: strafe right
+        double[] want = {0.85, -0.85, -0.85, 0.85};          // away from the driver = the robot's right: strafe right
         for (int i = 0; i < 4; i++) {
             assertEquals(want[i], s.out.drive[i], 1e-6);
         }
-        s.in.up = false;                                     // released with the stick still deflected
-        s.run(0.5);
-        for (double p : s.out.drive) {
-            assertEquals("release = 0 power until the sticks are neutral", 0, p, EPS);
-        }
-        s.in.lx = s.in.rx = 0;
+        s.in.lx = 0;
+        s.in.rx = 1;                                         // 8 Dec: the right stick X still turns
         s.step();
+        double c = -s.cfg.turnScale;                         // stick right = clockwise
+        double[] raw = {0.85 - c, -0.85 + c, -0.85 - c, 0.85 + c};
+        double max = Math.max(1, Math.max(Math.abs(raw[0]), Math.abs(raw[1])));
+        for (int i = 0; i < 4; i++) {
+            assertEquals("translation + turn, fastest wheel <= 1", raw[i] / max, s.out.drive[i], 1e-3);
+        }
+        s.in.rx = 0;
+        s.step();
+        s.in.up = false;                                     // release: ramp to 0 over DPAD_STOP_S
+        s.step();
+        double prev = Math.abs(s.out.drive[0]);
+        assertEquals(0.85, prev, 0.03);
+        int n = 0;
+        while (Math.abs(s.out.drive[0]) > 0 && n++ < 50) {
+            s.step();
+            assertTrue("falls", Math.abs(s.out.drive[0]) < prev + 1e-9);
+            prev = Math.abs(s.out.drive[0]);
+        }
+        assertEquals("0 after DpadDrive.DPAD_STOP_S", DpadDrive.DPAD_STOP_S, n * s.sim.dt, 2.5 * s.sim.dt);
         s.in.ly = -1;
         s.step();
-        assertTrue("sticks drive again after neutral", Math.abs(s.out.drive[0]) > 0.5);
+        assertTrue("the sticks drive at once", Math.abs(s.out.drive[0]) > 0.5);
         s.in.ly = 0;
         s.sim.healthy = false;                               // robot-centric fallback
         s.in.up = true;
         s.step();
         for (double p : s.out.drive) {
-            assertEquals(1, p, EPS);
+            assertEquals(0.85, p, EPS);
         }
         assertFalse(s.out.fieldCentric);
+        s.set("b", true);                                    // B = the D-pad part 0 at once, also still held
+        s.step();
+        for (double p : s.out.drive) {
+            assertEquals(0, p, EPS);
+        }
+        s.set("b", false);
+        s.step();
+        for (double p : s.out.drive) {
+            assertEquals("a held D-pad drives again only after a release", 0, p, EPS);
+        }
+        s.in.up = false;
+        s.step();
+        s.in.up = true;
+        s.step();
+        assertEquals(0.85, s.out.drive[0], EPS);
+        s.in.up = false;
+        s.step();
+        s.in.lx = -1;                                        // the left stick takes over the ramp at once
+        s.step();
+        assertArrayEquals(DriveMath.drive(-1, 0, 0, false, 0, 0, false, s.cfg), s.out.drive, 1e-9);
     }
 
     @Test
@@ -461,7 +496,7 @@ public class DriverMapLogicTest {
         for (double p : s.out.drive) {
             max = Math.max(max, Math.abs(p));
         }
-        assertEquals("D-pad: full speed", 1, max, 1e-6);
+        assertEquals("D-pad: 85 %", DpadDrive.DPAD_SPEED, max, 1e-6);
     }
 
     @Test

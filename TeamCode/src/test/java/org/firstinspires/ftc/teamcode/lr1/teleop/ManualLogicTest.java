@@ -486,11 +486,11 @@ public class ManualLogicTest {
     }
 
     @Test
-    public void dpadDrivesFullSpeedBackPlusDpadTurnsTheTurretR3CyclesThePreset() {
+    public void dpadDrivesBackPlusDpadTurnsTheTurretR3CyclesThePreset() {
         in.up = true;
         step();
         for (double p : out.drive) {
-            assertEquals(1, Math.abs(p), 1e-6);
+            assertEquals(DpadDrive.DPAD_SPEED, Math.abs(p), 1e-6);
         }
         in.up = false;
         step();
@@ -558,7 +558,7 @@ public class ManualLogicTest {
         step();
         in.left = true;                                      // a fresh press drives
         step();
-        assertEquals(1, Math.abs(out.drive[0]), 1e-6);
+        assertEquals(DpadDrive.DPAD_SPEED, Math.abs(out.drive[0]), 1e-6);
     }
 
     @Test
@@ -679,5 +679,59 @@ public class ManualLogicTest {
         in.shooterFault = in.shooterDiag = null;             // the OpMode reset the guard
         step();
         assertEquals("spins up again, no X", ManualLogic.RPM_PRESETS[0], out.shooterRpm, EPS);
+    }
+
+    @Test
+    public void dpadTurnsWithTheRightStickRampsDownOnReleaseAndStopsAtOnceOnB() {
+        in.up = true;
+        in.rx = 1;                                           // 8 Dec: rotation works while the D-pad is held
+        step();
+        double c = -m.cfg.turnScale;
+        double max = Math.max(1, DpadDrive.DPAD_SPEED + Math.abs(c));
+        assertEquals((DpadDrive.DPAD_SPEED - c) / max, out.drive[0], 1e-9);   // robot-centric: FL
+        assertEquals((DpadDrive.DPAD_SPEED + c) / max, out.drive[1], 1e-9);
+        in.rx = 0;
+        step();
+        in.up = false;                                       // release: 0.3 s ramp, the right stick still turns
+        step();
+        assertEquals(DpadDrive.DPAD_SPEED, out.drive[0], 1e-9);
+        step();
+        step();
+        assertEquals(DpadDrive.DPAD_SPEED * (1 - 0.04 / DpadDrive.DPAD_STOP_S), out.drive[0], 1e-6);
+        in.rx = 1;
+        step();
+        double r = 1 - 0.06 / DpadDrive.DPAD_STOP_S;
+        double fl = DpadDrive.DPAD_SPEED * r - c, fr = DpadDrive.DPAD_SPEED * r + c;
+        double mx = Math.max(1, Math.max(Math.abs(fl), Math.abs(fr)));
+        assertEquals(fl / mx, out.drive[0], 1e-6);
+        assertEquals(fr / mx, out.drive[1], 1e-6);
+        in.rx = 0;
+        run(DpadDrive.DPAD_STOP_S);
+        for (double p : out.drive) {
+            assertEquals("ramped to 0", 0, p, EPS);
+        }
+        in.down = true;
+        step();
+        in.down = false;
+        step();
+        in.ly = -1;                                          // the left stick takes over the ramp at once
+        step();
+        for (double p : out.drive) {
+            assertEquals(1, p, EPS);
+        }
+        in.ly = 0;
+        in.up = true;
+        step();
+        in.b = true;                                         // B = 0 at once, even with the D-pad still held
+        step();
+        in.b = false;
+        for (double p : out.drive) {
+            assertEquals(0, p, EPS);
+        }
+        in.up = false;                                       // no ramp after a B either
+        step();
+        for (double p : out.drive) {
+            assertEquals(0, p, EPS);
+        }
     }
 }
