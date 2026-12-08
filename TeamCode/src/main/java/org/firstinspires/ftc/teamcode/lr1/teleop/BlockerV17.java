@@ -23,6 +23,12 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  *       the volley) before a new open. NOTE: a volley with no ball at the kicker also gets no dip (Y clears it).</li>
  *   <li>item 5: with the blocker shut (ball 1 may be held on the stop) a forward push is cut at {@link #heldCapA}
  *       (about 22 N on the REX) and rests {@link #capRestS}; the 4 A MotorGuard cut stays for everything else.</li>
+ *   <li>item 1: ENCODER-limited loading of ball 1: once its nip entry is seen (with the stack known EMPTY) the stop
+ *       position is computed ({@link #nipToStopMm}) and a store push stops {@link #stopMarginMm} before it; only a
+ *       NEW push goes on (then under the 3 A cap).</li>
+ *   <li>item 2: the ball count takes only the shaft-0 nip edge (CurrentStepDetector: current step + speed dip) and
+ *       IGNORES a current spike inside the last {@link #contactZoneMm} before the computed stop (ball 1 touching the
+ *       REX at the end of a loading move is not a ball IN).</li>
  * </ul>
  */
 public class BlockerV17 {
@@ -40,6 +46,8 @@ public class BlockerV17 {
         public Boolean switchPressed;
         /** Y pressed this loop (an edge): clears a v17 FAULT */
         public boolean yPressed;
+        /** the brain says the stack is EMPTY now (STACK EMPTY): the ball count starts again from 0 */
+        public boolean stackEmpty;
     }
 
     /** the back-off must reach its ticks within this (s), else FAULT (the blocker never opens) */
@@ -55,6 +63,28 @@ public class BlockerV17 {
     /** forward indexer current cap while ball 1 may be held at the shut blocker (A) and the rest after a cut (s) */
     public double heldCapA = 3.0, capRestS = 0.3;
     private double capT = Double.NaN;
+    /** shaft-0 nip to ball 1 touching the REX stop, along the stack (mm). VERIFY on the robot (placeholder: the
+     * TeleOp's nip -> kicker path, nipToKickerPitches x ballPitchMm) */
+    public double nipToStopMm;
+    public double stopMarginMm = 3.0, contactZoneMm = 5.0;
+    public double ticksPerMm;
+    private final org.firstinspires.ftc.teamcode.lr1.logic.CurrentStepDetector nip =
+            new org.firstinspires.ftc.teamcode.lr1.logic.CurrentStepDetector();
+    /** balls counted IN since the stack was known empty (-1 = unknown, e.g. preloads) */
+    private int balls = -1;
+    /** ball 1's hold point (stop - margin) in indexer ticks (NaN = unknown) */
+    private double holdTicks = Double.NaN;
+    private boolean holdReached = false;
+    private double lastBrainIdx = 0;
+
+    public BlockerV17() {
+        this(new TeleOpConfig());
+    }
+
+    public BlockerV17(TeleOpConfig cfg) {
+        nipToStopMm = cfg.nipToKickerPitches * cfg.ballPitchMm;
+        ticksPerMm = cfg.indexerTicksPerMm;
+    }
 
     /** with the switch: the first kick must give a dip within this much kicker-running time (s) */
     public double firstDipS = 0.40;
@@ -98,6 +128,35 @@ public class BlockerV17 {
         if (state != State.FAULT && !want) {
             enter(State.CLOSED, t);
             waitClose = false;                              // the brain closed: a new volley may open again
+        }
+        if (in.stackEmpty) {
+            balls = 0;
+            holdTicks = Double.NaN;
+        }
+        boolean newPush = idx > 0 && !(lastBrainIdx > 0);
+        lastBrainIdx = idx;
+        if (state == State.CLOSED && lastIndexer > 0 && Double.isFinite(in.idxAmps)
+                && nip.update(t, in.idxAmps, Math.abs(in.idxVel))) {
+            // item 2: a spike right at the computed stop is ball 1 touching the REX, not a ball IN
+            boolean atStop = Double.isFinite(holdTicks) && Double.isFinite(idxTicks)
+                    && idxTicks >= holdTicks + stopMarginMm * ticksPerMm - contactZoneMm * ticksPerMm;
+            if (!atStop && balls >= 0) {
+                if (balls == 0 && Double.isFinite(idxTicks)) {
+                    holdTicks = idxTicks + (nipToStopMm - stopMarginMm) * ticksPerMm;   // item 1: ball 1's stop
+                    holdReached = false;
+                }
+                balls++;
+            }
+        }
+        if (state == State.CLOSED && idx > 0 && Double.isFinite(holdTicks) && Double.isFinite(idxTicks)) {
+            // item 1: the loading move stops 3 mm before the computed contact; a NEW push goes on (3 A cap)
+            if (newPush && holdReached) {
+                holdTicks = Double.NaN;                     // pressing on deliberately: the 3 A cap guards it
+            } else if (idxTicks >= holdTicks) {
+                holdReached = true;
+                idx = 0;
+                note = "ball 1 at the stop (encoder) - press RB again to pack the rest";
+            }
         }
         if (state == State.CLOSED && idx > 0) {
             // item 5: ball 1 may sit on the stop - every forward push is read and cut at 3 A
@@ -149,6 +208,10 @@ public class BlockerV17 {
         if (state == State.OPEN) {
             if (dip) {
                 proven = true;                              // a ball went out: the pin is out of the way
+                if (balls > 0) {
+                    balls--;
+                }
+                holdTicks = Double.NaN;                     // the next top ball's place is not known
             }
             if (viaSwitch && !Boolean.TRUE.equals(in.switchPressed)) {
                 kick = 0;                                   // switch lost / released while open: inhibit
@@ -237,6 +300,16 @@ public class BlockerV17 {
                 retractT = Double.NaN;
             }
         }
+    }
+
+    /** balls counted in (-1 = unknown) */
+    public int balls() {
+        return balls;
+    }
+
+    /** ball 1's encoder hold point (NaN = unknown) */
+    public double holdTicks() {
+        return holdTicks;
     }
 
     public State state() {

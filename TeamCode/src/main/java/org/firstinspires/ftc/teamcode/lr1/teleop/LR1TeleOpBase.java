@@ -127,6 +127,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
     private final BlockerV17 v17 = new BlockerV17();
     private final BlockerV17.Sense v17In = new BlockerV17.Sense();
     private boolean v17LastY = false;
+    private TeleOpBrain v17Brain;
 
     /** v17: what the blocker supervisor needs this loop */
     private BlockerV17.Sense v17Sense(double t, TeleOpLogic.Inputs in, ProtectedMotor indexer, Shooter shooter,
@@ -141,6 +142,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         v17In.switchPressed = hw.blockerSwitchPressed();
         v17In.yPressed = in.y && !v17LastY;
         v17LastY = in.y;
+        v17In.stackEmpty = v17Brain instanceof DriverMapLogic && !((DriverMapLogic) v17Brain).stackMaybeLoaded();
         return v17In;
     }
 
@@ -157,6 +159,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         TeleOpBrain logic = USE_DRIVER_MAP ? new DriverMapLogic(alliance(), cfg, ShotTable.lr1())
                 : new TeleOpLogic(alliance(), cfg, ShotTable.lr1());
         TeleOpLogic.Inputs in = new TeleOpLogic.Inputs();
+        v17Brain = logic;
         String rollerCal = loadRollerCalibration(logic, cfg);
         telemetry.setMsTransmissionInterval(100);
 

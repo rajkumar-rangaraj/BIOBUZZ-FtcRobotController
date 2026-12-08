@@ -18,6 +18,7 @@ public class BlockerV17Test {
     private final BlockerV17.Sense in = new BlockerV17.Sense();
     private TeleOpLogic.Outputs o;
     private double ticksPerS = 400;                          // indexer speed at power 1 in the model
+    private double velFactor = 1;                            // < 1 = the speed dips (a ball entering the nip)
     /** the stop: the encoder never goes above this (NaN = free) */
     private double stopTicks = Double.NaN;
 
@@ -35,7 +36,7 @@ public class BlockerV17Test {
         o.kicker = kicker;
         o.indexer = indexer;
         b.apply(in, o);
-        in.idxVel = o.indexer * ticksPerS;
+        in.idxVel = o.indexer * ticksPerS * velFactor;
         double next = in.idxTicks + in.idxVel * DT;
         if (Double.isFinite(stopTicks) && next > stopTicks) {
             next = stopTicks;
@@ -313,5 +314,78 @@ public class BlockerV17Test {
         assertTrue("rests ~0.3 s: " + rest, rest >= 13 && rest <= 16);
         assertEquals(0.4, o.indexer, EPS);
         assertEquals("reverse is never capped", -0.4, step(false, 0, -0.4).indexer, EPS);
+    }
+
+    // ---------------- items 1 + 2 ----------------
+
+    /** store pushes: n loops at this current (A) and speed factor */
+    private void push(int n, double amps, double vel) {
+        for (int i = 0; i < n; i++) {
+            in.idxAmps = o != null && o.indexer > 0 ? amps : Double.NaN;
+            velFactor = vel;
+            step(false, 0, 0.4);
+        }
+        velFactor = 1;
+    }
+
+    private void emptyThenOneBallIn() {
+        in.stackEmpty = true;
+        step(false, 0, 0);
+        in.stackEmpty = false;
+        push(10, 1.0, 1.0);                                  // running free
+        push(5, 1.6, 0.8);                                   // a ball enters the shaft-0 nip: step + speed dip
+        push(3, 1.0, 1.0);
+    }
+
+    @Test
+    public void item2TheNipEdgeCountsABallAndSetsBall1sStop() {
+        emptyThenOneBallIn();
+        assertEquals(1, b.balls());
+        assertTrue(Double.isFinite(b.holdTicks()));
+    }
+
+    @Test
+    public void item1LoadingStopsBeforeTheStopByEncoderAndOnlyANewPushGoesOn() {
+        emptyThenOneBallIn();
+        double hold = b.holdTicks();
+        for (int i = 0; i < 400 && o.indexer > 0; i++) {
+            push(1, 1.0, 1.0);
+        }
+        assertEquals("stopped by the encoder, not by a stall", 0, o.indexer, EPS);
+        assertTrue(in.idxTicks >= hold && in.idxTicks <= hold + 0.4 * ticksPerS * DT + 1);
+        for (int i = 0; i < 10; i++) {                       // RB still held: stays stopped
+            step(false, 0, 0.4);
+            assertEquals(0, o.indexer, EPS);
+        }
+        step(false, 0, 0);                                   // released, pressed again: packs on (3 A cap)
+        step(false, 0, 0.4);
+        assertEquals(0.4, o.indexer, EPS);
+    }
+
+    /** a slow push near the stop with a current spike (contact) starting at this distance before ball 1's hold point */
+    private int spikeAt(double ticksBeforeHold) {
+        emptyThenOneBallIn();
+        double hold = b.holdTicks();
+        in.idxTicks = hold - ticksBeforeHold;
+        push(3, 1.0, 0.1);                                   // creeping up (baseline)
+        push(3, 2.6, 0.02);                                  // contact: current spike, speed drops
+        push(3, 1.0, 0.1);
+        assertTrue("still before the hold point", in.idxTicks < hold);
+        return b.balls();
+    }
+
+    @Test
+    public void item2TheStopContactSpikeIsNotABallIn() {
+        assertEquals("inside the 5 mm contact zone: ignored", 1, spikeAt(1.5 * b.ticksPerMm));
+        BlockerV17Test far = new BlockerV17Test();           // the same spike far from the stop IS a ball in
+        assertEquals(2, far.spikeAt(40 * far.b.ticksPerMm));
+    }
+
+    @Test
+    public void item2WithAnUnknownStackNothingIsCountedAndTheCapStillGuards() {
+        push(10, 1.0, 1.0);
+        push(5, 1.6, 0.8);
+        assertEquals(-1, b.balls());
+        assertTrue(Double.isNaN(b.holdTicks()));
     }
 }

@@ -175,6 +175,7 @@ public class LR1TeleOpManual extends LinearOpMode {
                 v17In.switchPressed = hw.blockerSwitchPressed();
                 v17In.yPressed = in.y && !v17LastY;
                 v17LastY = in.y;
+                v17In.stackEmpty = logic.volleyEnd() != null && logic.volleyEnd().startsWith("STACK EMPTY");
                 v17.apply(v17In, out);
             }
 
