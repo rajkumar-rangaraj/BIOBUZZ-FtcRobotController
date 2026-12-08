@@ -103,7 +103,7 @@ public class BlockerV17 {
     public int stillFreshN = 3;
     private int stillN = 0;
     private boolean returned = false, provenThisVolley = false;
-    private double returnStillSince = Double.NaN, pitchMm;
+    private double returnStillSince = Double.NaN, pitchMm, returnStartTicks = Double.NaN;
     /** review 3 #1: bringing the next ball up after a reopen may take this long (s) */
     public double nextBallTimeoutS = 2.0;
     private boolean viaSwitch = false, swArmed = false, proven = false, retried = false, waitClose = false;
@@ -249,7 +249,12 @@ public class BlockerV17 {
             // review 3 #1: a reopen after a proof that SUCCEEDED in this volley may bring the NEXT ball up (a normal
             // close can leave it anywhere below the kicker): on, still 3 A capped, until it stands at the stopped
             // kicker (stall) or one ball pitch past the pre-back-off place - then its one proof kick
-            double target = provenThisVolley ? returnToTicks + pitchMm * ticksPerMm : returnToTicks - returnTolTicks;
+            if (Double.isNaN(returnStartTicks)) {
+                returnStartTicks = ticks;                   // where THIS return move begins
+            }
+            // review: the next-ball move is limited to ONE pitch from where the capped return BEGAN (not from the
+            // pre-back-off place - that would allow a pitch plus the back-off)
+            double target = provenThisVolley ? returnStartTicks + pitchMm * ticksPerMm : returnToTicks - returnTolTicks;
             boolean still = Double.isFinite(in.idxVel) && Math.abs(in.idxVel) < stillTicksPerS;
             returnStillSince = !still ? Double.NaN : Double.isNaN(returnStillSince) ? t : returnStillSince;
             boolean atKicker = provenThisVolley && t - stateT >= 0.15 && !Double.isNaN(returnStillSince)
@@ -475,6 +480,7 @@ public class BlockerV17 {
     private void startRetract(double t) {
         retractT = t;
         returnStillSince = Double.NaN;
+        returnStartTicks = Double.NaN;
         swArmed = false;
         returned = false;
         openKickT = Double.NaN;

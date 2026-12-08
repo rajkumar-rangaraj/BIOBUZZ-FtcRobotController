@@ -677,4 +677,32 @@ public class BlockerV17Test {
         assertTrue("dwell from the loop after the zero writes: " + (in.t - t0),
                 in.t - t0 >= b.stillS + (b.stillFreshN - 1) * 0 + DT - 1e-9);
     }
+
+    @Test
+    public void theNextBallMoveIsOnePitchFromWhereTheCappedReturnBegins() {
+        ticksPerS = 2000;
+        toOpenNoSwitch();
+        run(4, true, LR1Config.KICKER_FEED_POWER, 0);
+        dip();
+        assertTrue(b.proven());
+        step(false, 0, 0);                                   // a normal close in the volley
+        for (int i = 0; i < 20; i++) {
+            step(false, 0, -0.4);                            // the stack ends up far below (LB / the brain's back-off)
+        }
+        double startedBelow = Double.NaN, endedAt = Double.NaN;
+        for (int i = 0; i < 600 && b.state() != BlockerV17.State.OPEN; i++) {
+            BlockerV17.State before = b.state();
+            double ticksBefore = in.idxTicks;
+            step(true, 0, 0);
+            if (before != BlockerV17.State.RETURN && b.state() == BlockerV17.State.RETURN) {
+                startedBelow = ticksBefore;
+            }
+            endedAt = in.idxTicks;
+        }
+        assertEquals(BlockerV17.State.OPEN, b.state());
+        double pitch = new TeleOpConfig().ballPitchMm * b.ticksPerMm;
+        assertTrue("began more than 40 ticks under the pre-back-off place", Double.isFinite(startedBelow));
+        assertTrue("one pitch from the start of the return: moved " + (endedAt - startedBelow),
+                endedAt - startedBelow <= pitch + 0.2 * ticksPerS * DT + 1);
+    }
 }
