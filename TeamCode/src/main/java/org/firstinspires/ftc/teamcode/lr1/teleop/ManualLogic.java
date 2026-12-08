@@ -75,6 +75,8 @@ public class ManualLogic {
     private boolean flywheelOn = false, turretTripped = false, atSpeed = false;
     private final DpadDrive dpadDrive = new DpadDrive();
     private TeleOpLogic.Inputs lastIn = null;
+    private boolean packed = false;
+    private double packedT = -1e9, idxRunSince = Double.NaN, idxStallSince = Double.NaN;
     private boolean dpadForDrive = false, dpadForTurret = false, lastDpadDrive = false, lastRetract = false, shooterFaultSeen = false;
     private double closedT = -1e9;
     private boolean closePending = false;
@@ -330,6 +332,7 @@ public class ManualLogic {
         if (!idxOk || scoopBusy) {
             idx = 0;
         }
+        idx = packRule(t, idx, in.idxVel, feed.state() == ManualFeed.State.IDLE && idx > 0);
         o.indexer = idx;
         o.readIndexerAmps = idx != 0;
         // the kicker stops for the whole CLOSING and the settle after it (the blocker never moves on a moving kicker)
@@ -481,6 +484,52 @@ public class ManualLogic {
         return " - shooter re-armed" + (spinning ? ": spins up again" : " (" + howToSpin + ")");
     }
 
+    /**
+     * 8 Dec bug bash (BB03 #1): RB STORE on a full stack - the same packed-stack rule as RED / BLUE (DriverMapLogic):
+     * stalled (|vel| < packStallTicksPerS) for packStallS after packMinRunS of running = PACKED: power 0, rest
+     * packRestS, then try again - before MotorGuard's 0.3 s stall rule can latch an INDEXER JAM.
+     */
+    private double packRule(double t, double idx, double vel, boolean storing) {
+        if (!storing) {
+            idxRunSince = Double.NaN;
+            idxStallSince = Double.NaN;
+            if (!(idx > 0)) {
+                packed = false;
+            }
+            return idx;
+        }
+        if (packed && t - packedT < cfg.packRestS) {
+            idxRunSince = Double.NaN;
+            idxStallSince = Double.NaN;
+            return 0;                                      // resting on a packed stack
+        }
+        if (Double.isNaN(idxRunSince)) {
+            idxRunSince = t;
+        }
+        boolean stalled = Double.isFinite(vel) && Math.abs(vel) < cfg.packStallTicksPerS;
+        if (!stalled) {
+            idxStallSince = Double.NaN;
+            if (t - idxRunSince >= cfg.packMinRunS) {
+                packed = false;                            // it moves again
+            }
+        } else if (Double.isNaN(idxStallSince)) {
+            idxStallSince = t;
+        }
+        if (t - idxRunSince >= cfg.packMinRunS && stalled && t - idxStallSince >= cfg.packStallS) {
+            packed = true;
+            packedT = t;
+            idxRunSince = Double.NaN;
+            idxStallSince = Double.NaN;
+            return 0;
+        }
+        return idx;
+    }
+
+    /** the stack is packed (RB store rests on it) */
+    public boolean packed() {
+        return packed;
+    }
+
     /** "shooter FAULT: <diagnosis> - fix it, then tap Y" (the full reason is on the !! line) */
     static String shooterFaultText(TeleOpLogic.Inputs in) {
         return "shooter FAULT: " + (in.shooterDiag != null ? in.shooterDiag : "see the !! line")
@@ -554,7 +603,7 @@ public class ManualLogic {
             return "waits: blocker closing";
         }
         return (blockerSettling ? "waits: blocker just closed" : rbNoStore ? "indexer holds: release RB first"
-                : "indexer IN (store)") + (!flywheelOn ? " - X = flywheel ON, then tap RB = SHOOT ALL"
+                : packed ? "stack packed (full) - indexer rests, retries" : "indexer IN (store)") + (!flywheelOn ? " - X = flywheel ON, then tap RB = SHOOT ALL"
                 : noShoot != null ? " - can't shoot: " + noShoot
                 : flywheelDead ? " - can't shoot: flywheel not turning (" + speed + "): shooter not connected?" : "");
     }

@@ -871,4 +871,29 @@ public class ManualLogicTest {
         step();
         assertEquals(-ManualLogic.TURRET_POWER, out.turretPower, EPS);
     }
+
+    @Test
+    public void aSustainedRbStoreOnAFullStackRestsBeforeTheStallGuardCouldTrip() {
+        org.firstinspires.ftc.teamcode.lr1.logic.MotorGuard guard = new org.firstinspires.ftc.teamcode.lr1.logic.MotorGuard();
+        guard.stallPower = LR1Config.INDEXER_STALL_POWER;
+        in.idxVel = 0;                                       // a packed stack: the indexer cannot move
+        in.rb = true;
+        boolean rested = false;
+        for (int i = 0; i < 250; i++) {                      // 5 s of RB held
+            step();
+            double sent = guard.update(t, out.indexer, Double.NaN, in.idxVel);
+            rested |= out.indexer == 0;
+            assertTrue("never a JAM", guard.state() != org.firstinspires.ftc.teamcode.lr1.logic.MotorGuard.State.JAM);
+            assertTrue(sent >= 0);
+        }
+        assertTrue(rested);
+        assertTrue(m.lastButton(), m.lastButton().contains("stack packed"));
+        in.idxVel = 200;                                     // room again (a ball shot / moved): stores on
+        boolean stores = false;
+        for (int i = 0; i < 30; i++) {
+            step();
+            stores |= out.indexer == ManualLogic.PACK_POWER;
+        }
+        assertTrue(stores);
+    }
 }
