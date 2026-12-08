@@ -170,6 +170,10 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
             }
             hw.refresh();
             t = clock.seconds();
+            if (!cutDone && ParkSequencer.driveRefusal(t) != null) {
+                stopDriving();                                // review 4: the cut passed during the refresh
+                cutDone = true;
+            }
             if (follower != null && !cutDone && ParkSequencer.followerMayRun(t, seq.step())) {
                 follower.update();                            // never on / after the cut loop
                 t = clock.seconds();                          // review 2: sequence on the time AFTER the update
