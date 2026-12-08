@@ -17,6 +17,7 @@ import org.firstinspires.ftc.teamcode.lr1.pedro.LR1PedroConstants;
 
 import java.util.List;
 import java.util.Map;
+import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
 
 /**
  * LR1 Field Tour (test only, {@link TourPlan}): Pedro drives LR1 over every tile, under the HIVE too, and back home.
@@ -80,6 +81,7 @@ public class LR1FieldTour extends LinearOpMode {
         // again after INIT: nothing may have left the drive on LR1Hardware's raw power (RUN_WITHOUT_ENCODER)
         LR1PedroConstants.setDriveRunMode(hardwareMap, LR1PedroConstants.DRIVE_RUN_MODE);
         follower.setPose(pedro(TourPlan.startX(), TourPlan.startY()));
+        PoseSession.invalidate("LR1 Field Tour reset the Pinpoint pose");
         CsvLog trace = new CsvLog("tourtrace", "t", "stop", "state", "busy", "x", "y", "headingDeg", "vx", "vy",
                 "fl", "bl", "fr", "br", "volts", "pedroFwd", "pedroStrafe", "pedroTurn", "targetVel", "braking",
                 "remainingIn");

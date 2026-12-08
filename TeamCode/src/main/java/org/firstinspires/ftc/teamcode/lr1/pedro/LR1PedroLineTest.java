@@ -8,6 +8,7 @@ import com.pedropathing.paths.Path;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.ElapsedTime;
+import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
 
 /*
  * PEDRO_SETUP.md step 5: LR1 drives 48 in forward and back again and again (half of top speed), then holds.
@@ -57,6 +58,7 @@ public class LR1PedroLineTest extends LinearOpMode {
             return;
         }
         follower.setPose(start);
+        PoseSession.invalidate("LR1 Pedro Line Test reset the Pinpoint pose");
         follower.update();
         boolean forward = true;
         follower.follow(path(start, end));

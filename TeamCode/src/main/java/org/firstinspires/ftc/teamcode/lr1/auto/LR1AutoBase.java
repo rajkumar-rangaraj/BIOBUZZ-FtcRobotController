@@ -80,7 +80,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
     private final TeleOpConfig shotCfg = new TeleOpConfig();
     private final ElapsedTime clock = new ElapsedTime();
     private double backOffStart = Double.NaN;
-    private boolean poseGoodAtEnd = false;
+    private boolean poseGoodAtEnd = false, normalExit = false;
     private CsvLog log;
 
     @Override
@@ -88,6 +88,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
         hw = new LR1Hardware(hardwareMap);
         try {
             runAuto();
+            normalExit = true;                               // an exception never publishes the pose
         } finally {
             // STOP interrupts this thread: clear the flag for the stop writes / the settle, restore it afterwards
             boolean interrupted = Thread.interrupted();
@@ -100,8 +101,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
                 follower.stop();
                 follower.drivetrain.stop();
             }
-            if (poseGoodAtEnd) {
-                PoseSession.markValid("LR1 AUTO ended with a healthy pose (VERIFY Pedro leaves field coordinates)");
+            if (poseGoodAtEnd && normalExit) {
+                PoseSession.markValidFromAuto("LR1 AUTO ended with a healthy pose (VERIFY Pedro leaves field coordinates)");
             }
             if (log != null) {
                 log.close();
@@ -113,6 +114,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
     }
 
     private void runAuto() {
+        PoseSession.invalidate("LR1 AUTO INIT");             // 8 Dec bug bash (BB05 #6): no stale pose from before
         turret = new Turret(hw.turret);
         shooter = new Shooter(hw.shooter);
         indexer = new ProtectedMotor(LR1Config.INDEXER, hw.indexer);

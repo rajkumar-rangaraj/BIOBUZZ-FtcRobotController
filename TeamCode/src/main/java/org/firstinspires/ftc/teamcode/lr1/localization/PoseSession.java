@@ -11,17 +11,43 @@ public final class PoseSession {
     private PoseSession() {
     }
 
-    private static boolean valid = false;
+    private static boolean valid = false, fromAuto = false;
     private static String source = "not set in this power cycle";
 
     public static synchronized void markValid(String why) {
         valid = true;
+        fromAuto = false;
+        source = why;
+    }
+
+    /** an LR1 AUTO ended normally with a healthy pose: the TeleOp keeps it (INIT A is refused, bug bash BB01 F2) */
+    public static synchronized void markValidFromAuto(String why) {
+        valid = true;
+        fromAuto = true;
         source = why;
     }
 
     public static synchronized void invalidate(String why) {
         valid = false;
+        fromAuto = false;
         source = why;
+    }
+
+    /** the valid pose was carried from an LR1 AUTO */
+    public static synchronized boolean fromAuto() {
+        return fromAuto;
+    }
+
+    /**
+     * TeleOp INIT HOLD A (start-mark recalibration): why it is refused now (null = allowed). A healthy pose carried
+     * from AUTO must not be overwritten - the robot is no longer on the start mark after AUTO.
+     *
+     * @param localizerHealthy the localizer reports a healthy pose now
+     */
+    public static synchronized String initStartMarkRefusal(boolean localizerHealthy) {
+        return valid && fromAuto && localizerHealthy
+                ? "A refused: the pose was carried HEALTHY from AUTO - keep it (the robot is not on the start mark)"
+                : null;
     }
 
     public static synchronized boolean valid() {

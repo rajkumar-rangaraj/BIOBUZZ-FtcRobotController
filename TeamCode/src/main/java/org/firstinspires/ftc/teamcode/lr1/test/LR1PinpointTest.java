@@ -15,6 +15,7 @@ import org.firstinspires.ftc.teamcode.lr1.logic.PoseMath;
 
 import java.util.EnumMap;
 import java.util.Map;
+import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
 
 /*
  * LR1 Pinpoint test (README_LR1.md, PEDRO_SETUP.md step 2). No motor moves: the robot is pushed BY HAND.
@@ -62,6 +63,7 @@ public class LR1PinpointTest extends LR1CheckBase {
 
             if (gamepad1.xWasPressed() && !measuring) {
                 p.resetPosAndIMU();
+                PoseSession.invalidate("LR1 Pinpoint Test reset the Pinpoint pose");
                 msg = "Reset + IMU calibration: keep the robot still for 0.5 s";
             }
             boolean right = gamepad1.dpadRightWasPressed(), left = gamepad1.dpadLeftWasPressed();

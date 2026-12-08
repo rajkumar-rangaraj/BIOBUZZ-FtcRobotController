@@ -19,6 +19,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
 
 /*
  * 1-minute check that Pedro STRAFES properly (6 Dec Field Tour: sideways at 0.30 crawled at 2.7 in/s, then stuck).
@@ -81,6 +82,7 @@ public class LR1PedroStrafeTest extends LinearOpMode {
         LR1PedroConstants.setDriveRunMode(hardwareMap,
                 raw ? DcMotor.RunMode.RUN_WITHOUT_ENCODER : LR1PedroConstants.DRIVE_RUN_MODE);
         follower.setPose(Pose.zero());
+        PoseSession.invalidate("LR1 Pedro Strafe Test reset the Pinpoint pose");
         follower.update();
 
         String[] names = {"LEFT 24 (sideways)", "RIGHT back (sideways)", "FORWARD 24", "BACK"};

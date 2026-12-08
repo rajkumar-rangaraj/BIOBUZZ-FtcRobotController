@@ -158,7 +158,9 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             // A: robot STILL (measured speed when there is one) - IMU recalibration, then the start pose (review 4 #4)
             double v = Math.hypot(loc.vxInPerS(), loc.vyInPerS());
             boolean robotStill = !Double.isFinite(v) || v <= cfg.stillSpeedInPerS;
-            if (poseHold.update(now, gamepad1.a || gamepad2.a, robotStill)) {
+            // 8 Dec bug bash (BB01 F2): never over a HEALTHY pose carried from AUTO (the robot left the start mark)
+            String aRefused = PoseSession.initStartMarkRefusal(loc.isHealthy());
+            if (poseHold.update(now, (gamepad1.a || gamepad2.a) && aRefused == null, robotStill)) {
                 loc.calibrateAtStart();
                 PoseSession.markValid("start mark confirmed in TeleOp INIT");
                 DriverPad.rumble(gamepad1, gamepad2, 300);
@@ -169,7 +171,8 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 telemetry.addLine(l);
             }
             telemetry.addLine("INIT: HOLD X 1 s = turret ON THE MARK (zero)");
-            telemetry.addLine("INIT: HOLD A 1 s = robot STILL on the start mark (pose)");
+            telemetry.addLine(aRefused == null ? "INIT: HOLD A 1 s = robot STILL on the start mark (pose)"
+                    : (gamepad1.a || gamepad2.a ? "!! " : "INIT: ") + aRefused);
             telemetry.addData("Turret", !turret.present() ? "missing" : turret.zeroCarried() ? String.format(
                     java.util.Locale.US, "zero carried from AUTO / earlier OpMode (encoder moved %.1f deg since)",
                     TurretZeroMemory.lastCarryDiffDeg()) : turret.zeroed() ? "zeroed" : "NOT ZEROED - turn onto the mark, HOLD X"

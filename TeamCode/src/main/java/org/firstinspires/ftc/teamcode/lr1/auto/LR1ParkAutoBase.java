@@ -40,13 +40,14 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
     private Follower follower;
     private Turret turret;
     private CsvLog log;
-    private boolean poseGoodAtEnd = false;
+    private boolean poseGoodAtEnd = false, normalExit = false;
 
     @Override
     public void runOpMode() {
         hw = new LR1Hardware(hardwareMap);
         try {
             runAuto();
+            normalExit = true;                               // an exception never publishes the pose
         } finally {
             boolean interrupted = Thread.interrupted();
             hw.stopAll();
@@ -57,8 +58,8 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
                 follower.stop();
                 follower.drivetrain.stop();
             }
-            if (poseGoodAtEnd) {
-                PoseSession.markValid("LR1 PARK AUTO ended with a healthy pose");
+            if (poseGoodAtEnd && normalExit) {
+                PoseSession.markValidFromAuto("LR1 PARK AUTO ended with a healthy pose");
             }
             if (log != null) {
                 log.close();
@@ -70,6 +71,7 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
     }
 
     private void runAuto() {
+        PoseSession.invalidate("LR1 PARK AUTO INIT");         // 8 Dec bug bash (BB05 #6): no stale pose from before
         turret = new Turret(hw.turret);
         String pedroProblem = null;
         try {

@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
 
 /*
  * LR1 wiring check: steps through EVERY device of the hardware map (SOFTWARE_PLAN), shows its config name, the
@@ -145,6 +146,7 @@ public class LR1SystemCheck extends LR1BenchBase {
                 hw.pinpoint.update();
                 if (gamepad1.backWasPressed()) {
                     hw.pinpoint.resetPosAndIMU();
+                    PoseSession.invalidate("LR1 System Check reset the Pinpoint pose");
                 }
             }
 
