@@ -38,4 +38,10 @@ public class BlockerV17ConfigTest {
         assertEquals("NaN = BLOCK", b, LR1Config.clampBlockerV17(Double.NaN), 0);
         assertTrue(LR1Config.clampBlockerV17(LR1Config.blockerV17Pos(162)) <= r);
     }
+
+    @Test
+    public void theWrittenPositionIsTodaysWithTheFlagOff() {
+        assertEquals(LR1Config.BLOCKER_BLOCK_POS, LR1Config.blockerPos(false), 0);
+        assertEquals(LR1Config.BLOCKER_RETRACT_POS, LR1Config.blockerPos(true), 0);
+    }
 }

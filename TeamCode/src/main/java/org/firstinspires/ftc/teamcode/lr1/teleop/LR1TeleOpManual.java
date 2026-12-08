@@ -204,7 +204,7 @@ public class LR1TeleOpManual extends LinearOpMode {
             logic.feedWritten(clock.seconds());              // a close's still timers count from the real zero write
             rollers.set(t, out.rollers, out.readRollerAmps);
             if (hw.blocker != null) {
-                hw.blocker.setPosition(out.blockerRetract ? LR1Config.BLOCKER_RETRACT_POS : LR1Config.BLOCKER_BLOCK_POS);
+                hw.blocker.setPosition(LR1Config.blockerPos(out.blockerRetract));
             }
             blockerOpen = hw.blocker != null && out.blockerRetract;
             logic.blockerWritten(clock.seconds());           // the close settle counts from the real write
@@ -280,6 +280,9 @@ public class LR1TeleOpManual extends LinearOpMode {
                 telemetry.addData("Indexer / rollers", "%s / %s", indexer.jammed() ? "JAM (Y / B clears)" : "ok",
                         rollers.jammed() ? "JAM (Y / B clears)" : "ok");
                 telemetry.addData("Scoop (A)", "%s  %s", logic.scoop.state(), LR1Hardware.pwmState(hw.scoop));
+                if (LR1Config.BLOCKER_V17) {
+                    telemetry.addData("Blocker v17", "%s  balls %s", v17.status(), v17.balls() < 0 ? "?" : v17.balls());
+                }
                 telemetry.addData("Pad", DriverPad.which(gamepad1, gamepad2));
                 telemetry.addData("Not configured", hw.missingText());
                 telemetry.addData("Battery", "%.1f V", volts);

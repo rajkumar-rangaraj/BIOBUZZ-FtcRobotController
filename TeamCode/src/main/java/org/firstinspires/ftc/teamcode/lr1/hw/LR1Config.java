@@ -241,6 +241,12 @@ public final class LR1Config {
         return Double.isFinite(pos) ? Math.max(lo, Math.min(hi, pos)) : BLOCKER_V17_BLOCK_POS;
     }
 
+    /** the blocker servo position to write (v17: clamped to BLOCK..RETRACT of the fitted spacer, never beyond) */
+    public static double blockerPos(boolean retract) {
+        double p = retract ? BLOCKER_RETRACT_POS : BLOCKER_BLOCK_POS;
+        return BLOCKER_V17 ? clampBlockerV17(p) : p;
+    }
+
     /** INIT line: which blocker the code drives */
     public static String blockerLine() {
         return BLOCKER_V17 ? String.format(java.util.Locale.US, "v17 (REX), spacer %s %s = RETRACT %.0f deg (pos %.3f),"

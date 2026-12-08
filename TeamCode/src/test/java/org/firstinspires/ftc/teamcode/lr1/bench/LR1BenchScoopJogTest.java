@@ -22,4 +22,16 @@ public class LR1BenchScoopJogTest {
         }
         assertEquals("no float drift", 0.507, p, 0);
     }
+
+    @Test
+    public void theBlockerCalTurnsTwoMarkedPositionsIntoTheConfigNumbers() {
+        double perDeg = 1.0 / 270, at0 = 0.02;
+        double block = at0 + org.firstinspires.ftc.teamcode.lr1.hw.LR1Config.BLOCKER_V17_BLOCK_DEG * perDeg;
+        double retract = at0 + org.firstinspires.ftc.teamcode.lr1.hw.LR1Config.BLOCKER_V17_SPACER.retractDeg * perDeg;
+        double[] cal = LR1BenchBlockerV17Cal.calibration(block, retract);
+        assertEquals(at0, cal[0], 1e-12);
+        assertEquals(perDeg, cal[1], 1e-12);
+        assertTrue(LR1BenchBlockerV17Cal.calibration(Double.NaN, retract) == null);
+        assertTrue(LR1BenchBlockerV17Cal.calibration(0.3, 0.3) == null);
+    }
 }

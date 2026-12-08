@@ -345,7 +345,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             indexer.set(t, out.indexer, out.readIndexerAmps);
             rollers.set(t, out.rollers, out.readRollerAmps);
             if (hw.blocker != null) {
-                hw.blocker.setPosition(out.blockerRetract ? LR1Config.BLOCKER_RETRACT_POS : LR1Config.BLOCKER_BLOCK_POS);
+                hw.blocker.setPosition(LR1Config.blockerPos(out.blockerRetract));
             }
             blockerOpen = hw.blocker != null && out.blockerRetract;
 
@@ -385,6 +385,9 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 }
                 for (String w : out.warnings) {
                     telemetry.addLine("!! " + w);
+                }
+                if (LR1Config.BLOCKER_V17) {
+                    telemetry.addData("Blocker v17", "%s  balls %s", v17.status(), v17.balls() < 0 ? "?" : v17.balls());
                 }
                 telemetry.addData("Localizer", loc.status());
                 telemetry.addData("Loop", "%.0f ms%s  battery %.1f V", loopMs, loopMs > 40 ? " SLOW" : "", volts);
