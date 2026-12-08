@@ -81,6 +81,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
     private final ElapsedTime clock = new ElapsedTime();
     private double backOffStart = Double.NaN;
     private boolean poseGoodAtEnd = false, normalExit = false;
+    /** the blocker was commanded RETRACT last (8 Dec bug bash BB10 #1: a crash must not BLOCK on a moving feed) */
+    private boolean blockerOpen = false;
     private CsvLog log;
 
     @Override
@@ -92,8 +94,13 @@ public abstract class LR1AutoBase extends LinearOpMode {
         } finally {
             // STOP interrupts this thread: clear the flag for the stop writes / the settle, restore it afterwards
             boolean interrupted = Thread.interrupted();
-            // feed first, then motors, then the blocker to BLOCK - also on an exception
-            hw.stopAll();
+            // feed first, then motors; the blocker BLOCKs at once only if it was not open - an open one (a crash
+            // mid-volley) BLOCKs once the feed is seen still, as the RED / BLUE TeleOp's shutdown
+            boolean canCommand = !LR1Hardware.dangerousWritesBlocked();
+            hw.stopAll(!blockerOpen);
+            if (blockerOpen && canCommand) {
+                interrupted |= hw.blockWhenFeedStill(0.30, 0.35);
+            }
             if (turret != null) {
                 interrupted |= turret.settleAndRemember(hw::refresh, 0.3);  // the zero carried to the TeleOp
             }
@@ -450,6 +457,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
         }
         if (hw.blocker != null) {
             hw.blocker.setPosition(blocker.retract() ? LR1Config.BLOCKER_RETRACT_POS : LR1Config.BLOCKER_BLOCK_POS);
+        blockerOpen = blocker.retract();
         }
     }
 

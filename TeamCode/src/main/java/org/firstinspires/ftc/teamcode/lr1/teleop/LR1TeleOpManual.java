@@ -33,13 +33,30 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Shooter;
 @TeleOp(name = "LR1 TeleOp MANUAL (backup)", group = "LR1")
 public class LR1TeleOpManual extends LinearOpMode {
 
+    private CsvLog log;
+    /** the blocker was commanded RETRACT last (8 Dec bug bash BB04 #4 / BB10 #1) */
+    private boolean blockerOpen = false;
+
     @Override
     public void runOpMode() {
         LR1Hardware hw = new LR1Hardware(hardwareMap);
         try {
             run(hw);
         } finally {
-            hw.stopAll();
+            // as the RED / BLUE shutdown: feed first, every motor off; an OPEN blocker BLOCKs only once the feed is
+            // seen still (a crash mid-volley must not close on a coasting ball); the log is closed even on a crash
+            boolean interrupted = Thread.interrupted();
+            boolean canCommand = !LR1Hardware.dangerousWritesBlocked();
+            hw.stopAll(!blockerOpen);
+            if (blockerOpen && canCommand) {
+                interrupted |= hw.blockWhenFeedStill(0.30, 0.35);
+            }
+            if (log != null) {
+                log.close();
+            }
+            if (interrupted || Thread.interrupted()) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -84,7 +101,7 @@ public class LR1TeleOpManual extends LinearOpMode {
         // 8 Dec bug bash (BB03 #2): a carried zero (AUTO / an earlier OpMode, encoder unchanged) gives ABSOLUTE limits
         boolean turretZero = hw.turret != null && TurretZeroMemory.carryOver(turretInit);
         ElapsedTime clock = new ElapsedTime();
-        CsvLog log = new CsvLog("manual", "t", "lx", "ly", "rx", "LT", "RT", "LB", "RB", "A", "B", "X", "Y",
+        log = new CsvLog("manual", "t", "lx", "ly", "rx", "LT", "RT", "LB", "RB", "A", "B", "X", "Y",
                 "dUp", "dDown", "dLeft", "dRight", "L3", "R3", "start", "back", "flywheel", "rpm", "targetRpm",
                 "feed", "indexer", "rollers", "turret", "scoop", "faults", "lastButton", "shooterAmps", "shooterDiag", "headingDeg", "FL", "FR", "BL", "BR");
         double volts = hw.volts(), headingDeg = Double.NaN;
@@ -163,6 +180,7 @@ public class LR1TeleOpManual extends LinearOpMode {
             if (hw.blocker != null) {
                 hw.blocker.setPosition(out.blockerRetract ? LR1Config.BLOCKER_RETRACT_POS : LR1Config.BLOCKER_BLOCK_POS);
             }
+            blockerOpen = hw.blocker != null && out.blockerRetract;
             logic.blockerWritten(clock.seconds());           // the close settle counts from the real write
 
             // ---------- scoop ----------
@@ -238,6 +256,5 @@ public class LR1TeleOpManual extends LinearOpMode {
                 telemetry.update();
             }
         }
-        log.close();
     }
 }
