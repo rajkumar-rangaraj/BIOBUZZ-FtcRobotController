@@ -72,6 +72,8 @@ public class TeleOpLogic implements TeleOpBrain {
         public String shooterFault;
         /** short shooter fault diagnosis (ShooterGuard.Diagnosis label, e.g. "NO CURRENT = POWER CABLE ..."); null = none */
         public String shooterDiag;
+        /** why a Y would NOT re-arm the latched shooter fault now (Shooter.rearmRefusal; null = it would) */
+        public String shooterRearmNo;
         // indexer / rollers
         public double idxTicks = Double.NaN, idxVel = Double.NaN, idxAmps = Double.NaN, idxSent;
         public String indexerFault, rollerFault;

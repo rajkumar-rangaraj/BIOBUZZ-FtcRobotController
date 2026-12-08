@@ -83,18 +83,20 @@ public class LR1TeleOpManual extends LinearOpMode {
         CsvLog log = new CsvLog("manual", "t", "lx", "ly", "rx", "LT", "RT", "LB", "RB", "A", "B", "X", "Y",
                 "dUp", "dDown", "dLeft", "dRight", "L3", "R3", "start", "back", "flywheel", "rpm", "targetRpm",
                 "feed", "indexer", "rollers", "turret", "scoop", "faults", "lastButton", "shooterAmps", "shooterDiag", "headingDeg", "FL", "FR", "BL", "BR");
-        double volts = hw.volts();
+        double volts = hw.volts(), headingDeg = Double.NaN;
         boolean readTurretAmps = false;
         int loop = 0;
 
         while (opModeIsActive()) {
             hw.refresh();
             double t = clock.seconds();
-            if (loop++ % 10 == 0) {
+            boolean slowRead = loop++ % 10 == 0;
+            if (slowRead) {
                 volts = hw.volts();
             }
-            double headingDeg = Double.NaN;                 // log only (8 Dec: "the robot rotates when stopping")
-            if (hw.pinpoint != null) {
+            // log only (8 Dec: "the robot rotates when stopping"): an I2C read, so every 10th loop like the battery;
+            // the CSV carries the last value
+            if (hw.pinpoint != null && slowRead) {
                 try {
                     hw.pinpoint.update(GoBildaPinpointDriver.ReadData.ONLY_UPDATE_HEADING);
                     headingDeg = hw.pinpoint.getHeading(AngleUnit.DEGREES);
@@ -117,6 +119,7 @@ public class LR1TeleOpManual extends LinearOpMode {
             in.shooterRpm = shooter.rpm();
             in.shooterFault = shooter.faulted() ? shooter.faultReason() : null;
             in.shooterDiag = shooter.faulted() ? shooter.diagnosis().label : null;
+            in.shooterRearmNo = shooter.rearmRefusal(t);
             in.indexerFault = indexer.jammed() ? "INDEXER JAM: " + indexer.guard.lastReason() : null;
             in.idxTicks = indexer.ticks();                  // SHOOT ALL: STACK EMPTY by forward travel
             in.idxVel = indexer.vel();
@@ -127,7 +130,7 @@ public class LR1TeleOpManual extends LinearOpMode {
             TeleOpLogic.Outputs out = logic.update(in, turretAmps);
 
             if (out.clearFaults) {
-                shooter.resetFault();
+                shooter.resetFault(t);                      // only a latched fault, bounded re-arms
                 indexer.guard.reset();
                 rollers.guard.reset();
             }

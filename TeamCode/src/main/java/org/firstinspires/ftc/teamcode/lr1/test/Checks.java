@@ -400,7 +400,7 @@ public final class Checks {
         public void start(double t) {
             super.start(t);
             guard.reset();
-            shooter.resetFault();
+            shooter.resetForNewTest();
             shooter.setTargetRpm(LR1Config.TEST_SHOOTER_RPM);
             readyAt = Double.NaN;
             peakAtSpeed = Double.NaN;

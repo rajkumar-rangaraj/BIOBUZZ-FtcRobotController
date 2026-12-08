@@ -500,7 +500,7 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         boolean leftStick = DriveMath.deadband(in.lx, cfg.stickDeadband) != 0
                 || DriveMath.deadband(in.ly, cfg.stickDeadband) != 0;
-        dpadDrive.update(t, up, down, left, right, leftStick);
+        dpadDrive.update(t, up, down, left, right, in.up || in.down || in.left || in.right, leftStick);
         if (dpadDrive.engaged()) {
             double[] p = dpadDrive.powers(in.rx, o.fieldCentric, frameHeading, driverFwd, cfg);
             System.arraycopy(p, 0, o.drive, 0, 4);
@@ -1541,8 +1541,7 @@ public class DriverMapLogic implements TeleOpBrain {
         gateFault = "";
         packed = false;
         resetStuck();
-        String res = "faults cleared" + (in.shooterFault != null ? " - shooter re-armed" + (aimMode
-                ? ": spins up again" : " (X = AIM ON spins it)") : "");
+        String res = "faults cleared" + ManualLogic.shooterRearmText(in, aimMode, "X = AIM ON spins it");
         if (in.turretFaultKind != TurretGuard.Fault.NONE && !allowTurret) {
             res += " (turret fault: tap Y)";               // B never re-powers the turret (TurretFaultClear budget)
         } else if (in.turretFaultKind != TurretGuard.Fault.NONE) {

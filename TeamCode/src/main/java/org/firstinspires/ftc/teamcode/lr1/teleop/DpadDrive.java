@@ -23,15 +23,18 @@ public class DpadDrive {
     private boolean held = false, blocked = false;
 
     /**
-     * @param up,down,left,right the D-pad as usable for driving this loop
+     * @param up,down,left,right the D-pad as usable for driving this loop (masked by START / BACK chords)
+     * @param physical           ANY D-pad button physically down (unmasked): a {@link #stop()} lasts until this is
+     *                           false - a mask (START held) never counts as a release
      * @param leftStickActive    the left stick is out of its deadband (takes over a release ramp)
      * @return the D-pad translation scale now: 1 while held, falling to 0 over {@link #DPAD_STOP_S} after a release;
      * 0 = no D-pad part (the sticks drive)
      */
-    public double update(double t, boolean up, boolean down, boolean left, boolean right, boolean leftStickActive) {
+    public double update(double t, boolean up, boolean down, boolean left, boolean right, boolean physical,
+                         boolean leftStickActive) {
         boolean any = up || down || left || right;
-        if (!any) {
-            blocked = false;
+        if (!physical && !any) {
+            blocked = false;                                // a PHYSICAL release ends a stop
         }
         if (any && !blocked) {
             held = true;
@@ -72,11 +75,12 @@ public class DpadDrive {
         return !held && ramp > 0;
     }
 
-    /** B / any stop: the D-pad part is 0 at once; a D-pad still held drives again only after a release */
+    /**
+     * B / any stop: the D-pad part is 0 at once; a D-pad held now (or pressed in this same loop) drives again only
+     * after a physical release. Call BEFORE {@link #update} in the loop: the stop wins over a new direction.
+     */
     public void stop() {
-        if (held) {
-            blocked = true;
-        }
+        blocked = true;
         held = false;
         ramp = 0;
         releaseT = Double.NaN;

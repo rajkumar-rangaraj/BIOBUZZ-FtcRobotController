@@ -20,10 +20,14 @@ import java.util.Locale;
  * <ul>
  *   <li>a reading under {@link #noCurrentA} = no current flows = {@link Diagnosis#POWER_CABLE} (M-SHO / port);</li>
  *   <li>a mean of at least {@link #jamA} that does not fall = stalled = {@link Diagnosis#JAMMED} (ball / belt);</li>
- *   <li>else current flows and the motor turns, but the encoder says 0 = {@link Diagnosis#ENCODER_CABLE} (E-SHO);</li>
+ *   <li>else current flows: the encoder read ~0 ({@link #encoderZeroRpm}) the whole window = the motor turns but the
+ *       encoder says nothing = {@link Diagnosis#ENCODER_CABLE} (E-SHO); it reported motion = {@link Diagnosis#LOW_SPEED}
+ *       (cause unknown: belt slip / drag);</li>
  *   <li>no reading at all = {@link Diagnosis#UNKNOWN}.</li>
  * </ul>
- * {@link #reset()} (Y) re-arms it: the next spin-up is judged afresh.
+ * Y re-arms it through {@link #rearm} (review 8 Dec): only a LATCHED fault, at most {@link #maxRearms} per OpMode run
+ * (never given back), JAMMED / BACKWARDS only {@link #jamRearmPauseS} after the trip - so repeated taps can never keep
+ * a stalled flywheel powered. {@link #reset()} = a clean start (a new component-test run).
  */
 public class ShooterGuard {
     /** why the flywheel faulted (short label for the "Last button" line and the logs) */
@@ -33,6 +37,7 @@ public class ShooterGuard {
         ENCODER_CABLE("current normal but 0 RPM = ENCODER CABLE (E-SHO)"),
         JAMMED("HIGH current + 0 RPM = JAMMED (ball / belt)"),
         BACKWARDS("turning BACKWARDS = motor leads / direction"),
+        LOW_SPEED("current flows, encoder turns but too slow = LOW SPEED (belt slip / drag?)"),
         UNKNOWN("no speed, current not read");
 
         public final String label;
@@ -50,12 +55,21 @@ public class ShooterGuard {
      * 9.2 A at 12 V). VERIFY on the bench (LR1BenchShooter: unplug E-SHO / hold the flywheel).
      */
     public double noCurrentA = 0.3, jamA = 7.5, jamNotFallingFrac = 0.9;
+    /** Y re-arms of a latched fault per guard (= per OpMode run); each one = a fresh ~1 s full-power attempt */
+    public int maxRearms = 3;
+    /** a JAMMED / BACKWARDS fault re-arms only this long after it tripped (s: the motor cools, the driver looks) */
+    public double jamRearmPauseS = 5.0;
+    private int rearmsUsed = 0;
+
+    /** |speed| up to this (RPM) = "the encoder reads ~0" (one count per velocity window is ~43 RPM) */
+    public double encoderZeroRpm = 50;
 
     private boolean faulted = false;
     private double lowSince = Double.NaN, ampsSince = Double.NaN, spinUpT = Double.NaN;
     private String reason = "ok";
     private Diagnosis diagnosis = Diagnosis.NONE;
     private int lowN = 0;
+    private double lowMaxRpm = 0, faultT = Double.NaN, lastT = Double.NaN;
     private double lowSum = 0, lowMin = Double.NaN, lowFirst = Double.NaN, lowLast = Double.NaN, faultAmps = Double.NaN;
 
     public double update(double t, double power, double measured, double target) {
@@ -71,6 +85,7 @@ public class ShooterGuard {
      * @return the power that may be sent (0 once faulted)
      */
     public double update(double t, double power, double measured, double target, double amps) {
+        lastT = t;
         if (faulted) {
             return 0;
         }
@@ -89,7 +104,10 @@ public class ShooterGuard {
         lowSince = low ? (Double.isNaN(lowSince) ? t : lowSince) : Double.NaN;
         if (!low) {
             clearSamples();
-        } else if (Double.isFinite(amps)) {
+        } else {
+            lowMaxRpm = Math.max(lowMaxRpm, Math.abs(m));
+        }
+        if (low && Double.isFinite(amps)) {
             lowN++;
             lowSum += amps;
             lowMin = Double.isNaN(lowMin) ? amps : Math.min(lowMin, amps);
@@ -112,6 +130,7 @@ public class ShooterGuard {
             String fix = d == Diagnosis.POWER_CABLE ? "reseat the shooter POWER cable M-SHO (CH motor port 3)"
                     : d == Diagnosis.ENCODER_CABLE ? "reseat the shooter ENCODER cable E-SHO (CH encoder port 3)"
                     : d == Diagnosis.JAMMED ? "free the flywheel (ball / belt)"
+                    : d == Diagnosis.LOW_SPEED ? "check the belt / flywheel drag"
                     : "check M-SHO / E-SHO / belt / flywheel";
             return fault(d, what + " -> " + d.label + ": " + fix + ", then tap Y");
         }
@@ -136,10 +155,14 @@ public class ShooterGuard {
             return Diagnosis.POWER_CABLE;                   // also one drop-out: a loose contact
         }
         boolean notFalling = lowLast >= jamNotFallingFrac * lowFirst;
-        return lowSum / lowN >= jamA && notFalling ? Diagnosis.JAMMED : Diagnosis.ENCODER_CABLE;
+        if (lowSum / lowN >= jamA && notFalling) {
+            return Diagnosis.JAMMED;
+        }
+        return lowMaxRpm <= encoderZeroRpm ? Diagnosis.ENCODER_CABLE : Diagnosis.LOW_SPEED;
     }
 
     private void clearSamples() {
+        lowMaxRpm = 0;
         lowN = 0;
         lowSum = 0;
         lowMin = lowFirst = lowLast = Double.NaN;
@@ -147,6 +170,7 @@ public class ShooterGuard {
 
     private double fault(Diagnosis d, String why) {
         faulted = true;
+        faultT = lastT;
         diagnosis = d;
         reason = why;
         return 0;
@@ -155,6 +179,40 @@ public class ShooterGuard {
     /** true = the speed is low under power now: read the current EVERY loop (it decides the diagnosis) */
     public boolean watching() {
         return !faulted && !Double.isNaN(lowSince);
+    }
+
+    /** why {@link #rearm} would refuse now (null = it would re-arm, or no fault is latched) */
+    public String rearmRefusal(double t) {
+        if (!faulted) {
+            return null;
+        }
+        if (rearmsUsed >= maxRearms) {
+            return "no re-arms left (" + maxRearms + " used) - fix it, restart the OpMode";
+        }
+        double wait = jamRearmPauseS - (t - faultT);
+        if ((diagnosis == Diagnosis.JAMMED || diagnosis == Diagnosis.BACKWARDS) && wait > 0) {
+            return String.format(Locale.US, "%s - wait %.0f s, then Y", diagnosis.name(), Math.ceil(wait));
+        }
+        return null;
+    }
+
+    /** Y / B: re-arm a LATCHED fault if {@link #rearmRefusal} allows (uses one re-arm); true = re-armed */
+    public boolean rearm(double t) {
+        if (!faulted || rearmRefusal(t) != null) {
+            return false;
+        }
+        rearmsUsed++;
+        reset();
+        return true;
+    }
+
+    public int rearmsLeft() {
+        return maxRearms - rearmsUsed;
+    }
+
+    /** when the latched fault tripped (NaN = none) */
+    public double faultT() {
+        return faultT;
     }
 
     /** NONE until a fault */
@@ -183,6 +241,7 @@ public class ShooterGuard {
         reason = "ok";
         diagnosis = Diagnosis.NONE;
         faultAmps = Double.NaN;
+        faultT = Double.NaN;
         clearSamples();
     }
 }

@@ -65,6 +65,7 @@ public class ManualLogic {
     private TeleOpLogic.Inputs last = null;
     private boolean flywheelOn = false, turretTripped = false, atSpeed = false;
     private final DpadDrive dpadDrive = new DpadDrive();
+    private TeleOpLogic.Inputs lastIn = null;
     private boolean dpadForTurret = false, lastDpadDrive = false, lastRetract = false, shooterFaultSeen = false;
     private double closedT = -1e9;
     private boolean closePending = false;
@@ -111,6 +112,7 @@ public class ManualLogic {
         boolean canShoot = shooterOk && in.hasKicker && in.hasBlocker && in.hasIndexer && in.indexerFault == null;
 
         // 8 Dec: a NEW shooter fault takes the "Last button" line with its diagnosis (Y re-arms the guard)
+        lastIn = in;
         if (in.shooterFault != null && !shooterFaultSeen) {
             button("SHOOTER FAULT", shooterFaultText(in));
         }
@@ -177,7 +179,7 @@ public class ManualLogic {
         }
         boolean leftStick = DriveMath.deadband(in.lx, cfg.stickDeadband) != 0
                 || DriveMath.deadband(in.ly, cfg.stickDeadband) != 0;
-        dpadDrive.update(t, dpad && in.up, dpad && in.down, dpad && in.left, dpad && in.right, leftStick);
+        dpadDrive.update(t, dpad && in.up, dpad && in.down, dpad && in.left, dpad && in.right, anyDpad, leftStick);
         if (dpadDrive.engaged()) {
             double[] p = dpadDrive.powers(in.rx, false, Double.NaN, Double.NaN, cfg);
             System.arraycopy(p, 0, o.drive, 0, 4);
@@ -429,6 +431,17 @@ public class ManualLogic {
         }
     }
 
+    /** what a clear does to a latched shooter fault ("" = none latched) */
+    static String shooterRearmText(TeleOpLogic.Inputs in, boolean spinning, String howToSpin) {
+        if (in == null || in.shooterFault == null) {
+            return "";
+        }
+        if (in.shooterRearmNo != null) {
+            return " - shooter NOT re-armed: " + in.shooterRearmNo;
+        }
+        return " - shooter re-armed" + (spinning ? ": spins up again" : " (" + howToSpin + ")");
+    }
+
     /** "shooter FAULT: <diagnosis> - fix it, then tap Y" (the full reason is on the !! line) */
     static String shooterFaultText(TeleOpLogic.Inputs in) {
         return "shooter FAULT: " + (in.shooterDiag != null ? in.shooterDiag : "see the !! line")
@@ -442,8 +455,7 @@ public class ManualLogic {
             return "faults cleared (turret trip: tap Y)";
         }
         turretTripped = false;
-        return "faults cleared" + (shooterFaultSeen ? " - shooter re-armed" + (flywheelOn
-                ? ": spins up again" : " (X = flywheel ON)") : "");
+        return "faults cleared" + shooterRearmText(lastIn, flywheelOn, "X = flywheel ON");
     }
 
     private void button(String key, String text) {

@@ -701,4 +701,33 @@ public class DriverMapLogicTest {
         s.step();
         assertTrue("aim mode kept: the flywheel spins up again", s.out.shooterRpm > 2000);
     }
+
+    @Test
+    public void startOrBWithTheDpadHeldStopsUntilAPhysicalRelease() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.sim.healthy = false;                               // robot-centric: up = all wheels forward
+        s.in.up = true;
+        s.step();
+        assertEquals(DpadDrive.DPAD_SPEED, s.out.drive[0], EPS);
+        s.set("start", true);
+        s.step();
+        assertEquals(0, s.out.drive[0], EPS);
+        s.set("start", false);                               // START released, D-pad still held
+        s.run(0.1);
+        assertEquals(0, s.out.drive[0], EPS);
+        s.in.up = false;
+        s.step();
+        s.in.up = true;
+        s.step();
+        assertEquals(DpadDrive.DPAD_SPEED, s.out.drive[0], EPS);
+        s.in.up = false;
+        s.run(0.5);
+        s.set("b", true);                                    // B and a D-pad direction in the SAME loop
+        s.in.left = true;
+        s.step();
+        assertEquals(0, s.out.drive[0], EPS);
+        s.set("b", false);
+        s.run(0.1);
+        assertEquals("left still held: nothing until released", 0, s.out.drive[0], EPS);
+    }
 }

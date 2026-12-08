@@ -14,10 +14,13 @@ import org.firstinspires.ftc.teamcode.lr1.logic.ShooterGuard;
  * Protected: the target is capped at LR1Config.SHOOTER_MAX_RPM, and {@link ShooterGuard} stops the motor (latched)
  * when it gets power > 0.5 for 0.5 s but turns < 10 % of the target (or backwards), or draws > 8 A for 1 s (current
  * read every 5th loop, EVERY loop while the guard watches a no-speed window: it classifies the fault - 8 Dec,
- * {@link ShooterGuard.Diagnosis}). {@link #resetFault()} (Y) re-arms the guard: the flywheel spins up again at once
- * when it is still commanded (after reseating a cable, no OpMode restart).
+ * {@link ShooterGuard.Diagnosis}). {@link #resetFault(double)} (Y) re-arms the guard: the flywheel spins up again at once
+ * when it is still commanded (after reseating a cable, no OpMode restart) - review: only with a fault LATCHED, at
+ * most ShooterGuard.maxRearms (3) times per OpMode run (clears never give them back), and a JAMMED / BACKWARDS fault
+ * only ShooterGuard.jamRearmPauseS (5 s) after it tripped: repeated Y taps can never keep a stalled flywheel powered.
  */
 public class Shooter {
+
     private final DcMotorEx motor;
     public final FlywheelController controller = new FlywheelController();
     private final ReadyGate gate = new ReadyGate();
@@ -116,8 +119,18 @@ public class Shooter {
         return guard.faulted() ? guard.faultAmps() : heldAmps;
     }
 
-    /** driver acknowledged the fault (after fixing the belt / encoder) */
-    public void resetFault() {
+    /** why a Y now would NOT re-arm the latched fault (null = it would / no fault): {@link ShooterGuard#rearmRefusal} */
+    public String rearmRefusal(double t) {
+        return guard.rearmRefusal(t);
+    }
+
+    /** driver acknowledged the fault (Y / B after a fix): {@link ShooterGuard#rearm}; true = re-armed */
+    public boolean resetFault(double t) {
+        return guard.rearm(t);
+    }
+
+    /** a NEW operator-started test run (component test): the guard starts clean, no re-arm budget used */
+    public void resetForNewTest() {
         guard.reset();
     }
 

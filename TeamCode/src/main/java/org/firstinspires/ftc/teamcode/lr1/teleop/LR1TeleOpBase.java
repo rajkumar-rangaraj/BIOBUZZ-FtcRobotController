@@ -242,6 +242,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             in.shooterReady = shooter.ready();
             in.shooterFault = shooter.faulted() ? shooter.faultReason() : null;
             in.shooterDiag = shooter.faulted() ? shooter.diagnosis().label : null;
+            in.shooterRearmNo = shooter.rearmRefusal(t);
             in.idxTicks = indexer.ticks();
             in.idxVel = indexer.vel();
             in.idxAmps = indexer.lastAmps();                 // read in last loop's set() when the logic asked
@@ -267,7 +268,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                         : "pose reset on the start mark (L3 + R3)");
             }
             if (out.clearFaults) {
-                shooter.resetFault();
+                shooter.resetFault(t);                      // only a latched fault, bounded re-arms
                 indexer.guard.reset();
                 rollers.guard.reset();
             }

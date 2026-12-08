@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.lr1.logic;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -147,5 +148,63 @@ public class ShooterGuardTest {
         }
         assertEquals("the start-up allowance counts from the new spin-up", 11.0, t, 0.08);
         assertEquals(ShooterGuard.Diagnosis.POWER_CABLE, g.diagnosis());
+    }
+
+    /** full power, 0 RPM, this current, from t until the fault; returns the fault time */
+    private static double tripAt(ShooterGuard g, double t, double amps) {
+        g.update(t, 0, 0, 0, Double.NaN);
+        while (!g.faulted() && t < 1000) {
+            t += 0.02;
+            g.update(t, 1.0, 0, 2600, amps);
+        }
+        return t;
+    }
+
+    @Test
+    public void rearmNeedsALatchedFaultIsBoundedAndNeverReplenished() {
+        ShooterGuard g = new ShooterGuard();
+        double t = 0;
+        g.update(t, 1.0, 0, 2600, 0.0);
+        while (!g.faulted() && t < 3) {                      // a Y tap every loop with NO fault latched: ignored
+            t += 0.02;
+            assertFalse(g.rearm(t));
+            g.update(t, 1.0, 0, 2600, 0.0);
+        }
+        assertTrue("taps never restart the no-speed timer", g.faulted());
+        assertEquals(1.0, t, 0.08);
+        for (int k = 0; k < g.maxRearms; k++) {
+            assertNull(g.rearmRefusal(t));
+            assertTrue(g.rearm(t));
+            assertFalse("a second tap does nothing", g.rearm(t));
+            t = tripAt(g, t, 0.0);
+        }
+        assertEquals(0, g.rearmsLeft());
+        assertTrue(g.rearmRefusal(t), g.rearmRefusal(t).startsWith("no re-arms left"));
+        assertFalse(g.rearm(t + 100));
+        assertTrue(g.faulted());
+        assertEquals(0, g.update(t + 100, 1.0, 0, 2600, 0.0), E);
+    }
+
+    @Test
+    public void aJamRearmsOnlyAfterAPause() {
+        ShooterGuard g = new ShooterGuard();
+        double t = tripAt(g, 0, 8.8);
+        assertEquals(ShooterGuard.Diagnosis.JAMMED, g.diagnosis());
+        assertTrue(g.rearmRefusal(t + 1), g.rearmRefusal(t + 1).startsWith("JAMMED - wait"));
+        assertFalse(g.rearm(t + 1));
+        assertEquals("the refused tap used nothing", g.maxRearms, g.rearmsLeft());
+        assertTrue(g.rearm(t + g.jamRearmPauseS + 0.01));
+    }
+
+    @Test
+    public void anEncoderThatReportsMotionIsNotAnEncoderCableFault() {
+        ShooterGuard g = new ShooterGuard();
+        double t = 0;
+        while (t < 2 && !g.faulted()) {
+            g.update(t, 1.0, 100, 2600, 5.0);               // 100 of 2600 RPM, 5 A
+            t += 0.02;
+        }
+        assertEquals(ShooterGuard.Diagnosis.LOW_SPEED, g.diagnosis());
+        assertTrue(g.reason(), g.reason().contains("LOW SPEED"));
     }
 }

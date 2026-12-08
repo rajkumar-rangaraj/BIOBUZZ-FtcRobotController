@@ -734,4 +734,43 @@ public class ManualLogicTest {
             assertEquals(0, p, EPS);
         }
     }
+
+    @Test
+    public void startOrBWithTheDpadHeldStopsUntilAPhysicalRelease() {
+        in.up = true;
+        step();
+        assertEquals(DpadDrive.DPAD_SPEED, out.drive[0], EPS);
+        in.start = true;                                     // START chord: 0 at once
+        step();
+        assertEquals(0, out.drive[0], EPS);
+        in.start = false;                                    // START released, D-pad still held: still 0
+        run(0.1);
+        assertEquals(0, out.drive[0], EPS);
+        in.up = false;
+        step();
+        in.up = true;
+        step();
+        assertEquals(DpadDrive.DPAD_SPEED, out.drive[0], EPS);
+        in.up = false;
+        run(0.5);
+        in.b = in.left = true;                               // B and a D-pad direction in the SAME loop
+        step();
+        assertEquals(0, out.drive[0], EPS);
+        in.b = false;
+        run(0.1);
+        assertEquals("left still held: nothing until released", 0, out.drive[0], EPS);
+    }
+
+    @Test
+    public void yOnAShooterFaultThatCannotBeReArmedSaysWhy() {
+        in.shooterFault = "SHOOTER NO SPEED";
+        in.shooterDiag = "x";
+        in.shooterRearmNo = "no re-arms left (3 used) - fix it, restart the OpMode";
+        step();
+        in.y = true;
+        step();
+        in.y = false;
+        assertTrue(m.lastButton(), m.lastButton().equals("Y -> faults cleared - shooter NOT re-armed: no re-arms left"
+                + " (3 used) - fix it, restart the OpMode"));
+    }
 }

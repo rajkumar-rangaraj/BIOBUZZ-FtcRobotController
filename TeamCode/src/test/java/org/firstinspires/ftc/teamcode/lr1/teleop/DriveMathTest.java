@@ -97,20 +97,38 @@ public class DriveMathTest {
     @Test
     public void dpadReleaseRampsToZeroTheLeftStickTakesOverAndStopIsImmediate() {
         DpadDrive d = new DpadDrive();
-        assertEquals(1, d.update(0, true, false, false, false, false), 0);
-        assertEquals("release loop: still full", 1, d.update(0.02, false, false, false, false, false), 1e-12);
-        assertEquals(0.5, d.update(0.02 + DpadDrive.DPAD_STOP_S / 2, false, false, false, false, false), 1e-9);
+        assertEquals(1, d.update(0, true, false, false, false, true, false), 0);
+        assertEquals("release loop: still full", 1, d.update(0.02, false, false, false, false, false, false), 1e-12);
+        assertEquals(0.5, d.update(0.02 + DpadDrive.DPAD_STOP_S / 2, false, false, false, false, false, false), 1e-9);
         assertTrue(d.ramping());
-        assertEquals(0, d.update(0.02 + DpadDrive.DPAD_STOP_S, false, false, false, false, false), 1e-9);
+        assertEquals(0, d.update(0.02 + DpadDrive.DPAD_STOP_S, false, false, false, false, false, false), 1e-9);
         assertFalse(d.engaged());
-        d.update(1, false, false, true, false, false);
-        d.update(1.02, false, false, false, false, false);
-        assertEquals("left stick takes over", 0, d.update(1.04, false, false, false, false, true), 0);
-        d.update(2, true, false, false, false, false);
+        d.update(1, false, false, true, false, true, false);
+        d.update(1.02, false, false, false, false, false, false);
+        assertEquals("left stick takes over", 0, d.update(1.04, false, false, false, false, false, true), 0);
+        d.update(2, true, false, false, false, true, false);
         d.stop();
         assertFalse(d.engaged());
-        assertEquals("held after a stop: nothing", 0, d.update(2.02, true, false, false, false, false), 0);
-        assertEquals("no ramp either", 0, d.update(2.04, false, false, false, false, false), 0);
-        assertEquals("a fresh press drives", 1, d.update(2.06, true, false, false, false, false), 0);
+        assertEquals("held after a stop: nothing", 0, d.update(2.02, true, false, false, false, true, false), 0);
+        assertEquals("no ramp either", 0, d.update(2.04, false, false, false, false, false, false), 0);
+        assertEquals("a fresh press drives", 1, d.update(2.06, true, false, false, false, true, false), 0);
+    }
+
+    @Test
+    public void aStopLastsUntilAPhysicalReleaseNotAMaskAndWinsOverANewPress() {
+        DpadDrive d = new DpadDrive();
+        d.update(0, true, false, false, false, true, false);
+        d.stop();                                            // START pressed: masked, still physically held
+        assertEquals(0, d.update(0.02, false, false, false, false, true, false), 0);
+        assertEquals("START released, D-pad still held: nothing", 0, d.update(0.04, true, false, false, false, true,
+                false), 0);
+        assertEquals(0, d.update(0.06, false, false, false, false, false, false), 0);
+        assertEquals("after a physical release a press drives", 1, d.update(0.08, true, false, false, false, true,
+                false), 0);
+        DpadDrive b = new DpadDrive();
+        b.stop();                                            // B and a D-pad direction in the SAME loop
+        assertEquals(0, b.update(0, false, false, true, false, true, false), 0);
+        assertFalse(b.engaged());
+        assertEquals(0, b.update(0.02, false, false, true, false, true, false), 0);
     }
 }
