@@ -213,4 +213,81 @@ public class BlockerV17Test {
         assertEquals(0, o.kicker, EPS);
         assertTrue(o.indexer <= 0);
     }
+
+    // ---------------- item 4 ----------------
+
+    private void toOpenWithSwitch() {
+        in.switchPresent = true;
+        in.switchPressed = false;
+        toRetracting();
+        in.switchPressed = true;
+        step(true, 0, 0);
+        assertEquals(BlockerV17.State.OPEN, b.state());
+    }
+
+    @Test
+    public void item4NoDipAfterTheKickStopsBacksOffOnceRetractsAgainThenHoldsBlockerQuestion() {
+        toOpenWithSwitch();
+        int rumbles = 0;
+        boolean retried = false;
+        for (int i = 0; i < 100 && b.state() != BlockerV17.State.FAULT; i++) {
+            step(true, LR1Config.KICKER_FEED_POWER, 0.4);    // the flywheel never dips
+            rumbles += o.rumbleMs > 0 ? 1 : 0;
+            if (b.state() == BlockerV17.State.RETRY_BACK_OFF) {
+                retried = true;
+                assertEquals("kicker stopped", 0, o.kicker, EPS);
+                assertTrue("the new back-off", o.indexer < 0);
+                assertTrue("RETRACT stays commanded", o.blockerRetract);
+            }
+        }
+        assertTrue(retried);
+        assertEquals(BlockerV17.State.FAULT, b.state());
+        assertTrue(b.fault(), b.fault().startsWith("BLOCKER?"));
+        assertTrue(rumbles > 0);
+        for (int i = 0; i < 50; i++) {                       // HOLD: nothing moves, never fires again
+            step(true, LR1Config.KICKER_FEED_POWER, 0.4);
+            assertEquals(0, o.kicker, EPS);
+            assertEquals(0, o.indexer, EPS);
+            assertTrue(o.blockerRetract);
+        }
+        in.yPressed = true;                                  // Y: cleared, but no reopen in this volley
+        step(true, LR1Config.KICKER_FEED_POWER, 0.4);
+        for (int i = 0; i < 50; i++) {
+            step(true, LR1Config.KICKER_FEED_POWER, 0.4);
+            assertEquals(BlockerV17.State.CLOSED, b.state());
+            assertEquals(0, o.kicker, EPS);
+        }
+        step(false, 0, 0);                                   // the brain closes: a new volley may open
+        step(true, 0, 0);
+        assertTrue(b.state() == BlockerV17.State.BACK_OFF || b.state() == BlockerV17.State.RETRACTING);
+    }
+
+    @Test
+    public void item4AFirstDipInTimeProvesTheRetractAndTheVolleyGoesOn() {
+        toOpenWithSwitch();
+        for (int i = 0; i < 8; i++) {
+            step(true, LR1Config.KICKER_FEED_POWER, 0.4);    // kicking, flywheel steady (baseline)
+        }
+        in.rpm = 2450;                                       // the ball leaves: a dip
+        step(true, LR1Config.KICKER_FEED_POWER, 0.4);
+        step(true, LR1Config.KICKER_FEED_POWER, 0.4);
+        in.rpm = 2600;
+        for (int i = 0; i < 60; i++) {
+            step(true, LR1Config.KICKER_FEED_POWER, 0.4);
+            assertEquals(BlockerV17.State.OPEN, b.state());
+        }
+        assertEquals(LR1Config.KICKER_FEED_POWER, o.kicker, EPS);
+        assertEquals(0.4, o.indexer, EPS);
+        assertNull(b.fault());
+    }
+
+    @Test
+    public void item4WithoutASwitchTheShortProofKickFailsIntoTheSameRetryAndHold() {
+        toRetracting();
+        for (int i = 0; i < 200 && b.state() != BlockerV17.State.FAULT; i++) {
+            step(true, LR1Config.KICKER_FEED_POWER, 0.4);
+        }
+        assertEquals(BlockerV17.State.FAULT, b.state());
+        assertTrue(b.fault().startsWith("BLOCKER?"));
+    }
 }

@@ -17,10 +17,14 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  *       switch while open inhibits both. Without the switch: RETRACT commanded >= {@link #confirmS} ago AND the
  *       back-off finished at < {@link #backOffMaxA}; then at most ONE {@link #proofKickS} kick and no forward feed
  *       until the flywheel dip proves the pin is out.</li>
+ *   <li>item 4: no dip within the proof kick ({@link #proofKickS} without the switch, {@link #firstDipS} with it) =
+ *       failed retract: kicker + indexer stop, never fire again in this volley, ONE new back-off with RETRACT
+ *       re-commanded, then "BLOCKER?" + rumble and HOLD (nothing moves) until Y; after Y the brain must close (end
+ *       the volley) before a new open. NOTE: a volley with no ball at the kicker also gets no dip (Y clears it).</li>
  * </ul>
  */
 public class BlockerV17 {
-    public enum State { CLOSED, BACK_OFF, RETRACTING, OPEN, FAULT }
+    public enum State { CLOSED, BACK_OFF, RETRACTING, OPEN, RETRY_BACK_OFF, FAULT }
 
     /** what the OpMode measured this loop (fill every field every loop) */
     public static final class Sense {
@@ -46,12 +50,15 @@ public class BlockerV17 {
     public double backOffMaxA = 1.0;
     /** no switch: before the first dip the kicker may run this long in total (s), the indexer not forward at all */
     public double proofKickS = 0.15;
+    /** with the switch: the first kick must give a dip within this much kicker-running time (s) */
+    public double firstDipS = 0.40;
     /** RETRACTED not confirmed within this (s) of the RETRACT command = FAULT (switch or time + current) */
     public double confirmTimeoutS = 1.5;
     private final org.firstinspires.ftc.teamcode.lr1.logic.DipDetector dips =
             new org.firstinspires.ftc.teamcode.lr1.logic.DipDetector();
     private double lastT = Double.NaN, backOffAmps = Double.NaN, kickRunS = 0;
-    private boolean swArmed = false, proven = false, viaSwitch = false;
+    private boolean swArmed = false, proven = false, viaSwitch = false, waitClose = false;
+    private double retryFromTicks = Double.NaN;
 
     private State state = State.CLOSED;
     private double stateT = 0, fwdMaxTicks = Double.NaN, lastKicker = 0, lastIndexer = 0, retractT = Double.NaN;
@@ -84,8 +91,9 @@ public class BlockerV17 {
         }
         if (state != State.FAULT && !want) {
             enter(State.CLOSED, t);
+            waitClose = false;                              // the brain closed: a new volley may open again
         }
-        if (state == State.CLOSED && want) {
+        if (state == State.CLOSED && want && !waitClose) {
             // never RETRACT while the kicker runs or the indexer pushes; back off first unless already backed off
             if (backedOff(idxTicks) && lastKicker == 0 && lastIndexer <= 0) {
                 startRetract(t);
@@ -138,6 +146,27 @@ public class BlockerV17 {
             } else {
                 note = "";
             }
+            // item 4: the proof kick gave no dip = failed retract - stop, one new back-off, re-RETRACT, then HOLD
+            if (!proven && kickRunS >= (viaSwitch ? firstDipS : proofKickS)) {
+                kick = 0;
+                idx = 0;
+                retryFromTicks = idxTicks;
+                o.rumbleMs = Math.max(o.rumbleMs, 300);
+                note = "no dip after the kick: backing off, RETRACT again";
+                enter(State.RETRY_BACK_OFF, t);
+            }
+        }
+        if (state == State.RETRY_BACK_OFF) {
+            kick = 0;
+            idx = -backOffPower;
+            boolean done = Double.isFinite(idxTicks) && Double.isFinite(retryFromTicks)
+                    && retryFromTicks - idxTicks >= backOffTicks;
+            if (done || t - stateT > backOffTimeoutS) {
+                idx = 0;
+                retractT = t;                               // RETRACT re-commanded once (the servo command stays)
+                fault(t, "BLOCKER? no ball left after the kick - pin jammed? HOLD (Y clears; close with B / RB)", o);
+                waitClose = true;
+            }
         }
         if (state == State.FAULT) {
             idx = 0;                                        // HOLD
@@ -145,7 +174,7 @@ public class BlockerV17 {
         if (state != State.OPEN) {
             kick = 0;                                       // the kicker runs only with the blocker RETRACTED
         }
-        o.blockerRetract = state == State.RETRACTING || state == State.OPEN
+        o.blockerRetract = state == State.RETRACTING || state == State.OPEN || state == State.RETRY_BACK_OFF
                 || (state == State.FAULT && !Double.isNaN(retractT));   // FAULT: the pin stays where it was sent
         o.kicker = kick;
         o.indexer = idx;
