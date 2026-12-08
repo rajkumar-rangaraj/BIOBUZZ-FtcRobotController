@@ -74,9 +74,6 @@ public class LR1TeleOpManual extends LinearOpMode {
         ManualLogic logic = new ManualLogic(cfg);
         TeleOpLogic.Inputs in = new TeleOpLogic.Inputs();
         DcMotorEx[] wheels = {hw.fl, hw.fr, hw.bl, hw.br};
-        if (hw.blocker != null) {
-            hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
-        }
         telemetry.setMsTransmissionInterval(100);
 
         while (opModeInInit()) {
@@ -93,6 +90,11 @@ public class LR1TeleOpManual extends LinearOpMode {
         }
         if (isStopRequested()) {
             return;
+        }
+        // 8 Dec bug bash (BB02 #9, G403): never move the blocker during INIT (AUTO may have left it limp anywhere) -
+        // BLOCK is written right after PLAY
+        if (hw.blocker != null) {
+            hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
 
         hw.refresh();

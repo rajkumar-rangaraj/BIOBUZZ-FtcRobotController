@@ -138,9 +138,6 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 : new TeleOpLogic(alliance(), cfg, ShotTable.lr1());
         TeleOpLogic.Inputs in = new TeleOpLogic.Inputs();
         String rollerCal = loadRollerCalibration(logic, cfg);
-        if (hw.blocker != null) {
-            hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
-        }
         telemetry.setMsTransmissionInterval(100);
 
         // INIT holds (review 1 Dec): a button already held when INIT starts must be released first
@@ -197,6 +194,11 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         }
         if (isStopRequested()) {
             return;
+        }
+        // 8 Dec bug bash (BB02 #9, G403): never move the blocker during INIT (AUTO may have left it limp anywhere) -
+        // BLOCK is written right after PLAY
+        if (hw.blocker != null) {
+            hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
 
         log = new CsvLog("teleop", "t", "loopMs", "x", "y", "headingDeg", "healthy", "dist", "virtDist", "turretDeg",
