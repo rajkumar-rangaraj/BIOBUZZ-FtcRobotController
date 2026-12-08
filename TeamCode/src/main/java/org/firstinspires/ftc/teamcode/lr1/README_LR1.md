@@ -219,7 +219,9 @@ shoot: shooter not configured"). Every loop's buttons and outputs are logged to 
 | HOLD L3 | slow drive while held | same |
 | D-pad (hold) | FULL speed drive; release = stop | same (robot-centric) |
 | RT / LT (hold) | intake IN / OUT | same |
-| RB (hold) | indexer IN (stores - also with no / an unzeroed turret); SHOOTS when the blocker may open | indexer IN (stores); SHOOTS once the flywheel is ON and at speed |
+| RB hold | indexer IN (stores - also with no / an unzeroed turret) while the flywheel is off (aim off / no pose) | indexer IN (stores) while the flywheel is OFF |
+| **RB TAP** (7 Dec) | **SHOOT ALL** with aim on (flywheel spinning): once the blocker is open (it opens by itself when every gate passes) the indexer feeds by itself until STACK EMPTY; a lost gate / a dip pauses it; RB again or B = stop | **SHOOT ALL** with the flywheel ON: back-off, blocker opens, the indexer feeds by itself (pausing while the flywheel is out of its band) until the stack is empty; RB again or B = stop |
+| kicker (no button, 7 Dec) | runs BY ITSELF only while the blocker is open AND every gate passes (aimed, in range, flywheel ready, slow, LOAD RANGE ...): never an unaimed ball | runs BY ITSELF whenever the flywheel is at speed - **a ball resting on the kicker (held ball 1) LAUNCHES as soon as the flywheel reaches speed** (coach: accepted) |
 | LB (hold) | indexer OUT | same |
 | X | AIM ON (flywheel + turret track the CELL) | flywheel ON at the preset (turret stays) |
 | B tap | the press: AIM OFF + flywheel off; released within 0.4 s: turret home + clear faults (never a turret fault: Y) | flywheel OFF + turret stop + clear faults (not the turret trip: Y) |
@@ -230,9 +232,27 @@ shoot: shooter not configured"). Every loop's buttons and outputs are logged to 
 | BACK | FIELD-centric (stick up = away from you) <-> ROBOT-centric (stick up = where the robot points) | HOLD BACK + D-pad left / right = turret by hand |
 | R3 | forward reset: stick up = where the robot points NOW | RPM preset NEAR 2600 / MID 2750 / FAR 2880 |
 
-MANUAL details: RB with the flywheel ON and at speed: indexer backs off, blocker opens, indexer + kicker feed while at
-speed; release = stop, blocker closes 0.3 s later (`ManualFeed`). Before the flywheel is at speed - or with no
-shooter / kicker / blocker - RB stores (blocker closed). Turret by hand: 0.25 power, only +-120 deg from where it was
+MANUAL details (7 Dec, coach: every button stays, only shooting changed):
+
+* **Kicker = automatic.** It runs whenever the flywheel is ON and at speed (>= 95 % of the preset, settled for 0.15 s
+  in that band, not recovering from a dip - `DipDetector` re-armed, max 1.0 s), with shooter / kicker / blocker /
+  indexer configured and no indexer JAM; it stops when the flywheel is off / below speed / in a dip, during a scoop
+  swing, while the blocker is closing and for 0.3 s after the close. It never runs before speed. **In MANUAL the held
+  ball 1 (resting on the stopped kicker under the flywheel) WILL LAUNCH as soon as the flywheel reaches speed - with no
+  button and the blocker closed (the coach accepts this; aim before pressing X).**
+* **RB TAP = SHOOT ALL** (flywheel ON; a press held from before X counts as a tap): the existing safe sequence
+  (`ManualFeed`): indexer back-off 0.15 s -> blocker RETRACT, 0.4 s dwell -> indexer at the feed power 0.8 - only while
+  the flywheel is at speed (it pauses in every dip and resumes). It feeds by itself, nothing held, until STACK EMPTY:
+  the indexer moved (nipToKicker + 1) ball pitches (~970 ticks, as RED / BLUE) beyond its highest position since the
+  last dip, or 1.5 s of feeding time without a dip (no / dead encoder), or the hard cap of 8 s with the blocker out.
+  Then the feed stops first and the blocker closes once the feed has been still 0.3 s (a dip or indexer motion
+  restarts that wait, at most 1.0 s), then 0.3 s settle. **RB again or B = stop** (same safe close; B also turns the
+  flywheel off). LB held during a volley pauses the feed. No shot starts while the scoop swings or within 0.3 s of a
+  close.
+* **RB hold with the flywheel OFF** (or with no shooter / kicker / blocker) = store exactly as before (indexer IN 0.4,
+  blocker closed, it never opens). The press that stops a volley stores nothing until RB is released.
+
+Turret by hand: 0.25 power, only +-120 deg from where it was
 at INIT; a D-pad press used for the turret stays the turret's until released (letting go of BACK first does not
 drive); after the blocker closes the indexer waits 0.3 s (`ManualFeed.CLOSE_S`); no shot starts while the scoop
 swings; > 2 A for 0.25 s = trip (only Y clears it); moving it cancels the carried turret zero. Scoop: PWM off
@@ -264,12 +284,14 @@ zeroed, no pose (HOLD B 1.5 s on the start mark)", "B -> AIM OFF, flywheel off, 
 | HOLD L3 | slow drive (35 %) while held |
 | RT (hold) | rollers IN |
 | LT (hold) | rollers OUT (reverse) |
-| RB (hold) | indexer IN - flywheel on or off: stores balls behind the closed blocker; when the blocker is open it feeds the kicker (= shoots) and runs the rollers IN gently for 0.3 s after the opening / each ball (a ball left in their grip comes in too). Stores also with no turret / an unzeroed turret / a turret fault that voids the zero (unknown angle); holds when the turret angle is KNOWN (zeroed; also with a CURRENT fault, whose zero stays trusted) to be outside the LOAD RANGE (90..270); stops by itself on a packed stack (rests 0.3 s, tries again) |
+| RB (hold) | indexer IN - stores balls behind the closed blocker (aim off / flywheel off, or while SHOOT ALL waits for the gate). Stores also with no turret / an unzeroed turret / a turret fault that voids the zero (unknown angle); holds when the turret angle is KNOWN (zeroed; also with a CURRENT fault, whose zero stays trusted) to be outside the LOAD RANGE (90..270); stops by itself on a packed stack (rests 0.3 s, tries again). A held press counts as an RB TAP once the flywheel comes on |
+| **RB TAP** (7 Dec) | **SHOOT ALL** (aim on, flywheel spinning): tapped before the gates pass it waits; once the blocker is open (it opens BY ITSELF when every gate below passes) the indexer feeds by itself - nothing held - and runs the rollers IN gently for 0.3 s after the opening / each ball (a ball left in their grip comes in too), until STACK EMPTY (then the blocker closes, no reopen until RB / X again). A lost gate or a dip pauses it (the blocker closes after 1.0 s of pause and reopens by itself when the gates pass again: the volley goes on). Ends also on FEED STUCK / BLOCKER? / back-off fault, an indexer / shooter fault, aim off, or the hard cap `volleyMaxS` = 8 s of blocker-out time (then closed until RB / X). **RB again = stop** (feed stops first, the blocker closes when still; stays closed until RB / X) |
+| kicker (no button, 7 Dec) | runs BY ITSELF while the blocker is OPEN and every gate passes (aimed, in range, flywheel ready for the current target with a settled dip baseline, slow, LOAD RANGE ...); stops in the same loop when any gate is lost, in a dip, during a scoop swing, on any fault / interlock. A ball is never launched unaimed in RED / BLUE |
 | LB (hold) | indexer OUT (only while the blocker is closed and settled) |
 | D-pad (hold) | **FULL speed**, FIELD-centric (up = away from the driver; robot-centric while the pose is unhealthy); sticks ignored while held; release = 0 power (BRAKE) and the sticks must go back to neutral before they drive again |
 | A | scoop OUT / IN, one press, also while driving (the robot starts with it IN: first press = OUT). OUT refused while RB / LB / RT is held; any move refused while the blocker is not closed. "Balls may be inside" is only shown on the line (6 Dec: it could only be cleared by a STACK EMPTY of the shooting path, so the scoop was locked with no turret / shooter). PWM off `SCOOP_PWM_OFF_S` (1.0 s) after OUT (it rests on the stop); IN keeps holding. On the command loop and during the swing the indexer and the rollers are off |
-| **X** | **AIM MODE ON**: flywheel to the shot-table RPM for the distance from the pose; the turret tracks the target CELL from the pose (no tag needed), also while driving. The blocker opens BY ITSELF only when every gate below passes - then the kicker runs and RB shoots |
-| **B** (tap) | the PRESS = **AIM MODE OFF** (the turret holds where it is); RELEASED within 0.4 s = turret HOME + clear faults (as Y, but never a turret CURRENT fault - only Y re-powers the turret). A longer press is only the pose-reset hold below. blocker closes (kicker + indexer stop first, BLOCK once still), the flywheel keeps its RPM until BLOCKED (a ball on the coasting kicker gets a real shot and its dip is seen), then 0; HOME = the alignment mark (180, straight back) |
+| **X** | **AIM MODE ON**: flywheel to the shot-table RPM for the distance from the pose; the turret tracks the target CELL from the pose (no tag needed), also while driving. The blocker opens BY ITSELF only when every gate below passes - then the kicker runs by itself and an RB TAP shoots all |
+| **B** (tap) | the PRESS = **AIM MODE OFF** (the turret holds where it is) and stops SHOOT ALL; RELEASED within 0.4 s = turret HOME + clear faults (as Y, but never a turret CURRENT fault - only Y re-powers the turret). A longer press is only the pose-reset hold below. blocker closes (kicker + indexer stop first, BLOCK once still), the flywheel keeps its RPM until BLOCKED (a ball on the coasting kicker gets a real shot and its dip is seen), then 0; HOME = the alignment mark (180, straight back) |
 | **HOLD B 1.5 s** (robot still, no other button) | **RESET POSE**: the robot is on the start mark (the turret stays where it is; tap B = home). "Still" = Pinpoint speed <= 2 in/s AND turn rate <= 10 deg/s, each measured whenever the Pinpoint gives a number (also with the pose not set); without one: sticks idle 0.5 s |
 | **START** (tap, released within 1 s, no other button) | **target CELL AUDIENCE <-> REAR** (the driver selects the UP CELL after a TIP; the robot does not sense it). Held longer = nothing (no accidental switch); START + A / B = Driver Station chords |
 | Y | clear faults (later: automatic FLOWER pickup - no other job on Y): not while the blocker is open or RT / LT / RB / LB is held, at most every 2 s; turret CURRENT fault: only with a trusted zero, max 2 per run; ENCODER / LIMIT / JUMP: pit only |
@@ -286,7 +308,8 @@ beyond the table / OUT OF TURRET RANGE / TURRET outside 90..270). NOTE: with the
 each CELL opening is shootable (`DriverMapPedroAimTest` grid: 27-29 of 1356 poses per CELL "as they are"; most others
 fail the 35 deg off-axis gate - drive into the cone in front of the opening).
 
-Details:
+Details (7 Dec: below, "RB feeding with the blocker open" = the SHOOT ALL feed started by an RB tap; RB HELD only
+stores while the blocker is closed):
 
 * Blocker sequence (as `BlockerSequence`, with manual feeding): indexer back-off (40 ticks, 0.5 s timeout = BLOCKER
   fault), readiness checked again (fails = BLOCKED, still backed off: the next try skips the back-off - the stack never
@@ -428,7 +451,7 @@ Details:
   may be inside" stays until the fault is cleared (Y) and a clean window has completed. Working again = credit restarts,
   maybe loaded. All of this is judged BEFORE the scoop's A press of the same loop.
   STACK EMPTY has no time bound: a free-running empty indexer covers its distance in ~2 s, one that does not move
-  trips FEED STUCK. Short RB taps (each release restarts the 1 s window) do NOT trip FEED STUCK either - the blocker then stays open until a gate, B or the pause grace closes it. "Ball at the kicker"
+  trips FEED STUCK. Short RB taps (each release restarts the 1 s window) do NOT trip FEED STUCK either - the blocker then stays open until a gate, B or the pause grace closes it (7 Dec: an RB tap now starts / stops SHOOT ALL; LB held pauses its feed). "Ball at the kicker"
   (from a storage stall) is dropped once the stack goes more than 5 ticks past that stall place without a back-off
   (the stall was not at the kicker); Y does not clear it. Tested with indexer spin-up 0.1 / 0.25 / 0.35 s and a
   reading one / two loops old; the sim's rollers run at 87 % speed with a spin-up lag, 3 % speed / 0.05 A current
@@ -471,7 +494,11 @@ Details:
 * Tests: `DriverMapLogicTest` (each button / rule), `DriverMapSimTest` (simulated matches with coasting kicker /
   indexer, a one-loop-old indexer encoder and a spinning-up indexer motor - on for every DriverMap test; shots judged from the flywheel RPM at release via the inverse shot table and the ball's real path from a
   moving robot, not from the solver), `DriverMapPedroAimTest` (literal CELL coordinates; 11 x 11 positions x 12
-  headings per alliance and CELL vs a hand calculation; still and moving end-to-end shots).
+  headings per alliance and CELL vs a hand calculation; still and moving end-to-end shots), `DriverMapShootAllTest`
+  (7 Dec: kicker only with the gate open + every gate; RB tap shoots 1 / 2 / 3 / 4 balls with nothing held, both
+  alliances; RB again / B stop; dip / aim-loss pause and resume; RB with the flywheel off only stores; scoop swing;
+  hard cap and FEED STUCK end the volley). MANUAL: `ManualLogicTest`, `ManualSimTest` (SimRobot with ball 1 resting on
+  the kicker: it launches at speed with no button; RB tap shoots 1-4; RB again / B stop; dip pauses), `ManualFeedTest`.
 
 ### Old map (`TeleOpLogic`, set `USE_DRIVER_MAP = false`)
 

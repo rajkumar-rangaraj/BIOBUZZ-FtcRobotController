@@ -24,7 +24,7 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Shooter;
  * <p>
  * Kept protections only: turret within +-{@value ManualLogic#TURRET_RANGE_DEG} deg of where it was at INIT (the cable
  * loop) and a turret current cut-off; indexer / roller stall guards; the shooter guard; the blocker never closes on a
- * moving feed.
+ * moving feed. 7 Dec: the kicker runs by itself whenever the flywheel is at speed; RB tap = SHOOT ALL.
  */
 @TeleOp(name = "LR1 TeleOp MANUAL (backup)", group = "LR1")
 public class LR1TeleOpManual extends LinearOpMode {
@@ -106,6 +106,8 @@ public class LR1TeleOpManual extends LinearOpMode {
             in.shooterRpm = shooter.rpm();
             in.shooterFault = shooter.faulted() ? shooter.faultReason() : null;
             in.indexerFault = indexer.jammed() ? "INDEXER JAM: " + indexer.guard.lastReason() : null;
+            in.idxTicks = indexer.ticks();                  // SHOOT ALL: STACK EMPTY by forward travel
+            in.idxVel = indexer.vel();
             in.rollerFault = rollers.jammed() ? "ROLLER JAM: " + rollers.guard.lastReason() : null;
             double turretAmps = readTurretAmps ? LR1Hardware.amps(hw.turret) : Double.NaN;
 
@@ -182,7 +184,9 @@ public class LR1TeleOpManual extends LinearOpMode {
                 telemetry.addData("Flywheel", "%s  %s %.0f RPM (R3 = next)  now %.0f  %s",
                         logic.flywheelOn() ? "ON" : "off", ManualLogic.PRESET_NAMES[p], ManualLogic.RPM_PRESETS[p],
                         shooter.rpm(), logic.atSpeed() ? "READY" : "");
-                telemetry.addData("Feed", "%s", logic.feed.state());
+                telemetry.addData("Feed", "%s  %s  kicker %s  shots %d", logic.feed.state(),
+                        logic.volley() ? "SHOOT ALL (RB / B = stop)" : "RB tap = SHOOT ALL",
+                        logic.kickerOn() ? "ON" : "off", logic.shots());
                 telemetry.addData("Turret", "%+.0f deg from INIT (limit +-%.0f; HOLD BACK + D-pad left/right)",
                         in.turretDeg, ManualLogic.TURRET_RANGE_DEG);
                 telemetry.addData("Indexer / rollers", "%s / %s", indexer.jammed() ? "JAM (Y / B clears)" : "ok",

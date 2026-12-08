@@ -163,7 +163,7 @@ class SimRobot {
             kickerOffT = t;
         }
         retracted = o.blockerRetract;
-        if (o.kicker != 0 && (!retracted || t - retractSince < LR1Config.BLOCKER_DWELL_S - 1e-9)) {
+        if (o.kicker != 0 && !ball1OnKicker && (!retracted || t - retractSince < LR1Config.BLOCKER_DWELL_S - 1e-9)) {
             violations.add(String.format("t=%.2f kicker before the blocker dwell", t));
         }
         if (o.kicker != 0 && !ready && rpm < rpmTarget * 0.9) {
@@ -301,7 +301,7 @@ class SimRobot {
             balls.add(0.0);
             edgeStepUntil = t + 0.10;
         }
-        boolean kicking = (o.kicker != 0 || (coast && kickerMoving())) && retracted && !blockerStuck;
+        boolean kicking = (o.kicker != 0 || (coast && kickerMoving())) && (retracted || ball1OnKicker) && !blockerStuck;
         boolean moved = moveBalls(ds, kicking);
         boolean stalled = (sent > 0 && !balls.isEmpty() && !moved) || (sent == 0 && !moved && !balls.isEmpty());
         if (jam) {
@@ -349,9 +349,12 @@ class SimRobot {
     private boolean moveBalls(double ds, boolean kicking) {
         boolean moved = false;
         double limit = kicking ? Double.MAX_VALUE : topMm();
+        // MANUAL geometry: with the blocker closed its pin holds every ball not already past it one pitch below the top
+        double pin = ball1OnKicker && !retracted ? topMm() - cfg.ballPitchMm : Double.MAX_VALUE;
         for (int i = 0; i < balls.size(); i++) {
             double s = balls.get(i);
-            double n = ds >= 0 ? Math.min(s + ds, limit) : Math.max(0, s + ds);
+            double lim = s <= pin + 1e-6 ? Math.min(limit, pin) : limit;
+            double n = ds >= 0 ? Math.min(s + ds, lim) : Math.max(0, s + ds);
             if (Math.abs(n - s) > 1e-9) {
                 moved = true;
             }
@@ -382,6 +385,12 @@ class SimRobot {
     boolean kickerOn = false;
     /** the blocker pin does not move (servo / linkage failure): nothing passes */
     boolean blockerStuck = false;
+    /**
+     * MANUAL (coach 7 Dec): the top ball rests ON the kicker past the blocker pin - a kicker running at speed launches it
+     * even with the blocker closed; the closed pin holds the next ball one pitch lower. The kicker may then run with the
+     * blocker closed (no "kicker before the dwell" violation)
+     */
+    boolean ball1OnKicker = false;
     /** the rollers' MotorGuard (default rules) and what it really sent last step */
     final MotorGuard rollerGuard = new MotorGuard();
     double rollerSent = 0;

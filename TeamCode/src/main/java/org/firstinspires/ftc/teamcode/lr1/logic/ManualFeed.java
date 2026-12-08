@@ -1,9 +1,11 @@
 package org.firstinspires.ftc.teamcode.lr1.logic;
 
 /**
- * Backup (manual) TeleOp feed sequence: hold SHOOT -> indexer backs off the stack -> blocker RETRACT -> dwell ->
- * indexer + kicker feed while the flywheel is up to speed. Release -> feed stops at once, the blocker closes once
+ * Backup (manual) TeleOp feed sequence: SHOOT -> indexer backs off the stack -> blocker RETRACT -> dwell ->
+ * indexer feeds while the flywheel is up to speed. SHOOT off -> feed stops at once, the blocker closes once
  * kicker and indexer have been still for {@link #CLOSE_S}. No ball counting, no aim / pose checks. Pure Java.
+ * 7 Dec: ManualLogic latches SHOOT for a whole volley (RB tap = SHOOT ALL) and owns the kicker (it runs whenever the
+ * flywheel is at speed, never in CLOSING); {@link #kicker} is only this sequence's own view.
  */
 public class ManualFeed {
     public enum State { IDLE, BACKOFF, OPEN, FEED, CLOSING }
@@ -11,15 +13,20 @@ public class ManualFeed {
     public static final double BACKOFF_S = 0.15, DWELL_S = 0.40, CLOSE_S = 0.30;
 
     public double feedPower = 0.8, backoffPower = 0.2, kickerPower = 1.0;
+    /** CLOSING: feed movement (a ball out, the indexer turning) restarts the still clock at most this long (s) */
+    public double closeMaxS = 1.0;
 
     private State state = State.IDLE;
-    private double since = 0;
+    private double since = 0, closingT0 = 0;
 
     /** outputs of the last update */
     public double indexer, kicker;
     public boolean blockerRetract;
 
     private void go(State s, double t) {
+        if (s == State.CLOSING && state != State.CLOSING) {
+            closingT0 = t;
+        }
         state = s;
         since = t;
     }
@@ -29,6 +36,15 @@ public class ManualFeed {
      * @param flywheelOk flywheel on and at speed (feeding pauses while false)
      */
     public void update(double t, boolean shootHeld, boolean flywheelOk) {
+        update(t, shootHeld, flywheelOk, false);
+    }
+
+    /**
+     * @param feedMoving the feed is still seen moving (a ball just left / the indexer encoder turns): CLOSING keeps the
+     *                   blocker out until it has been still for CLOSE_S (at most closeMaxS after the close started -
+     *                   a dead encoder cannot hold it open)
+     */
+    public void update(double t, boolean shootHeld, boolean flywheelOk, boolean feedMoving) {
         double in = t - since;
         switch (state) {
             case IDLE:
@@ -58,8 +74,13 @@ public class ManualFeed {
             case CLOSING:
                 if (shootHeld) {
                     go(State.OPEN, t);
-                } else if (in >= CLOSE_S) {
-                    go(State.IDLE, t);
+                } else {
+                    if (feedMoving && t - closingT0 < closeMaxS) {
+                        since = t;                          // still moving: the still clock starts again
+                    }
+                    if (t - since >= CLOSE_S) {
+                        go(State.IDLE, t);
+                    }
                 }
                 break;
         }

@@ -35,6 +35,15 @@ public class ManualLogicTest {
         }
     }
 
+    /** RB released (if held), one loop pressed, released */
+    private void tapRb() {
+        in.rb = false;
+        step();
+        in.rb = true;
+        step();
+        in.rb = false;
+    }
+
     @Test
     public void rbStoresWithTheTurretHarnessUnpluggedAndSaysWhyItCannotShoot() {
         in.hasShooter = in.hasKicker = in.hasBlocker = in.hasTurret = false;
@@ -61,19 +70,149 @@ public class ManualLogicTest {
         assertEquals("stores meanwhile", ManualLogic.PACK_POWER, out.indexer, EPS);
         assertEquals(ManualFeed.State.IDLE, m.feed.state());
         assertTrue(m.lastButton(), m.lastButton().contains("shooter not connected?"));
-        in.shooterRpm = ManualLogic.RPM_PRESETS[0];          // at speed: SHOOT
-        run(0.1);
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];          // at speed: SHOOT ALL starts (RB held = a tap)
+        run(0.3);                                            // the speed settles (0.15 s), then the back-off
         assertTrue(out.indexer < 0 || out.blockerRetract);   // back-off, then the blocker opens
         run(0.6);
         assertEquals(ManualFeed.State.FEED, m.feed.state());
         assertTrue(out.kicker > 0 && out.indexer > 0 && out.blockerRetract);
-        assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> SHOOT: feeding"));
+        assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> SHOOT ALL: feeding"));
         in.rb = false;
         in.b = true;                                         // B: flywheel off + clear faults
         step();
         assertEquals(0, out.shooterRpm, EPS);
         assertTrue(out.clearFaults);
         assertEquals(0, out.kicker, EPS);
+    }
+
+    @Test
+    public void rbHeldWithTheFlywheelOffStoresAndNeverOpensTheBlocker() {
+        in.shooterRpm = 0;
+        in.rb = true;
+        for (int i = 0; i < 150; i++) {
+            step();
+            assertEquals(ManualLogic.PACK_POWER, out.indexer, EPS);
+            assertFalse(out.blockerRetract);
+            assertEquals(0, out.kicker, EPS);
+        }
+        assertFalse(m.volley());
+        assertEquals(ManualFeed.State.IDLE, m.feed.state());
+        assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> indexer IN (store) - X = flywheel ON, then tap RB"));
+    }
+
+    @Test
+    public void theKickerRunsByItselfOnlyAtSpeedAndStopsInADipOrADrop() {
+        in.x = true;
+        step();
+        in.x = false;
+        double target = ManualLogic.RPM_PRESETS[0];
+        in.shooterRpm = 0.9 * target;
+        run(1.0);
+        assertEquals("below speed", 0, out.kicker, EPS);
+        in.shooterRpm = target;
+        step();
+        assertEquals("never before the speed has settled", 0, out.kicker, EPS);
+        run(0.3);
+        assertTrue("by itself, no button", out.kicker > 0);
+        assertFalse(out.blockerRetract);
+        assertEquals(0, out.indexer, EPS);
+        in.shooterRpm = 0.93 * target;                       // a drop out of the band
+        step();
+        assertEquals(0, out.kicker, EPS);
+        in.shooterRpm = target;
+        run(0.3);
+        assertTrue("resumes", out.kicker > 0);
+        in.a = true;                                         // scoop swing: kicker off
+        step();
+        in.a = false;
+        assertEquals(0, out.kicker, EPS);
+        run(0.2);
+        assertEquals(0, out.kicker, EPS);
+    }
+
+    @Test
+    public void rbTapRunsTheVolleyByItselfUntilNoBallComesThenCloses() {
+        in.x = true;
+        step();
+        in.x = false;
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        run(0.3);
+        tapRb();
+        assertTrue(m.volley());
+        assertTrue(m.lastButton(), m.lastButton().contains("RB again / B = stop"));
+        run(1.0);
+        assertEquals("feeds with nothing held", ManualFeed.State.FEED, m.feed.state());
+        assertTrue(out.indexer > 0 && out.kicker > 0 && out.blockerRetract);
+        // no encoder, no dip: STACK EMPTY after NO_DIP_FEED_S of feeding, then the blocker closes
+        assertTrue(runUntilIdle(4));
+        assertFalse(m.volley());
+        assertTrue(m.volleyEnd(), m.volleyEnd().startsWith("STACK EMPTY"));
+        assertFalse(out.blockerRetract);
+        assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> SHOOT ALL ended: STACK EMPTY"));
+    }
+
+    @Test
+    public void theVolleyEndsByIndexerTravelWithTheEncoder() {
+        in.x = true;
+        step();
+        in.x = false;
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        in.idxTicks = 0;
+        run(0.3);
+        tapRb();
+        double start = t;
+        while (m.volley() && t - start < 4) {
+            if (out.indexer > 0) {
+                in.idxTicks += 40;                           // the indexer moves, no ball leaves
+            }
+            step();
+        }
+        assertEquals("STACK EMPTY", m.volleyEnd());
+        assertTrue("well before the no-dip timeout", t - start < 0.7 + ManualLogic.NO_DIP_FEED_S);
+    }
+
+    @Test
+    public void aVolleyPausedBelowSpeedEndsAtTheHardCapAndBStopsOne() {
+        in.x = true;
+        step();
+        in.x = false;
+        double target = ManualLogic.RPM_PRESETS[0];
+        in.shooterRpm = target;
+        run(0.3);
+        tapRb();
+        run(0.8);
+        assertEquals(ManualFeed.State.FEED, m.feed.state());
+        in.shooterRpm = 0.9 * target;                        // a weak flywheel: the feed pauses, nothing counts
+        run(1.0);
+        assertEquals(0, out.indexer, EPS);
+        assertEquals(0, out.kicker, EPS);
+        assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> SHOOT ALL paused: flywheel"));
+        assertTrue(runUntilIdle(ManualLogic.VOLLEY_MAX_S));
+        assertTrue(m.volleyEnd(), m.volleyEnd().startsWith("max time"));
+        // B stops a running one
+        in.shooterRpm = target;
+        run(0.5);
+        tapRb();
+        run(0.8);
+        assertTrue(m.feed.state() != ManualFeed.State.IDLE);
+        in.b = true;
+        step();
+        in.b = false;
+        assertFalse(m.volley());
+        assertEquals(0, out.kicker, EPS);
+        assertEquals(0, out.indexer, EPS);
+        assertTrue(runUntilIdle(1));
+        assertEquals("stopped by B", m.volleyEnd());
+    }
+
+    private boolean runUntilIdle(double maxS) {
+        for (int i = 0; i < Math.round(maxS / 0.02) + 5; i++) {
+            step();
+            if (!m.volley() && m.feed.state() == ManualFeed.State.IDLE) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Test
@@ -161,7 +300,7 @@ public class ManualLogicTest {
         in.rb = true;
         run(1.0);
         assertEquals(ManualFeed.State.FEED, m.feed.state());
-        in.rb = false;
+        tapRb();                                             // 7 Dec: RB again = stop SHOOT ALL
         in.lb = true;                                        // LB held through the close
         double closeT = Double.NaN;
         for (int i = 0; i < 60; i++) {
@@ -207,13 +346,13 @@ public class ManualLogicTest {
         in.rb = true;
         run(1.0);
         assertEquals(ManualFeed.State.FEED, m.feed.state());
-        in.rb = false;
+        tapRb();                                             // stop SHOOT ALL
         for (int i = 0; i < 40 && out.blockerRetract; i++) {
             step();
         }
         assertFalse("close commanded", out.blockerRetract);
         double closeT = t - 0.02;
-        in.rb = true;                                        // re-pressed 20 ms after the close command
+        in.rb = true;                                        // re-pressed 20 ms after the close: a new SHOOT ALL
         while (t - closeT < ManualFeed.CLOSE_S - 0.02 - EPS) {
             step();
             assertEquals(ManualFeed.State.IDLE, m.feed.state());
@@ -232,7 +371,7 @@ public class ManualLogicTest {
         in.shooterRpm = ManualLogic.RPM_PRESETS[0];
         in.rb = true;
         run(1.0);
-        in.rb = false;
+        tapRb();
         for (int i = 0; i < 40 && out.blockerRetract; i++) {
             step();
         }

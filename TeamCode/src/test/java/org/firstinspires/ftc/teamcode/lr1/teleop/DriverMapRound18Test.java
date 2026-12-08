@@ -100,6 +100,7 @@ public class DriverMapRound18Test {
         s.in.rb = true;
         s.run(0.04);
         s.in.rb = false;
+        s.in.lb = true;                                      // 7 Dec: LB pauses SHOOT ALL (an RB release no longer does)
         s.run(0.3);
         assertTrue(done[0]);
         assertTrue(s.logic.stackMaybeLoaded());

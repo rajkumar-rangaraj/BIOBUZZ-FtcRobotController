@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.lr1.teleop;
 
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+import org.firstinspires.ftc.teamcode.lr1.logic.DipDetector;
 import org.firstinspires.ftc.teamcode.lr1.logic.ManualFeed;
 
 import java.util.Locale;
@@ -13,11 +14,16 @@ import java.util.Locale;
  * left stick / right stick X    drive (always ROBOT-centric: stick up = robot front) / turn; HOLD L3 = slow
  * D-pad (hold)                  FULL speed; release = stop (sticks drive again from neutral)
  * RT / LT (hold)                intake IN / OUT
- * RB (hold)                     indexer IN (store) - and SHOOT once the flywheel is ON and at speed (back-off, blocker
- *                               opens, indexer + kicker feed while at speed; release = stop, blocker closes)
+ * RB (hold, flywheel OFF)       indexer IN (store, blocker closed)
+ * RB TAP (flywheel ON)          7 Dec: SHOOT ALL - back-off, blocker opens, the indexer feeds by itself (pausing while
+ *                               the flywheel is out of its band) until the stack is empty (dips + forward travel / no
+ *                               ball for {@value #NO_DIP_FEED_S} s of feeding / {@value #VOLLEY_MAX_S} s cap), then the
+ *                               blocker closes. RB again or B = stop. A press held from before X counts as a tap
+ * KICKER                        7 Dec: runs BY ITSELF whenever the flywheel is at speed (>= 95 %, settled, not
+ *                               recovering from a dip) - no button; a ball resting on it (held ball 1) launches then
  * LB (hold)                     indexer OUT
  * X                             flywheel ON at the selected preset (the turret stays where it is)
- * B                             flywheel OFF + turret stop + clear faults
+ * B                             flywheel OFF + turret stop + clear faults (and stops SHOOT ALL)
  * A                             scoop OUT / IN (one press; the first press = OUT)
  * Y                             clear faults
  * MANUAL only:  R3              RPM preset NEAR -> MID -> FAR -> NEAR
@@ -34,9 +40,21 @@ public class ManualLogic {
     public static final double FLYWHEEL_OK_FRACTION = 0.95;
     /** the flywheel counts as "not turning" (shooter not connected?) after this long below 10 % of its target */
     public static final double FLYWHEEL_DEAD_S = 2.0;
+    /** SHOOT ALL: the blocker is out at most this long per volley (hard cap, s) */
+    public static final double VOLLEY_MAX_S = 8.0;
+    /** SHOOT ALL: this much FEEDING time (indexer pushing, flywheel at speed) without a dip = the stack is empty */
+    public static final double NO_DIP_FEED_S = 1.5;
+    /** after a dip the kicker waits for the speed to come back (DipDetector re-armed), at most this long (s) */
+    public static final double DIP_RECOVER_MAX_S = 1.0;
 
     public final TeleOpConfig cfg;
     public final ManualFeed feed = new ManualFeed();
+    private final DipDetector dips = new DipDetector();
+    private boolean volley = false, rbStart = false, rbNoStore = false, kickOk = false, volleyEndPending = false;
+    private double volleyRunS = 0, noDipFeedS = 0, emptyTicks = 0, emptyMax = Double.NaN, dipT = -1e9;
+    private double lastKicker = 0, lastT = Double.NaN;
+    private int shots = 0;
+    private String volleyEnd = null;
     public final ScoopControl scoop;
     private final TeleOpLogic.Outputs out = new TeleOpLogic.Outputs();
     private TeleOpLogic.Inputs last = null;
@@ -53,6 +71,8 @@ public class ManualLogic {
         this.scoop = new ScoopControl(cfg);
         scoop.doublePress = false;
         scoop.assumeStowed();
+        dips.bandFrac = 1 - FLYWHEEL_OK_FRACTION;          // "settled" = MANUAL's at-speed band
+        dips.bandAbs = 0;
     }
 
     /**
@@ -93,7 +113,25 @@ public class ManualLogic {
         if (live && pressed(in.b, last.b)) {
             flywheelOn = false;
             o.rumbleMs = 150;
+            if (volley) {
+                endVolley("stopped by B");
+            }
             button("B", "flywheel OFF, turret stop, " + clearFaults(o, false));
+        }
+        // 7 Dec: RB TAP = SHOOT ALL with the flywheel on; RB again = stop (the stop press stores nothing either)
+        if (live && pressed(in.rb, last.rb)) {
+            if (volley) {
+                endVolley("stopped by RB");
+                rbNoStore = true;
+                o.rumbleMs = 150;
+            } else {
+                rbStart = true;
+                volleyEnd = null;
+            }
+        }
+        if (!in.rb) {
+            rbStart = false;
+            rbNoStore = false;
         }
         if (live && pressed(in.y, last.y)) {
             button("Y", clearFaults(o, true));
@@ -149,6 +187,20 @@ public class ManualLogic {
             flyLowSince = Double.NaN;
         }
         boolean flywheelDead = !Double.isNaN(flyLowSince) && t - flyLowSince >= FLYWHEEL_DEAD_S;
+        // a ball out = a credible dip while the kicker ran; the kicker waits for the speed to come back after it
+        double rawDt = Double.isNaN(lastT) ? 0 : Math.max(0, t - lastT);
+        lastT = t;
+        boolean dip = dips.update(t, in.shooterRpm, lastKicker != 0, target > 0 ? target : Double.NaN) && target > 0;
+        if (dip) {
+            shots++;
+            dipT = t;
+            noDipFeedS = 0;
+            emptyTicks = 0;
+            emptyMax = Double.NaN;
+        }
+        boolean recovered = dips.armed() || t - dipT >= DIP_RECOVER_MAX_S;
+        // KICKER (7 Dec): by itself whenever the flywheel is at speed and settled - never before, not in a dip
+        kickOk = canShoot && atSpeed && dips.baselineValid() && !dip && recovered;
 
         // ---------- scoop (A; not while RB / LB / RT is held for a deploy, not while the blocker is out) ----------
         ScoopControl.Cmd adv = scoop.advance(t);
@@ -170,14 +222,37 @@ public class ManualLogic {
         boolean scoopBusy = scoop.moving() || o.scoop == ScoopControl.Cmd.DEPLOY || o.scoop == ScoopControl.Cmd.STOW;
 
         // ---------- feed / shoot (kicker + indexer FIRST, blocker LAST - the OpMode's write order) ----------
-        // RB: SHOOT once the flywheel is ON and at speed (then it keeps going, pausing while the speed is low); before
-        // that, and with no shooter / kicker / blocker, RB stores (indexer IN, blocker closed)
+        // SHOOT ALL: an RB press with the flywheel ON (also one held from before X) starts a volley; the feed sequence
+        // starts once the flywheel is at speed and runs by itself until the stack is empty / RB again / B / a fault /
+        // the cap. Flywheel OFF (or no shooter / kicker / blocker): RB stores (indexer IN, blocker closed).
         // (a new shoot sequence never starts while the scoop swings; the scoop itself refuses while the feed runs)
         // ... nor while the blocker is still getting down after a close (no reopen within CLOSE_S of the close command)
+        if (rbStart && rb && !lb && flywheelOn && canShoot && !volley) {
+            volley = true;
+            rbStart = false;
+            volleyRunS = 0;
+            noDipFeedS = 0;
+            emptyTicks = 0;
+            emptyMax = Double.NaN;
+            volleyEnd = null;
+            o.rumbleMs = Math.max(o.rumbleMs, 100);
+        }
+        if (volley && !flywheelOn) {
+            endVolley("flywheel off");
+        } else if (volley && !canShoot) {
+            endVolley("can't shoot (fault / not configured)");
+        } else if (volley && feed.state() == ManualFeed.State.FEED && emptyTicks >= emptyTravelTicks()) {
+            endVolley("STACK EMPTY");
+        } else if (volley && feed.state() == ManualFeed.State.FEED && noDipFeedS >= NO_DIP_FEED_S) {
+            endVolley(String.format(Locale.US, "STACK EMPTY (no ball for %.1f s of feeding)", NO_DIP_FEED_S));
+        } else if (volley && volleyRunS >= VOLLEY_MAX_S) {
+            endVolley(String.format(Locale.US, "max time %.0f s", VOLLEY_MAX_S));
+        }
         boolean settlingBefore = t - closedT < ManualFeed.CLOSE_S;
-        boolean shootHeld = rb && !lb && flywheelOn && canShoot
-                && (feed.state() != ManualFeed.State.IDLE || (atSpeed && !scoopBusy && !settlingBefore));
-        feed.update(t, shootHeld, atSpeed);
+        boolean shootHeld = volley
+                && (feed.state() != ManualFeed.State.IDLE || (kickOk && !scoopBusy && !settlingBefore));
+        boolean feedMoving = dip || (Double.isFinite(in.idxVel) && Math.abs(in.idxVel) >= cfg.packStallTicksPerS);
+        feed.update(t, shootHeld, kickOk && !lb, feedMoving);
         // the blocker was just commanded closed: no indexer either way until it has had CLOSE_S to get down
         if (lastRetract && !feed.blockerRetract) {
             closedT = t;                                    // provisional: blockerWritten() moves it to the real write
@@ -187,7 +262,7 @@ public class ManualLogic {
         boolean blockerSettling = t - closedT < ManualFeed.CLOSE_S;
         double idx = feed.indexer;
         if (feed.state() == ManualFeed.State.IDLE) {
-            idx = blockerSettling ? 0 : rb && !lb ? PACK_POWER : lb && !rb ? -UNJAM_POWER : 0;
+            idx = blockerSettling ? 0 : rb && !lb && !rbNoStore ? PACK_POWER : lb && !rb ? -UNJAM_POWER : 0;
         }
         boolean idxOk = in.hasIndexer && in.indexerFault == null;
         if (!idxOk || scoopBusy) {
@@ -195,8 +270,27 @@ public class ManualLogic {
         }
         o.indexer = idx;
         o.readIndexerAmps = idx != 0;
-        o.kicker = in.hasKicker && !scoopBusy ? feed.kicker : 0;
+        // the kicker stops for the whole CLOSING and the settle after it (the blocker never moves on a moving kicker)
+        o.kicker = kickOk && !scoopBusy && feed.state() != ManualFeed.State.CLOSING && !blockerSettling
+                ? feed.kickerPower : 0;
         o.blockerRetract = feed.blockerRetract;
+        // the volley's clocks: the cap counts while the blocker is going out / out; STACK EMPTY by forward indexer
+        // travel beyond the highest position since the last dip (rocking adds nothing), or by feeding time
+        if (volley && feed.state() != ManualFeed.State.IDLE && feed.state() != ManualFeed.State.CLOSING) {
+            volleyRunS += rawDt;
+        }
+        if (volley && feed.state() == ManualFeed.State.FEED && idx > 0) {
+            noDipFeedS += rawDt;
+            if (Double.isFinite(in.idxTicks)) {
+                if (Double.isNaN(emptyMax)) {
+                    emptyMax = in.idxTicks;
+                } else if (in.idxTicks > emptyMax) {
+                    emptyTicks += in.idxTicks - emptyMax;
+                    emptyMax = in.idxTicks;
+                }
+            }
+        }
+        lastKicker = o.kicker;
 
         // ---------- collector ----------
         boolean rollersOk = in.hasRollers && in.rollerFault == null && !scoopBusy;
@@ -241,6 +335,7 @@ public class ManualLogic {
         if ("X".equals(btnKey) && flywheelOn) {
             btnText = "flywheel ON " + PRESET_NAMES[preset] + (!shooterOk ? " - can't spin: " + noShoot
                     : flywheelDead ? " - not turning (" + speed + "): shooter not connected?"
+                    : kickOk ? " - AT SPEED, kicker running (" + speed + ")"
                     : atSpeed ? " - READY (" + speed + ")" : " - spinning up (" + speed + ")");
         }
         // a held button rewrites the line only from its own press on (a later press of another button stays shown)
@@ -255,37 +350,9 @@ public class ManualLogic {
                     ? "can't: indexer JAM - release LB, tap Y or B" : scoopBusy ? "waits: scoop moving"
                     : idx < 0 ? "indexer OUT" : blockerSettling ? "waits: blocker just closed" : "waits: blocker closing");
         }
-        if (rb && ("RB".equals(btnKey) || !last.rb)) {
-            String s;
-            if (!in.hasIndexer) {
-                s = "can't: indexer not configured";
-            } else if (in.indexerFault != null) {
-                s = "can't: indexer JAM - release RB, tap Y or B";
-            } else if (scoopBusy) {
-                s = "waits: scoop moving";
-            } else if (lb) {
-                s = "RB + LB: nothing";
-            } else {
-                switch (feed.state()) {
-                    case BACKOFF:
-                    case OPEN:
-                        s = "SHOOT: blocker opening";
-                        break;
-                    case FEED:
-                        s = atSpeed ? "SHOOT: feeding" : "SHOOT paused: flywheel " + speed;
-                        break;
-                    case CLOSING:
-                        s = "waits: blocker closing";
-                        break;
-                    default:
-                        s = (blockerSettling ? "waits: blocker just closed" : "indexer IN (store)")
-                                + (!flywheelOn ? " - X = flywheel ON to shoot"
-                                : noShoot != null ? " - can't shoot: " + noShoot
-                                : flywheelDead ? " - can't shoot: flywheel not turning (" + speed
-                                + "): shooter not connected?" : " - shoots at speed (" + speed + ")");
-                }
-            }
-            button("RB", s);
+        if ((rb && !last.rb) || ("RB".equals(btnKey) && (rb || volley || volleyEndPending))) {
+            button("RB", rbText(in, lb, scoopBusy, blockerSettling, flywheelDead, noShoot, speed, idx));
+            volleyEndPending = false;
         }
 
         // ---------- warnings ----------
@@ -335,6 +402,62 @@ public class ManualLogic {
         btnText = text;
     }
 
+    /** SHOOT ALL ends: the feed closes the blocker next (feed outputs stop first, the blocker after CLOSE_S) */
+    private void endVolley(String why) {
+        volley = false;
+        rbStart = false;
+        volleyEnd = why;
+        volleyEndPending = true;
+    }
+
+    private String rbText(TeleOpLogic.Inputs in, boolean lb, boolean scoopBusy, boolean blockerSettling,
+                          boolean flywheelDead, String noShoot, String speed, double idx) {
+        if (!in.hasIndexer) {
+            return "can't: indexer not configured";
+        }
+        if (in.indexerFault != null) {
+            return "can't: indexer JAM - release RB, tap Y or B";
+        }
+        if (lb) {
+            return "RB + LB: nothing";
+        }
+        if (volley) {
+            String s;
+            switch (feed.state()) {
+                case BACKOFF:
+                case OPEN:
+                    s = "SHOOT ALL: blocker opening";
+                    break;
+                case FEED:
+                    s = idx > 0 ? "SHOOT ALL: feeding (" + shots + " shots)" : scoopBusy ? "SHOOT ALL paused: scoop moving"
+                            : "SHOOT ALL paused: flywheel " + speed;
+                    break;
+                case CLOSING:
+                    s = "SHOOT ALL: blocker closing";
+                    break;
+                default:
+                    s = "SHOOT ALL waits: " + (scoopBusy ? "scoop moving" : blockerSettling ? "blocker just closed"
+                            : flywheelDead ? "flywheel not turning (" + speed + "): shooter not connected?"
+                            : "flywheel " + speed) + (idx > 0 ? " (indexer IN meanwhile)" : "");
+                    break;
+            }
+            return s + " | RB again / B = stop";
+        }
+        if (volleyEnd != null) {
+            return "SHOOT ALL ended: " + volleyEnd + (feed.state() != ManualFeed.State.IDLE ? " - blocker closes" : "");
+        }
+        if (scoopBusy) {
+            return "waits: scoop moving";
+        }
+        if (feed.state() == ManualFeed.State.CLOSING) {
+            return "waits: blocker closing";
+        }
+        return (blockerSettling ? "waits: blocker just closed" : rbNoStore ? "indexer holds: release RB first"
+                : "indexer IN (store)") + (!flywheelOn ? " - X = flywheel ON, then tap RB = SHOOT ALL"
+                : noShoot != null ? " - can't shoot: " + noShoot
+                : flywheelDead ? " - can't shoot: flywheel not turning (" + speed + "): shooter not connected?" : "");
+    }
+
     /** what the driver last pressed and what it did / why it could not */
     public String lastButton() {
         return btnKey == null ? "none yet" : btnKey + " -> " + btnText;
@@ -346,6 +469,31 @@ public class ManualLogic {
 
     public boolean atSpeed() {
         return atSpeed;
+    }
+
+    /** the kicker may run now (flywheel at speed, settled, not recovering from a dip, shooting devices ok) */
+    public boolean kickerOn() {
+        return kickOk;
+    }
+
+    /** SHOOT ALL (RB tap) is running */
+    public boolean volley() {
+        return volley;
+    }
+
+    /** why the last SHOOT ALL ended (null = none since the last RB press) */
+    public String volleyEnd() {
+        return volleyEnd;
+    }
+
+    /** flywheel dips (balls out) counted */
+    public int shots() {
+        return shots;
+    }
+
+    /** STACK EMPTY distance: the whole nip -> kicker path plus one ball pitch, in indexer encoder ticks */
+    public double emptyTravelTicks() {
+        return (cfg.nipToKickerPitches + 1) * cfg.ballPitchMm * cfg.indexerTicksPerMm;
     }
 
     public int preset() {
@@ -365,7 +513,9 @@ public class ManualLogic {
         return new String[]{
                 "Same buttons as RED / BLUE:",
                 "LT intake OUT       RT intake IN",
-                "LB indexer OUT      RB indexer IN / SHOOT (flywheel at speed)",
+                "LB indexer OUT      RB hold = indexer IN (store, flywheel off)",
+                "RB TAP (flywheel ON) = SHOOT ALL until empty; RB again / B = stop",
+                "Kicker runs BY ITSELF at speed: a ball on it launches as soon as the flywheel is at speed",
                 "L stick drive (HOLD L3 = slow)   R stick turn   D-pad FULL speed",
                 "X flywheel ON   B flywheel OFF + clear faults   A scoop OUT / IN   Y clear faults",
                 "MANUAL only: R3 = RPM preset NEAR / MID / FAR",

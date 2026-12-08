@@ -7,23 +7,24 @@ import org.junit.Test;
 
 /** review round 7: one test per bug (each failed before its fix) */
 public class DriverMapRound7Test {
-    /** #1: RB tapped on a slow indexer (4-loop-old reading, 0.5 s spin-up): no false FEED STUCK, every ball fires */
+    /**
+     * #1: RB tapped on a slow indexer (4-loop-old reading, 0.5 s spin-up): no false FEED STUCK, every ball fires.
+     * 7 Dec: ONE tap (SHOOT ALL) now shoots the whole stack - repeated taps would stop / restart the volley
+     */
     @Test
     public void rbTapsOnASlowIndexerShootEverything() {
-        double[][] taps = {{0.15, 0.30}, {0.30, 0.30}};
+        double[][] taps = {{0.04, 0.30}, {0.30, 0.30}};
         for (double[] tap : taps) {
             DriverMapHarness s = new DriverMapHarness();
             s.sim.idxLagLoops = 4;
             s.sim.idxAccelTauS = 0.5;
             s.preload(3);
             s.tap("x");
-            String at = "taps " + tap[0] + " / " + tap[1];
-            for (int i = 0; i < 80 && s.sim.fired < 3 && s.logic.gateFault().isEmpty(); i++) {
-                s.in.rb = true;
-                s.run(tap[0]);
-                s.in.rb = false;
-                s.run(tap[1]);
-            }
+            String at = "tap " + tap[0];
+            s.in.rb = true;
+            s.run(tap[0]);
+            s.in.rb = false;
+            s.runUntil(10, () -> s.sim.fired >= 3 || !s.logic.gateFault().isEmpty());
             assertEquals(at + " " + s.gateLog, "", s.logic.gateFault());
             assertEquals(at + " " + s.gateLog, 3, s.sim.fired);
             assertTrue(s.sim.violations.toString(), s.sim.violations.isEmpty());

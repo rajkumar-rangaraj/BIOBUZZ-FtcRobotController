@@ -25,13 +25,15 @@ import java.util.Locale;
  * left stick / right stick X    drive + slide FIELD-centric (robot-centric while the pose is unhealthy) / turn
  * HOLD L3                       slow drive while held
  * RT / LT (hold)                rollers IN / OUT
- * RB / LB (hold)                indexer IN (storage behind the closed blocker - also with no / an unzeroed turret - or
- *                               feed when it is open = SHOOT) / OUT
+ * RB (hold) / LB (hold)         indexer IN (storage behind the closed blocker - also with no / an unzeroed turret) / OUT
+ * RB TAP (flywheel on)          7 Dec: SHOOT ALL - feeds by itself while the blocker is open (back-off, open, feed)
+ *                               until STACK EMPTY / a fault / {@link #volleyMaxS}; RB again or B = stop (blocker closes);
+ *                               a gate lost pauses it. A press held from before the flywheel came on counts as a tap
  * D-pad (hold)                  FULL speed, field-centric (up = away from the driver); sticks ignored; release = stop
  *                               (the sticks must go back to neutral before they drive again)
  * A                             scoop OUT / IN, one press (also while driving; the first press = OUT)
  * X                             AIM MODE ON: flywheel to the table RPM, turret tracks the CELL; the blocker opens by
- *                               itself when aimed + flywheel ready + every shot gate (kicker runs, RB shoots)
+ *                               itself when aimed + flywheel ready + every shot gate (the kicker runs by itself then)
  * B press                       AIM MODE OFF (blocker closes - feed still first; flywheel kept until BLOCKED, then
  *                               off); the turret holds where it is
  * B released within 0.4 s       turret HOME (180) + clear faults (never a turret CURRENT fault: only Y)
@@ -52,7 +54,7 @@ import java.util.Locale;
  *       for {@link #gateOkS} in a row, and not within {@link #closeStillS} after a BLOCK. Back-off first (ball 1 off
  *       the pin, 0.5 s timeout = FAULT; done once: while the stack is still backed off the next try skips it);
  *       readiness is checked again before RETRACT; the kicker waits for the blocker dwell;</li>
- *   <li>OPEN: the kicker runs (and RB feeds) only while all of that holds; a loss pauses the kicker and the indexer in
+ *   <li>OPEN: the kicker runs (and SHOOT ALL feeds) only while all of that holds; a loss pauses the kicker and the indexer in
  *       the same loop, the blocker stays open for at most {@link #pauseGraceS}, then closes. Pose / range / aim mode /
  *       interlock lost = close at once. A dip (DipDetector, as ShootControl) = a ball out. A ball known at the kicker
  *       (the stack stalled there during storage) must give a dip within {@link #firstDipS} of kicker-running time,
@@ -87,6 +89,8 @@ public class DriverMapLogic implements TeleOpBrain {
     public double closeMaxWaitS = 1.0;
     /** a ball known at the kicker must give a dip within this much kicker-RUNNING time (BlockerSequence.firstDipS) */
     public double firstDipS = 0.40;
+    /** RB tap = SHOOT ALL: hard cap on the time the blocker is out for one volley (s), then it stops and closes */
+    public double volleyMaxS = 8.0;
     /** RT: roller power IN (G407 load power) */
     public static final double DEFAULT_ROLLER_IN_POWER = 0.4;
     public double rollerInPower = DEFAULT_ROLLER_IN_POWER;
@@ -164,6 +168,12 @@ public class DriverMapLogic implements TeleOpBrain {
     private double turretHoldDeg = Double.NaN;
     private boolean ballAtTop = false, firstDipPending = false, emptyLatch = false, stackMaybe = true;
     private boolean lastRbFeed = false;
+    /** 7 Dec: SHOOT ALL (RB tap) is running; this RB press may still start one; a stopped volley keeps the gate shut */
+    private boolean volley = false, rbStart = false, stopLatch = false;
+    private double volleyRunS = 0;
+    /** why the last volley ended (null = none ended since the last RB press) */
+    private String volleyEnd = null;
+    private boolean volleyEndPending = false;
     // a hold control held when the TeleOp starts must be released first
     private boolean rtArmed, ltArmed, rbArmed, lbArmed, upArmed, downArmed, leftArmed, rightArmed;
     private double sticksIdleSince = Double.NaN, driveOffsetRad = 0, shooterRpmCmd = 0, turretTargetDeg = Double.NaN;
@@ -351,6 +361,10 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         if (live && pressed(in.b, last.b)) {
             emptyLatch = false;
+            stopLatch = false;
+            if (volley) {
+                endVolley("stopped by B");
+            }
             bWasAim = aimMode;
             bTap = true;
             bLong = false;
@@ -399,6 +413,7 @@ public class DriverMapLogic implements TeleOpBrain {
         // ---------- taps ----------
         if (live && pressed(in.x, last.x)) {
             emptyLatch = false;
+            stopLatch = false;
             if (!aimMode) {
                 aimMode = true;
                 aimGate.reset();
@@ -407,8 +422,23 @@ public class DriverMapLogic implements TeleOpBrain {
             turretHoldDeg = Double.NaN;
             button("X", "AIM ON");                          // the reason it cannot aim is added every loop
         }
+        // 7 Dec: RB TAP = SHOOT ALL with the flywheel on; RB again = stop (the stop press stores nothing either)
         if (live && pressed(in.rb, last.rb) && rbArmed) {
-            emptyLatch = false;
+            if (volley) {
+                endVolley("stopped by RB");
+                stopLatch = true;                           // the blocker closes, no reopen until RB / X again
+                rbNeedsRelease = true;
+                rbStart = false;
+                o.rumbleMs = Math.max(o.rumbleMs, 150);
+            } else {
+                emptyLatch = false;
+                stopLatch = false;
+                rbStart = true;
+                volleyEnd = null;
+            }
+        }
+        if (!in.rb) {
+            rbStart = false;                                // a released press can no longer start a volley
         }
         slow = live && in.l3;                               // 6 Dec: HOLD L3 = slow (as MANUAL)
         if (live && pressed(in.l3, last.l3)) {
@@ -812,8 +842,30 @@ public class DriverMapLogic implements TeleOpBrain {
                 || solver.realDistanceIn < table.minDistance());
         boolean shotGeomOk = healthy && solver.speedOk && solver.yawOk && solver.offAxisOk && !tooClose;
 
+        // ---------- SHOOT ALL (7 Dec): an RB press with the flywheel on starts a volley (a press held from before the
+        // flywheel came on counts as one); it feeds by itself while the gate is open, pauses while a gate fails ----------
+        boolean flywheelOn = aimMode && shooterRpmCmd > 0;
+        if (rbStart && rb && !lb && flywheelOn && !volley) {
+            volley = true;
+            rbStart = false;
+            volleyRunS = 0;
+            volleyEnd = null;
+            emptyLatch = false;
+            stopLatch = false;
+            o.rumbleMs = Math.max(o.rumbleMs, 100);
+        }
+        if (volley && !aimMode) {
+            endVolley("aim off");
+        } else if (volley && (in.indexerFault != null || in.shooterFault != null)) {
+            endVolley("fault");
+        } else if (volley && volleyRunS >= volleyMaxS) {
+            endVolley(String.format(Locale.US, "max time %.0f s", volleyMaxS));
+            stopLatch = true;
+            note(t, "SHOOT ALL: max time - blocker closes (RB / X again)");
+        }
+
         // ---------- blocker gate ----------
-        boolean keepOpen = aimMode && interlock == null && aimed && inRange && loadRange && !emptyLatch;
+        boolean keepOpen = aimMode && interlock == null && aimed && inRange && loadRange && !emptyLatch && !stopLatch;
         boolean hardClose = !(aimMode && interlock == null && inRange);
         boolean feedOk = keepOpen && readyNow && shotGeomOk && dips.baselineValid() && !dip;
         boolean idxMoving = Double.isFinite(in.idxVel) && Math.abs(in.idxVel) >= cfg.packStallTicksPerS;
@@ -1031,7 +1083,7 @@ public class DriverMapLogic implements TeleOpBrain {
                 }
                 break;
             case OPENING:
-                if (hardClose) {
+                if (hardClose || stopLatch) {
                     enter(Gate.CLOSING, t);
                 } else if (t - gateT >= LR1Config.BLOCKER_DWELL_S) {
                     enter(Gate.OPEN, t);
@@ -1050,11 +1102,11 @@ public class DriverMapLogic implements TeleOpBrain {
                     resetEmpty();
                     tries = 0;
                 }
-                if (hardClose) {
+                if (hardClose || stopLatch) {
                     enter(Gate.CLOSING, t);
                 } else if (stuckFeedS >= stuckS) {
                     // the stack does not come back to the kicker: a jam - NOT an empty robot (stackMaybe stays)
-                    gateFault = "FEED STUCK: RB could not bring the stack back to the kicker - jam? (Y clears)";
+                    gateFault = "FEED STUCK: the indexer could not bring the stack back to the kicker - jam? (Y clears)";
                     enter(Gate.FAULT_CLOSING, t);
                     o.rumbleMs = Math.max(o.rumbleMs, 800);
                 } else if (firstDipPending && kickRunS >= firstDipS) {
@@ -1071,6 +1123,9 @@ public class DriverMapLogic implements TeleOpBrain {
                     // (round 29: not while the pull's tail is unresolved - an unjudged reading is pending; the tail is
                     // processed first, earlier in this loop)
                     emptyLatch = true;                      // the whole path moved with no ball: the stack is empty
+                    if (volley) {
+                        endVolley("STACK EMPTY");
+                    }
                     rbNeedsRelease = in.rb;                 // RB held through it (PHYSICALLY - round 32: also under
                                                             // a START chord): no storage feed until a fresh press
                     // ... but "balls may be inside" is cleared only with a pit-CALIBRATED roller level (round 20: the
@@ -1102,6 +1157,12 @@ public class DriverMapLogic implements TeleOpBrain {
             default:
                 break;
         }
+        if (volley && (gate == Gate.FAULT || gate == Gate.FAULT_CLOSING)) {
+            endVolley("blocker fault");
+        }
+        if (volley && (gate == Gate.BACK_OFF || gate == Gate.OPENING || gate == Gate.OPEN)) {
+            volleyRunS += rawDt;                            // the hard cap counts only the time the blocker is out
+        }
         o.blockerRetract = gate == Gate.OPENING || gate == Gate.OPEN || gate == Gate.CLOSING
                 || gate == Gate.FAULT_CLOSING;
         o.kicker = gate == Gate.OPEN && feedOk ? LR1Config.KICKER_FEED_POWER : 0;
@@ -1109,7 +1170,7 @@ public class DriverMapLogic implements TeleOpBrain {
         // ---------- indexer (manual; the gate owns it while backing off / opening / paused / closing) ----------
         boolean idxOk = in.hasIndexer && in.indexerFault == null;
         settling = t - closedT < closeStillS;
-        if (!rb) {
+        if (!rb && !volley) {
             packed = false;
         }
         if (!in.rb) {
@@ -1123,8 +1184,8 @@ public class DriverMapLogic implements TeleOpBrain {
         if (gate == Gate.BACK_OFF) {
             idx = backOffVerifying ? 0 : -LR1Config.INDEXER_BACKOFF_POWER;   // round 35: 0 while only verifying
         } else if (gate == Gate.OPEN) {
-            if (rb && !lb && o.kicker != 0 && loadRange && !packedResting(t)) {
-                idx = cfg.feedIndexerPower;                 // feed only while the kicker takes the balls
+            if (volley && !lb && o.kicker != 0 && loadRange && !packedResting(t)) {
+                idx = cfg.feedIndexerPower;                 // SHOOT ALL: feed only while the kicker takes the balls
                 rbFeed = true;
             }
         } else if ((gate == Gate.CLOSED || gate == Gate.FAULT) && !settling) {
@@ -1183,12 +1244,12 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         o.indexer = idx;
         lastRbFeed = rbFeed;
-        lastRbWant = gate == Gate.OPEN && rb && !lb && o.kicker != 0;
+        lastRbWant = gate == Gate.OPEN && volley && !lb && o.kicker != 0;
 
-        // ---------- rollers (manual; off while the scoop swings; RB with the blocker open: gently IN) ----------
+        // ---------- rollers (manual; off while the scoop swings; SHOOT ALL with the blocker open: gently IN) ----------
         // one gentle pull per STACK EMPTY window (just long enough for a gripped ball to reach the nip); after that no
         // new ball can come in without RT, so the distance that follows is about the balls already inside
-        boolean feedRollers = gate == Gate.OPEN && rb && !lb && o.kicker != 0
+        boolean feedRollers = gate == Gate.OPEN && volley && !lb && o.kicker != 0
                 && ((emptyRollS < cfg.gripToNipS && emptyRollRawS < unjudgedPullMaxS) || gripSuspected);
         o.rollers = !rollersOk || (rt && lt) ? 0 : rt ? rollerInPower : lt ? cfg.ejectRollerPower
                 : feedRollers ? cfg.feedRollerPower : 0;
@@ -1233,8 +1294,9 @@ public class DriverMapLogic implements TeleOpBrain {
                     : o.indexer < 0 ? "indexer OUT" : gate != Gate.CLOSED && gate != Gate.FAULT
                     ? "waits: blocker open / closing" : "waits: blocker just closed");
         }
-        if (rb && ("RB".equals(btnKey) || !last.rb)) {
+        if ((rb && !last.rb) || ("RB".equals(btnKey) && (rb || volley || volleyEndPending))) {
             button("RB", rbText(in, scoopBusy, storeRangeOk, holdForBackOff, settling, why));
+            volleyEndPending = false;
         }
         warnings(in, o, healthy, t, rb, rt, loadRange, turretOk, tooClose);
         last = copyButtons(in);
@@ -1244,6 +1306,14 @@ public class DriverMapLogic implements TeleOpBrain {
     /** STACK EMPTY distance: the whole nip -> kicker path plus one ball pitch, in indexer encoder ticks */
     public double emptyTravelTicks() {
         return (cfg.nipToKickerPitches + 1) * cfg.ballPitchMm * cfg.indexerTicksPerMm;
+    }
+
+    /** SHOOT ALL ends (the gate closes on its own rules: STACK EMPTY / stop latch / aim off / fault) */
+    private void endVolley(String why) {
+        volley = false;
+        volleyEnd = why;
+        volleyEndPending = true;
+        rbStart = false;
     }
 
     /** STACK EMPTY travel (every dip, RT, LB, entering OPEN) */
@@ -1489,24 +1559,49 @@ public class DriverMapLogic implements TeleOpBrain {
         if (in.lb) {
             return "RB + LB: nothing";
         }
+        if (volley) {
+            String v;
+            switch (gate) {
+                case OPEN:
+                    v = out.indexer > 0 ? "SHOOT ALL: feeding the kicker"
+                            : "SHOOT ALL paused: " + (shootWhy == null ? "waiting for the next ball" : shootWhy);
+                    break;
+                case BACK_OFF:
+                case OPENING:
+                    v = "SHOOT ALL: blocker opening";
+                    break;
+                case CLOSING:
+                    v = "SHOOT ALL paused: blocker closing" + (shootWhy == null ? "" : " - " + shootWhy);
+                    break;
+                default:
+                    v = "SHOOT ALL waits: " + (shootWhy == null ? "blocker about to open" : shootWhy)
+                            + (out.indexer > 0 ? " (indexer IN meanwhile)" : "");
+                    break;
+            }
+            return v + " | RB again / B = stop";
+        }
+        if (volleyEnd != null) {
+            return "SHOOT ALL ended: " + volleyEnd + (gate == Gate.CLOSED || gate == Gate.FAULT ? ""
+                    : " - blocker closes") + (rbNeedsRelease && in.rb ? " (release RB)" : "");
+        }
         switch (gate) {
             case OPEN:
-                return out.indexer > 0 ? "SHOOT: feeding the kicker"
-                        : "SHOOT paused: " + (shootWhy == null ? "waiting for the next ball" : shootWhy);
+                return "blocker open - indexer holds (RB with the flywheel on = SHOOT ALL)";
             case BACK_OFF:
             case OPENING:
-                return "blocker opening - SHOOT in a moment";
+                return "blocker opening - tap RB = SHOOT ALL";
             case CLOSING:
             case FAULT_CLOSING:
                 return "waits: blocker closing";
             default:
                 break;
         }
-        String shoot = !aimMode ? " (X = AIM ON to shoot)" : shootWhy != null ? " - can't shoot: " + shootWhy : "";
+        String shoot = !aimMode ? " (X = AIM ON, then tap RB = SHOOT ALL)"
+                : shootWhy != null ? " - can't shoot: " + shootWhy : "";
         if (out.indexer > 0) {
             return "indexer IN (store)" + shoot;
         }
-        String w = settling ? "blocker just closed" : rbNeedsRelease ? "STACK EMPTY - release RB, press again"
+        String w = settling ? "blocker just closed" : rbNeedsRelease ? "release RB, press again"
                 : packed ? "stack packed (full) - rests, retries" : !storeRangeOk ? "turret outside 90..270 - turn the robot"
                 : holdForBackOff ? "blocker about to open" : "waits";
         return "indexer holds: " + w + shoot;
@@ -1598,6 +1693,9 @@ public class DriverMapLogic implements TeleOpBrain {
         if (emptyLatch) {
             return "STACK EMPTY (RB / X again)";
         }
+        if (stopLatch) {
+            return "SHOOT ALL stopped (RB / X again)";
+        }
         if (!aimed) {
             return "not aimed yet";
         }
@@ -1654,6 +1752,8 @@ public class DriverMapLogic implements TeleOpBrain {
             }
             if (emptyLatch) {
                 w.add("STACK EMPTY: RB / X again to reopen");
+            } else if (stopLatch) {
+                w.add("SHOOT ALL stopped: blocker shut - RB / X again to reopen");
             }
         }
         if (in.turretFault != null) {
@@ -1717,8 +1817,8 @@ public class DriverMapLogic implements TeleOpBrain {
         List<String> l = new ArrayList<>();
         l.add("Last button: " + lastButton());
         l.add("TARGET: " + cell + " CELL   (tap START = switch)");
-        l.add(String.format(Locale.US, "AIM %s  blocker %s  %s", aimMode ? "ON (B = off)" : "off (X = on)", gate,
-                aimed ? "AIMED" : "not aimed"));
+        l.add(String.format(Locale.US, "AIM %s  blocker %s  %s  %s", aimMode ? "ON (B = off)" : "off (X = on)", gate,
+                aimed ? "AIMED" : "not aimed", volley ? "SHOOT ALL (RB = stop)" : "RB tap = SHOOT ALL"));
         l.add(String.format(Locale.US, "Pose %.1f, %.1f in  %.0f deg  %s", in.poseX, in.poseY,
                 Math.toDegrees(in.heading), in.poseHealthy ? "OK" : "UNHEALTHY"));
         l.add(String.format(Locale.US, "dist %.0f in  turret %.0f -> %.0f deg  shots %d", solver.realDistanceIn,
@@ -1771,6 +1871,16 @@ public class DriverMapLogic implements TeleOpBrain {
 
     public Gate gate() {
         return gate;
+    }
+
+    /** SHOOT ALL (RB tap) is running */
+    public boolean volley() {
+        return volley;
+    }
+
+    /** why the last SHOOT ALL ended (null = none since the last RB press) */
+    public String volleyEnd() {
+        return volleyEnd;
     }
 
     public double driveOffsetRad() {
@@ -1892,7 +2002,9 @@ public class DriverMapLogic implements TeleOpBrain {
     public static String[] gamepadDiagram() {
         return new String[]{
                 "LT intake OUT       RT intake IN",
-                "LB indexer OUT      RB indexer IN / SHOOT",
+                "LB indexer OUT      RB hold = indexer IN (store)",
+                "RB TAP (flywheel on) = SHOOT ALL until empty; RB again / B = stop",
+                "Kicker runs by itself while the blocker is open and every gate passes",
                 "L stick drive (HOLD L3 = slow)   R stick turn",
                 "D-pad FULL speed, release = stop",
                 "X AIM ON (flywheel + turret)",

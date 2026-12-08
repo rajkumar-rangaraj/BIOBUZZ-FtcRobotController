@@ -40,7 +40,7 @@ public class DriverMapRound27Test {
         }
     }
 
-    /** #2: a brief RB press grips a ball (paired speeds dropped), RB released, pressed again: fed and fired first */
+    /** #2: a brief RB press grips a ball (paired speeds dropped), paused (7 Dec: LB), resumed: fed and fired first */
     @Test
     public void anInterruptedUnjudgedPullResumes() {
         DriverMapHarness s = new DriverMapHarness();
@@ -55,9 +55,10 @@ public class DriverMapRound27Test {
         s.in.rb = true;
         s.run(0.1);
         s.in.rb = false;
+        s.in.lb = true;
         s.run(0.3);
         int fired0 = s.sim.fired;
-        s.in.rb = true;
+        s.in.lb = false;
         int[] firedAtEmpty = {-1};
         assertTrue(s.runUntil(8, () -> {
             if (s.warning("STACK EMPTY") && firedAtEmpty[0] < 0) {

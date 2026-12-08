@@ -91,7 +91,7 @@ public class DriverMapRound38Test {
         assertTrue("FEED STUCK " + after + " s after the feed started", after <= 1.0 + 0.2 + 0.2 + 1e-6);
     }
 
-    /** #2: a pause in the feeding (RB released) does not count toward FEED STUCK */
+    /** #2: a pause in the feeding (7 Dec: LB held during SHOOT ALL) does not count toward FEED STUCK */
     @Test
     public void pausedFeedingDoesNotCount() {
         DriverMapHarness s = new DriverMapHarness();
@@ -107,10 +107,11 @@ public class DriverMapRound38Test {
         frozen[0] = s.sim.idxTicks;
         s.in.rb = true;
         s.run(0.7);
-        s.in.rb = false;                                     // paused
+        s.in.rb = false;
+        s.in.lb = true;                                      // paused
         s.run(0.4);
         assertFalse(String.valueOf(s.logic.gateFault()), s.logic.gate() == DriverMapLogic.Gate.FAULT_CLOSING);
-        s.in.rb = true;
+        s.in.lb = false;
         s.run(0.7);                                          // 0.7 + 0.7 s of feeding, but not in a row
         assertFalse("no FEED STUCK across the pause: " + s.logic.gateFault(),
                 String.valueOf(s.logic.gateFault()).startsWith("FEED STUCK"));

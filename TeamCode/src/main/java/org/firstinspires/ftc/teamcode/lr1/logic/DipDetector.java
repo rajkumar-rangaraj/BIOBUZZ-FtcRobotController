@@ -144,6 +144,11 @@ public class DipDetector {
         return baselineValid;
     }
 
+    /** false right after a dip until the speed is back above {@link #rearmFrac} of its baseline (or a new kick) */
+    public boolean armed() {
+        return armed;
+    }
+
     private void store(double t, double rpm) {
         ts[head] = t;
         vs[head] = rpm;

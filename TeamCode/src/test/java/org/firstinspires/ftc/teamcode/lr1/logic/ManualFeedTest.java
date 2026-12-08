@@ -43,6 +43,27 @@ public class ManualFeedTest {
     }
 
     @Test
+    public void closingWaitsUntilTheFeedIsStillButNotForever() {
+        ManualFeed f = new ManualFeed();
+        f.update(0.0, true, true);
+        f.update(0.2, true, true);
+        f.update(0.7, true, true);
+        f.update(1.0, false, true, true);
+        f.update(1.25, false, true, true);                   // a ball still leaving: the still clock restarts
+        f.update(1.4, false, true, false);
+        assertEquals(ManualFeed.State.CLOSING, f.state());
+        f.update(1.56, false, true, false);
+        assertEquals(ManualFeed.State.IDLE, f.state());
+        f.update(2.0, true, true);
+        f.update(2.2, true, true);
+        f.update(2.7, true, true);
+        for (double t = 3.0; t < 4.5; t += 0.05) {
+            f.update(t, false, true, true);                  // a dead / noisy encoder: closes after closeMaxS + CLOSE_S
+        }
+        assertEquals(ManualFeed.State.IDLE, f.state());
+    }
+
+    @Test
     public void abortClosesEverythingAtOnce() {
         ManualFeed f = new ManualFeed();
         f.update(0.0, true, true);

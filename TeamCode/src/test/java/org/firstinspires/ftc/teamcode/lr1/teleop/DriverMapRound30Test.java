@@ -58,7 +58,7 @@ public class DriverMapRound30Test {
         assertTrue("clearance at the retract " + atRetract[0], atRetract[0] >= LR1Config.INDEXER_BACKOFF_TICKS - 5);
     }
 
-    /** #2: RB released mid-pull: the last powered reading (arriving after the release) is credited exactly once */
+    /** #2: the feed paused mid-pull (7 Dec: LB during SHOOT ALL): the last powered reading is credited exactly once */
     @Test
     public void theLastPoweredReadingIsCreditedOnce() {
         DriverMapHarness s = new DriverMapHarness();
@@ -67,6 +67,7 @@ public class DriverMapRound30Test {
         s.in.rb = true;
         assertTrue(s.runUntil(3, () -> s.logic.rollerDwellS() >= 0.1));
         s.in.rb = false;
+        s.in.lb = true;
         s.step();                                            // the release loop: rollers off
         double atRelease = s.logic.rollerDwellS();
         s.run(0.5);
