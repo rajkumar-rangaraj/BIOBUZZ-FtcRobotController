@@ -57,6 +57,32 @@ public final class ParkPlan {
         return d;
     }
 
+    /**
+     * 8 Dec bug bash (BB05 #1): the tape mark and the intake direction of a start, for the INIT screen. A wrong start
+     * sends the route through the HIVE, so the crew must pick it explicitly at EVERY INIT (null = not confirmed).
+     */
+    public static String startMark(AutoField.Start s) {
+        if (s == null) {
+            return "NOT CONFIRMED - D-pad LEFT = CELL WALL, D-pad RIGHT = ALLIANCE WALL (will not drive until chosen)";
+        }
+        return s == AutoField.Start.CELL_WALL
+                ? "CELL WALL: tape mark on the side wall in front of our up CELL - intake bumper ON that wall, intake "
+                + "toward the CELL wall"
+                : "ALLIANCE WALL: tape mark on our alliance wall, midway between the FLOWER and the LOADING ZONE - "
+                + "intake bumper ON our alliance wall, intake toward our alliance wall";
+    }
+
+    /** the INIT choice of the D-pad: LEFT = CELL WALL, RIGHT = ALLIANCE WALL, else unchanged (null = unconfirmed) */
+    public static AutoField.Start chooseStart(AutoField.Start current, boolean left, boolean right) {
+        if (left && !right) {
+            return AutoField.Start.CELL_WALL;
+        }
+        if (right && !left) {
+            return AutoField.Start.ALLIANCE_WALL;
+        }
+        return current;
+    }
+
     public static double defaultWait(Mode m) {
         return m == Mode.LEAVE_BALLS ? DEFAULT_WAIT_LEAVE_S : DEFAULT_WAIT_PARK_S;
     }

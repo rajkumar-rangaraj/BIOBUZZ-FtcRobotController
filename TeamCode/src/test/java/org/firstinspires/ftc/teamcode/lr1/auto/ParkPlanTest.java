@@ -183,4 +183,22 @@ public class ParkPlanTest {
         double dx = Math.max(0, Math.abs(x - cx) - hx), dy = Math.max(0, Math.abs(y - cy) - hy);
         return Math.hypot(dx, dy);
     }
+
+    @Test
+    public void theStartIsUnconfirmedUntilTheCrewPicksItAndTheScreenShowsMarkAndIntake() {
+        AutoField.Start st = null;                                 // every INIT
+        assertTrue(ParkPlan.startMark(st).startsWith("NOT CONFIRMED"));
+        st = ParkPlan.chooseStart(st, false, false);
+        assertNull("nothing pressed: still unconfirmed", st);
+        st = ParkPlan.chooseStart(st, true, true);
+        assertNull("both: ambiguous, unchanged", st);
+        st = ParkPlan.chooseStart(st, true, false);
+        assertSame(AutoField.Start.CELL_WALL, st);
+        assertTrue(ParkPlan.startMark(st), ParkPlan.startMark(st).contains("tape mark")
+                && ParkPlan.startMark(st).contains("intake toward the CELL wall"));
+        st = ParkPlan.chooseStart(st, false, true);
+        assertSame(AutoField.Start.ALLIANCE_WALL, st);
+        assertTrue(ParkPlan.startMark(st).contains("intake toward our alliance wall"));
+        assertSame("kept", AutoField.Start.ALLIANCE_WALL, ParkPlan.chooseStart(st, false, false));
+    }
 }

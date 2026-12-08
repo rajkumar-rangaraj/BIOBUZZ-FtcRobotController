@@ -24,7 +24,8 @@ import java.util.List;
 
 /**
  * LR1 parking AUTOs ({@link ParkPlan}, {@link ParkSequencer}): no shooting, the turret stays still. INIT (gamepad 1):
- * A / B = park slot, Y = start spot, D-pad up / down = wait (s), HOLD X 1 s = turret zero on the mark (carried to the
+ * A / B = park slot, D-pad LEFT = start CELL WALL / RIGHT = ALLIANCE WALL (8 Dec: UNCONFIRMED at every INIT - an
+ * unconfirmed start never drives), D-pad up / down = wait (s), HOLD X 1 s = turret zero on the mark (carried to the
  * TeleOp). Localization health is checked every loop: a 0.1 s loss stops the robot for the rest of AUTO.
  */
 public abstract class LR1ParkAutoBase extends LinearOpMode {
@@ -83,10 +84,10 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
             hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
 
-        AutoField.Start start = AutoField.Start.CELL_WALL;
+        AutoField.Start start = null;                        // 8 Dec: UNCONFIRMED at every INIT (BB05 #1)
         AutoField.Slot slot = AutoField.Slot.A;
         double wait = ParkPlan.defaultWait(mode());
-        boolean lastY = false, lastUp = false, lastDown = false;
+        boolean lastUp = false, lastDown = false;
         HoldToConfirm zeroHold = new HoldToConfirm(1.0);
         while (opModeInInit()) {
             hw.refresh();
@@ -95,16 +96,13 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
             } else if (gamepad1.b) {
                 slot = AutoField.Slot.B;
             }
-            if (gamepad1.y && !lastY) {
-                start = start.next();
-            }
+            start = ParkPlan.chooseStart(start, gamepad1.dpad_left, gamepad1.dpad_right);
             if (gamepad1.dpad_up && !lastUp) {
                 wait = ParkPlan.clampWait(wait + 1);
             }
             if (gamepad1.dpad_down && !lastDown) {
                 wait = ParkPlan.clampWait(wait - 1);
             }
-            lastY = gamepad1.y;
             lastUp = gamepad1.dpad_up;
             lastDown = gamepad1.dpad_down;
             if (zeroHold.update(getRuntime(), gamepad1.x, Math.abs(turret.velDegS()) < 5.0)) {
@@ -114,7 +112,7 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
 
             telemetry.addLine("LR1 " + mode().label + "  " + alliance());
             telemetry.addData("Park slot (A / B)", slot.label);
-            telemetry.addData("Start (Y)", start.label);
+            telemetry.addLine((start == null ? "!! START " : "Start ") + ParkPlan.startMark(start));
             telemetry.addData("Wait (D-pad up/down)", "%.0f s %s", wait, mode() == ParkPlan.Mode.LEAVE_BALLS
                     ? "(backs off at once, parks after this)" : "(then leaves the wall and parks)");
             if (mode() == ParkPlan.Mode.LEAVE_BALLS) {
@@ -137,13 +135,17 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
             return;
         }
 
-        boolean drive = follower != null && LR1PedroConstants.FORESIGHT_TUNED;
+        boolean confirmed = start != null;
+        boolean drive = follower != null && LR1PedroConstants.FORESIGHT_TUNED && confirmed;
+        if (!confirmed) {
+            start = AutoField.Start.CELL_WALL;               // only for the screen / log: it never drives, never seeds
+        }
         AutoField.Pose startPose = ParkPlan.start(alliance(), start);
         List<AutoField.Pose> legs = ParkPlan.legs(alliance(), start, slot);
         ParkSequencer seq = new ParkSequencer(legs, mode(), wait);
         AutoFlow.LocalizationWatch watch = new AutoFlow.LocalizationWatch();
         PoseSession.invalidate("AUTO running");
-        if (follower != null) {
+        if (follower != null && confirmed) {
             // again after INIT: nothing may have left the drive on LR1Hardware's raw power (RUN_WITHOUT_ENCODER)
             LR1PedroConstants.setDriveRunMode(hardwareMap, LR1PedroConstants.DRIVE_RUN_MODE);
             follower.setPose(pedro(startPose));
@@ -172,7 +174,7 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
                 follower.follow(path(follower.pose(), pedro(target)));
             }
             turret.stop();                                    // never turns; keeps the zero for the TeleOp
-            poseGoodAtEnd = health == null && fault == null;
+            poseGoodAtEnd = confirmed && health == null && fault == null;
 
             AutoField.Pose here = here(startPose);
             log.row(t, seq.step().toString(), seq.leg(), here.x, here.y, here.headingDeg, busy,
@@ -182,7 +184,8 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
                 telemetry.addData("Parking in", "%.1f s", Math.max(0, seq.waitS() - t));
             }
             if (!drive) {
-                telemetry.addLine("!! NOT DRIVING: " + (pedroProblem != null ? pedroProblem : "no Pedro"));
+                telemetry.addLine("!! NOT DRIVING: " + (!confirmed ? "START NOT CONFIRMED in INIT (D-pad LEFT / RIGHT)"
+                        : pedroProblem != null ? pedroProblem : "no Pedro"));
             }
             if (fault != null) {
                 telemetry.addLine("!! " + fault);
