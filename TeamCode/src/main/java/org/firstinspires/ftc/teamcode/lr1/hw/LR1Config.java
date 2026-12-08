@@ -193,8 +193,61 @@ public final class LR1Config {
     public static final double SERVO_RANGE_DEG = 300.0;
 
     // ---- blocker (v12.1): crank 15 deg = BLOCK, 150 deg = RETRACT; 135 deg of crank = 0.45 of the servo range ----
-    public static final double BLOCKER_BLOCK_POS = 0.30;      // START values: set both on the robot (BL1 OpMode)
-    public static final double BLOCKER_RETRACT_POS = 0.75;
+    // ---- v17 blocker (8 Dec; BioBuzzBot2 docs/SOFTWARE_PLAN.md 1-7, BLOCKER_V17_PROPOSAL.md): REX stop, no springs.
+    //      NOT ON THE ROBOT YET - switch BLOCKER_V17 to true only once the v17 blocker is fitted and calibrated
+    //      ("LR1 Blocker v17 Cal"). false = exactly the v12.1 behaviour below. ----
+    public static final boolean BLOCKER_V17 = false;
+
+    /** v17 hood spacer fitted -> its RETRACT crank angle (deg), one per spacer (SOFTWARE_PLAN item 7) */
+    public enum BlockerSpacer {
+        S0("LR07S0", 150.0), S15("LR07S15", 156.0), S3("LR07S3", 162.0);
+
+        public final String part;
+        public final double retractDeg;
+
+        BlockerSpacer(String part, double retractDeg) {
+            this.part = part;
+            this.retractDeg = retractDeg;
+        }
+    }
+
+    /** which hood spacer is fitted (set on the robot; shown in INIT) */
+    public static final BlockerSpacer BLOCKER_V17_SPACER = BlockerSpacer.S0;
+    public static final double BLOCKER_V17_BLOCK_DEG = 19.0;
+    /**
+     * CALIBRATION PLACEHOLDER (v17): servo position = POS_AT_0_DEG + crank deg * POS_PER_DEG. Measure with "LR1
+     * Blocker v17 Cal" (crank at 19 deg and at the spacer's RETRACT) and set both numbers before BLOCKER_V17 = true.
+     */
+    public static final double BLOCKER_V17_POS_AT_0_DEG = 0.0;                    // CALIBRATE
+    public static final double BLOCKER_V17_POS_PER_DEG = 1.0 / SERVO_RANGE_DEG;    // CALIBRATE
+
+    /** v17 crank angle (deg) -> servo position (placeholder calibration above) */
+    public static double blockerV17Pos(double crankDeg) {
+        return BLOCKER_V17_POS_AT_0_DEG + crankDeg * BLOCKER_V17_POS_PER_DEG;
+    }
+
+    public static final double BLOCKER_V17_BLOCK_POS = blockerV17Pos(BLOCKER_V17_BLOCK_DEG);
+    public static final double BLOCKER_V17_RETRACT_POS = blockerV17Pos(BLOCKER_V17_SPACER.retractDeg);
+
+    /** v17: every blocker command stays between BLOCK and the selected spacer's RETRACT, never beyond */
+    public static double clampBlockerV17(double pos) {
+        double lo = Math.min(BLOCKER_V17_BLOCK_POS, BLOCKER_V17_RETRACT_POS);
+        double hi = Math.max(BLOCKER_V17_BLOCK_POS, BLOCKER_V17_RETRACT_POS);
+        return Double.isFinite(pos) ? Math.max(lo, Math.min(hi, pos)) : BLOCKER_V17_BLOCK_POS;
+    }
+
+    /** INIT line: which blocker the code drives */
+    public static String blockerLine() {
+        return BLOCKER_V17 ? String.format(java.util.Locale.US, "v17 (REX), spacer %s %s = RETRACT %.0f deg (pos %.3f),"
+                        + " BLOCK %.0f deg (pos %.3f)%s", BLOCKER_V17_SPACER, BLOCKER_V17_SPACER.part,
+                BLOCKER_V17_SPACER.retractDeg, BLOCKER_V17_RETRACT_POS, BLOCKER_V17_BLOCK_DEG, BLOCKER_V17_BLOCK_POS,
+                BLOCKER_V17_POS_AT_0_DEG == 0.0 ? " - CALIBRATION PLACEHOLDER!" : "")
+                : "v12.1";
+    }
+
+    public static final double BLOCKER_BLOCK_POS = BLOCKER_V17 ? BLOCKER_V17_BLOCK_POS
+            : 0.30;      // START values: set both on the robot (BL1 OpMode)
+    public static final double BLOCKER_RETRACT_POS = BLOCKER_V17 ? BLOCKER_V17_RETRACT_POS : 0.75;
     public static final double BLOCKER_DWELL_S = 0.71;        // kick only >= 0.71 s after RETRACT
     // TODO(robot tuning, review 4 #8): dwell 0.71 -> ~0.30 s (1 Dec sim) - change only after BL1 shows the crank is out by then
     public static final double BLOCKER_CRANK_R_M = 0.0273;    // crank pin radius = BL0 string radius

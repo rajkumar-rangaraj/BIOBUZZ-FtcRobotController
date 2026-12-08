@@ -184,6 +184,9 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             if (rollerCal != null) {
                 telemetry.addLine(rollerCal);
             }
+            if (LR1Config.BLOCKER_V17) {
+                telemetry.addData("Blocker", LR1Config.blockerLine());
+            }
             telemetry.addData("Localizer", loc.status());
             telemetry.addData("Not configured", hw.missingText());
             for (String w : hw.warnings) {

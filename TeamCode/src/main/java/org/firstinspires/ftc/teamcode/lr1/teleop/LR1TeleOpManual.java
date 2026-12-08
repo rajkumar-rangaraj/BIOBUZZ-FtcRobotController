@@ -85,6 +85,9 @@ public class LR1TeleOpManual extends LinearOpMode {
             for (String l : ManualLogic.gamepadDiagram()) {
                 telemetry.addLine(l);
             }
+            if (LR1Config.BLOCKER_V17) {
+                telemetry.addData("Blocker", LR1Config.blockerLine());
+            }
             telemetry.addData("Not configured", hw.missingText());
             telemetry.addData("Battery", "%.2f V", hw.volts());
             telemetry.update();

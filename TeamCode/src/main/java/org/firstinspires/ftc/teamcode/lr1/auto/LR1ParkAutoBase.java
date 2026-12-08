@@ -135,6 +135,9 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
             if (pedroProblem != null) {
                 telemetry.addLine("!! " + pedroProblem);
             }
+            if (LR1Config.BLOCKER_V17) {
+                telemetry.addData("Blocker", LR1Config.blockerLine());
+            }
             telemetry.addData("Not configured", hw.missingText());
             telemetry.addData("Battery", "%.2f V", hw.volts());
             telemetry.update();
