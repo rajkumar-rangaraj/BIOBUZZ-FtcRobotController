@@ -52,7 +52,7 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
             boolean interrupted = Thread.interrupted();
             hw.stopAll();
             if (turret != null) {
-                turret.settleAndRemember(hw::refresh, 0.3);
+                interrupted |= turret.settleAndRemember(hw::refresh, 0.3);   // keep a STOP that arrived meanwhile
             }
             if (follower != null) {
                 follower.stop();

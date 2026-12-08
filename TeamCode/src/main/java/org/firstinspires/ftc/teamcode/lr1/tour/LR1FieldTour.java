@@ -61,6 +61,7 @@ public class LR1FieldTour extends LinearOpMode {
             telemetry.addLine("LR1 FIELD TOUR - " + plan.size() + " stops, 36 tiles, under the HIVE too");
             telemetry.addLine("Robot BACK against the MIDDLE of our alliance wall, intake facing the HIVE");
             telemetry.addLine("Field clear except the HIVE + FLOWERs. B = STOP at once");
+            telemetry.addLine("Scoop IN (stowed) - the tour drives under the HIVE");
             if (err != null) {
                 telemetry.addLine("!! Pedro could not start: " + err);
             }
@@ -108,7 +109,7 @@ public class LR1FieldTour extends LinearOpMode {
                 TourPlan.Stop s = plan.get(Math.min(i, plan.size() - 1));
                 double errIn = Math.hypot(x - s.x, y - s.y);
                 // A resumes only on a fresh press: holding it through a STOP / STUCK / BLOCKED does nothing
-                boolean aPress = gamepad1.a && !aWas;
+                boolean aPress = gamepad1.a && !aWas && !gamepad1.b;       // 8 Dec bug bash (BB08 #8): B wins over A
                 aWas = gamepad1.a;
 
                 if (gamepad1.b && state != State.STOPPED && state != State.DONE) {

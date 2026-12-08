@@ -240,7 +240,8 @@ public class LR1TeleOpManual extends LinearOpMode {
                                 + " (Y re-arms)" : logic.atSpeed() ? "READY" : "");
                 telemetry.addData("Feed", "%s  %s  kicker %s  shots %d", logic.feed.state(),
                         logic.volley() ? "SHOOT ALL (RB / B = stop)" : "RB tap = SHOOT ALL",
-                        logic.kickerOn() ? "ON" : "off", logic.shots());
+                        logic.kickerOn() ? "ON" : logic.kickerReady() ? "ready (held: scoop / blocker closing)" : "off",
+                        logic.shots());
                 if (turretZero) {
                     telemetry.addData("Turret", "%.0f deg (zero carried; limits %.0f..%.0f; HOLD BACK + D-pad left/right)",
                             in.turretDeg, TurretMath.MIN_DEG + ManualLogic.TURRET_LIMIT_MARGIN_DEG,

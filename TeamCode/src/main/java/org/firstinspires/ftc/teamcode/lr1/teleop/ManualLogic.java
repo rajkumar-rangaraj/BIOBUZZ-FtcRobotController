@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.lr1.teleop;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.logic.DipDetector;
 import org.firstinspires.ftc.teamcode.lr1.logic.ManualFeed;
+import org.firstinspires.ftc.teamcode.lr1.logic.ReadyGate;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
 
 import java.util.Locale;
@@ -91,8 +92,6 @@ public class ManualLogic {
         this.scoop = new ScoopControl(cfg);
         scoop.doublePress = false;
         scoop.assumeStowed();
-        dips.bandFrac = 1 - FLYWHEEL_OK_FRACTION;          // "settled" = MANUAL's at-speed band
-        dips.bandAbs = 0;
     }
 
     /**
@@ -210,7 +209,8 @@ public class ManualLogic {
         // ---------- flywheel ----------
         target = flywheelOn && shooterOk ? RPM_PRESETS[preset] : 0;
         o.shooterRpm = target;
-        atSpeed = target > 0 && in.shooterRpm >= FLYWHEEL_OK_FRACTION * target;
+        // 8 Dec bug bash (BB03 #3): the same two-sided band as RED / BLUE (no overlap between the presets)
+        atSpeed = target > 0 && ReadyGate.shooterInBand(in.shooterRpm, target);
         if (target > 0 && !(in.shooterRpm >= 0.1 * target)) {
             if (Double.isNaN(flyLowSince)) {
                 flyLowSince = t;
@@ -623,6 +623,11 @@ public class ManualLogic {
 
     /** the kicker may run now (flywheel at speed, settled, not recovering from a dip, shooting devices ok) */
     public boolean kickerOn() {
+        return lastKicker != 0;                            // 8 Dec bug bash (BB04 #11): the real command
+    }
+
+    /** the kicker would run (flywheel at speed, settled, devices ok) - maybe held off (scoop / blocker closing) */
+    public boolean kickerReady() {
         return kickOk;
     }
 

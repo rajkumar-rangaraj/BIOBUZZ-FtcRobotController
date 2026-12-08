@@ -896,4 +896,30 @@ public class ManualLogicTest {
         }
         assertTrue(stores);
     }
+
+    @Test
+    public void theKickerLineShowsTheRealCommandAndReadinessUsesTheTwoSidedBand() {
+        in.x = true;
+        step();
+        in.x = false;
+        in.shooterRpm = 0.96 * ManualLogic.RPM_PRESETS[0];   // 96 %: was "at speed" with the old one-sided 95 % rule
+        run(0.5);
+        assertFalse(m.atSpeed());
+        assertEquals(0, out.kicker, EPS);
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        run(0.5);
+        assertTrue(m.atSpeed());
+        assertTrue(out.kicker > 0);
+        assertTrue(m.kickerOn() && m.kickerReady());
+        in.shooterRpm = 1.04 * ManualLogic.RPM_PRESETS[0];   // 4 % over (the MID preset's region): not at speed
+        step();
+        assertFalse(m.atSpeed());
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        run(0.5);
+        in.a = true;                                         // scoop swings: kicker held off though ready
+        step();
+        in.a = false;
+        assertEquals(0, out.kicker, EPS);
+        assertFalse("shows the real command", m.kickerOn());
+    }
 }

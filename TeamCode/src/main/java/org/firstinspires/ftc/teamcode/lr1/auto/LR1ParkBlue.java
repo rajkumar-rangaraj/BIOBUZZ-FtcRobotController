@@ -4,7 +4,7 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 
 import org.firstinspires.ftc.teamcode.auto.AutoField;
 
-@Autonomous(name = "LR1 PARK BLUE", group = "LR1")
+@Autonomous(name = "LR1 PARK BLUE", group = "LR1", preselectTeleOp = "LR1 TeleOp BLUE")
 public class LR1ParkBlue extends LR1ParkAutoBase {
     @Override
     protected AutoField.Alliance alliance() {

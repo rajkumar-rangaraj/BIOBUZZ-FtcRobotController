@@ -60,7 +60,8 @@ public class FusedLocalizer implements LR1Localizer {
         this(hw, turret == null ? null : new TurretAngle() {
             @Override
             public double deg() {
-                return turret.deg();
+                // 8 Dec bug bash (BB02 #7): an untrusted zero / a faulted turret gives NO angle (FusionCore rejects NaN)
+                return turret.zeroTrusted() && !turret.guard().faulted() ? turret.deg() : Double.NaN;
             }
 
             @Override
