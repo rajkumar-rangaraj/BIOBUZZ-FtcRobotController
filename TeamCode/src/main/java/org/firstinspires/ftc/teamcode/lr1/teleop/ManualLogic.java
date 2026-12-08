@@ -256,7 +256,9 @@ public class ManualLogic {
         // nothing), judged on the interval that just ended under LAST loop's feed command (this loop's reading and
         // elapsed time belong to it) and BEFORE the cutoffs below. The feeding-time fallback counts only powered
         // time since the last confirmed advance (no / a dead encoder)
-        if (volley && lastFeedIdx > 0 && !dip) {
+        // (only time the indexer really got forward power: in.idxSent = what ProtectedMotor sent last loop - 0 while its
+        // guard is OFF / retrying)
+        if (volley && lastFeedIdx > 0 && in.idxSent > 0 && !dip) {
             boolean advanced = false;
             if (Double.isFinite(in.idxTicks)) {
                 if (Double.isNaN(emptyMax)) {

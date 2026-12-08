@@ -23,10 +23,39 @@ public class ManualLogicTest {
         step();
     }
 
+    /** the indexer power the guard really sent last loop (null = what the logic commanded, as a healthy guard) */
+    private Double sentOverride = null;
+
     private void step() {
         in.t = t;
+        in.idxSent = sentOverride != null ? sentOverride : out == null ? 0 : out.indexer;
         out = m.update(in, Double.NaN);
         t += 0.02;
+    }
+
+    @Test
+    public void guardOffRetryTimeIsNotCreditedToTheNoBallFallback() {
+        in.x = true;
+        step();
+        in.x = false;
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        run(0.3);
+        tapRb();
+        while (m.feed.state() != ManualFeed.State.FEED) {
+            step();
+        }
+        double sentS = 0;
+        for (int i = 0; m.volley() && i < 400; i++) {
+            // 0.5 s fed, then the guard is OFF / retrying for 1.0 s (sends 0, no latched JAM), then fed again
+            sentOverride = i >= 25 && i < 75 ? 0.0 : null;
+            boolean sending = out.indexer > 0 && sentOverride == null;
+            step();
+            if (sending && m.volley()) {
+                sentS += 0.02;
+            }
+        }
+        assertTrue(m.volleyEnd(), m.volleyEnd().startsWith("STACK EMPTY"));
+        assertEquals("1.5 s of power really sent", ManualLogic.NO_DIP_FEED_S, sentS, 0.041);
     }
 
     private void run(double s) {
