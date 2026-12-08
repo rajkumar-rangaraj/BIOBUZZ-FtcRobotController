@@ -26,7 +26,8 @@ import java.util.List;
  * LR1 parking AUTOs ({@link ParkPlan}, {@link ParkSequencer}): no shooting, the turret stays still. INIT (gamepad 1):
  * A / B = park slot, D-pad LEFT = start CELL WALL / RIGHT = ALLIANCE WALL (8 Dec: UNCONFIRMED at every INIT - an
  * unconfirmed start never drives), D-pad up / down = wait (s), HOLD X 1 s = turret zero on the mark (carried to the
- * TeleOp). Localization health is checked every loop: a 0.1 s loss stops the robot for the rest of AUTO.
+ * TeleOp). Localization health is checked every loop: a 0.1 s loss stops the robot for the rest of AUTO; so do a
+ * timed-out leg, a robot off its leg's line and the 28 s drive cut ({@link ParkSequencer}).
  */
 public abstract class LR1ParkAutoBase extends LinearOpMode {
     public static final double PARK_SPEED = 0.6;   // fraction of top speed
@@ -142,7 +143,7 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
         }
         AutoField.Pose startPose = ParkPlan.start(alliance(), start);
         List<AutoField.Pose> legs = ParkPlan.legs(alliance(), start, slot);
-        ParkSequencer seq = new ParkSequencer(legs, mode(), wait);
+        ParkSequencer seq = new ParkSequencer(legs, mode(), wait, startPose);
         AutoFlow.LocalizationWatch watch = new AutoFlow.LocalizationWatch();
         PoseSession.invalidate("AUTO running");
         if (follower != null && confirmed) {
@@ -163,9 +164,12 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
             String latched = watch.update(t, health);
             boolean busy = follower != null && follower.isBusy();
             boolean wasActive = seq.legActive();
-            AutoField.Pose target = drive ? seq.update(t, health == null, latched, busy) : null;
+            AutoField.Pose target = drive ? seq.update(t, health == null, latched, busy,
+                    health == null ? here(startPose) : null) : null;
             if (latched != null && fault == null) {
                 fault = "LOCALIZATION LOST: " + latched + " - stopped";
+            } else if (seq.fault() != null && fault == null) {
+                fault = seq.fault();                          // timeout / off the line / 28 s: stopped, never skips
             }
             if (seq.step() == ParkSequencer.Step.FAULT || (wasActive && !seq.legActive() && target == null)) {
                 stopDriving();

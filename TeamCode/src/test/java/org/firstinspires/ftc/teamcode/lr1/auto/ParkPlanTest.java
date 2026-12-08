@@ -149,12 +149,48 @@ public class ParkPlanTest {
     }
 
     @Test
-    public void aStuckLegIsGivenUpAfterTheTimeout() {
+    public void aStuckLegFaultsAndNeverSkipsAhead() {
         List<AutoField.Pose> legs = legs();
         ParkSequencer s = new ParkSequencer(legs, ParkPlan.Mode.PARK_ONLY, 0);
         s.update(0, true, null, false);
         assertNull(s.update(ParkSequencer.LEG_TIMEOUT_S - 0.1, true, null, true));
-        assertSame(legs.get(1), s.update(ParkSequencer.LEG_TIMEOUT_S + 0.1, true, null, true));
+        assertNull("no next leg", s.update(ParkSequencer.LEG_TIMEOUT_S + 0.1, true, null, true));
+        assertSame(ParkSequencer.Step.FAULT, s.step());
+        assertTrue(s.fault(), s.fault().contains("still driving"));
+        assertNull(s.update(10, true, null, false));
+        assertSame(ParkSequencer.Step.FAULT, s.step());
+    }
+
+    @Test
+    public void aRobotPushedOffItsLegsLineFaults() {
+        AutoField.Pose start = ParkPlan.start(AutoField.Alliance.RED, AutoField.Start.CELL_WALL);
+        List<AutoField.Pose> legs = ParkPlan.legs(AutoField.Alliance.RED, AutoField.Start.CELL_WALL, AutoField.Slot.A);
+        ParkSequencer s = new ParkSequencer(legs, ParkPlan.Mode.PARK_ONLY, 0, start);
+        assertSame(legs.get(0), s.update(0, true, null, false, start));
+        AutoField.Pose mid = new AutoField.Pose((start.x + legs.get(0).x) / 2, (start.y + legs.get(0).y) / 2, 0);
+        assertNull("on the line", s.update(0.5, true, null, true, mid));
+        assertSame(ParkSequencer.Step.BACK_OFF, s.step());
+        AutoField.Pose pushed = new AutoField.Pose(mid.x + ParkSequencer.CORRIDOR_IN + 2, mid.y, 0);
+        double off = Math.hypot(pushed.x - mid.x, pushed.y - mid.y);
+        assertTrue(off > ParkSequencer.CORRIDOR_IN);
+        assertNull(s.update(0.6, true, null, true, pushed));
+        assertSame(ParkSequencer.Step.FAULT, s.step());
+        assertTrue(s.fault(), s.fault().contains("off its line"));
+    }
+
+    @Test
+    public void theDriveIsCutAt28SecondsWhereverItIs() {
+        List<AutoField.Pose> legs = legs();
+        ParkSequencer s = new ParkSequencer(legs, ParkPlan.Mode.PARK_ONLY, ParkPlan.MAX_WAIT_S);
+        assertNull(s.update(0, true, null, false));
+        assertSame(legs.get(0), s.update(ParkPlan.MAX_WAIT_S, true, null, false));
+        assertSame(legs.get(1), s.update(24, true, null, false));          // the back-off done at 24 s
+        assertNull(s.update(ParkSequencer.DRIVE_CUT_S - 0.05, true, null, true));
+        assertSame(ParkSequencer.Step.DRIVE, s.step());
+        assertNull(s.update(ParkSequencer.DRIVE_CUT_S, true, null, true));
+        assertSame(ParkSequencer.Step.FAULT, s.step());
+        assertTrue(s.fault(), s.fault().contains("drive cut"));
+        assertTrue(!s.legActive());
     }
 
     @Test
