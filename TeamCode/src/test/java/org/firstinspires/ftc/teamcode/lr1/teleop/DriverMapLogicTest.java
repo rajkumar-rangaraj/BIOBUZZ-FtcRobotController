@@ -816,4 +816,60 @@ public class DriverMapLogicTest {
         s.tap("y");                                          // < 2 s later: not throttled
         assertEquals(s.logic.lastButton(), 1, s.turretClears);
     }
+
+    @Test
+    public void aRollerJamClosesAnIdleOpenBlockerThenYClearsIt() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.preload(2);
+        assertTrue(s.aimAndOpen(5));                         // idle OPEN: no volley
+        boolean[] jam = {true};
+        s.extra = i -> i.rollerFault = jam[0] ? "ROLLER JAM: stall" : null;
+        s.step();
+        assertEquals("the kicker stops at once", 0, s.out.kicker, EPS);
+        assertEquals(0, s.out.indexer, EPS);
+        assertTrue(s.runUntil(2, () -> s.logic.gate() == DriverMapLogic.Gate.CLOSED));
+        s.run(0.5);
+        s.tap("y");
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().startsWith("Y -> faults cleared"));
+        assertTrue(s.clears >= 1);
+        noViolationsOf(s);
+    }
+
+    @Test
+    public void bHoldsTheTurretUntilTheBlockerIsShutThenHome() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.preload(4);
+        s.sim.h += Math.toRadians(40);                       // turret away from home while aiming
+        assertTrue(s.aimAndOpen(5));
+        s.in.rb = true;
+        s.run(0.3);
+        s.in.rb = false;
+        s.tap("b");                                          // tap released while the blocker is still out
+        assertTrue(s.logic.gate() != DriverMapLogic.Gate.CLOSED);
+        assertEquals("feed stopped at once", 0, s.out.indexer, EPS);
+        assertEquals(0, s.out.kicker, EPS);
+        double held = s.logic.turretTargetDeg();
+        assertTrue("held, not home: " + held, Math.abs(held - TurretMath.MARK_DEG) > 5);
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("turret home once the blocker is shut"));
+        assertTrue(s.runUntil(2, () -> {
+            if (s.logic.gate() != DriverMapLogic.Gate.CLOSED) {
+                assertEquals("still held while the blocker is out", held, s.logic.turretTargetDeg(), 1e-9);
+            }
+            return s.logic.gate() == DriverMapLogic.Gate.CLOSED;
+        }));
+        s.step();
+        assertEquals("then HOME", TurretMath.MARK_DEG, s.logic.turretTargetDeg(), 1e-9);
+    }
+
+    @Test
+    public void noFaultMeansNoRefusalText() {
+        DriverMapHarness s = new DriverMapHarness();
+        assertTrue(s.aimAndOpen(5));                         // blocker open, nothing faulted
+        s.tap("y");
+        assertEquals("Y -> no faults", s.logic.lastButton());
+    }
+
+    private static void noViolationsOf(DriverMapHarness s) {
+        assertTrue(s.sim.violations.toString(), s.sim.violations.isEmpty());
+    }
 }

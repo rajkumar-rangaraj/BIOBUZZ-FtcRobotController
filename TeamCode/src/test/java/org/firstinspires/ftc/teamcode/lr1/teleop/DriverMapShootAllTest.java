@@ -201,20 +201,24 @@ public class DriverMapShootAllTest {
     }
 
     @Test
-    public void aShootPressNeverStoresEvenAfterItsDeadline() {
+    public void aHeldShootPressStoresWhileItWaitsButNeverAfterItsDeadline() {
         DriverMapHarness s = new DriverMapHarness();
         s.logic.volleyMaxS = 1.5;
-        s.sim.balls.add(0.0);                                // a ball at the nip: a store press would push it
+        s.sim.balls.add(0.0);                                // a ball at the nip
         s.extra = i -> i.shooterReady = false;               // the gates never pass: the volley waits
         s.tap("x");
         s.in.rb = true;                                      // a SHOOT press, held
         s.step();
         assertTrue(s.logic.volley());
-        for (int i = 0; i < 150; i++) {                      // through the deadline and 1.5 s beyond, still held
-            s.step();
-            assertEquals("no store from a SHOOT press", 0, s.out.indexer, 0);
-        }
+        // 8 Dec bug bash (BB01 F1): with aim on, RB held while the volley waits (blocker shut) stores
+        assertTrue("stores while it waits", s.runUntil(1.0, () -> s.out.indexer > 0));
+        assertEquals(DriverMapLogic.Gate.CLOSED, s.logic.gate());
+        s.runUntil(2.0, () -> !s.logic.volley());
         assertFalse(s.logic.volley());
+        for (int i = 0; i < 75; i++) {                       // 1.5 s beyond the deadline, still held: no store
+            s.step();
+            assertEquals("no store after the SHOOT press ended", 0, s.out.indexer, 0);
+        }
         assertTrue(s.logic.volleyEnd(), s.logic.volleyEnd().startsWith("max time"));
         s.in.rb = false;
         s.tap("b");                                          // aim off

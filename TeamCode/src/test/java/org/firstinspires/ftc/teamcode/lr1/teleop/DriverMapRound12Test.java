@@ -81,9 +81,10 @@ public class DriverMapRound12Test {
         s.in.rt = 0;
         s.step();
         assertTrue(s.sim.gripped);
-        boolean[] fault = {true};
+        boolean[] fault = {false};
         s.extra = i -> i.rollerFault = fault[0] ? "ROLLER JAM: stall" : null;
         assertTrue(s.aimAndOpen(6));
+        fault[0] = true;                                     // (8 Dec: a roller JAM no longer lets the gate open)
         s.in.rb = true;
         s.run(2.0);                                          // round 14: no credit at all while the rollers are faulted
         assertEquals(0, s.logic.emptyCreditTicks(), 0);

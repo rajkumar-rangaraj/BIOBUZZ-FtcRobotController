@@ -169,6 +169,8 @@ public class DriverMapLogic implements TeleOpBrain {
     private boolean backedOff = false, bTap = false, bWasAim = false, bLong = false, bPoseReset = false;
     /** turret target while aim is off and a B press is unclassified / was long (NaN = HOME) */
     private double turretHoldDeg = Double.NaN;
+    /** 8 Dec bug bash (BB01 F8): B tap released while the blocker is not shut - the turret holds, HOME once CLOSED */
+    private boolean homeWhenClosed = false;
     private boolean ballAtTop = false, firstDipPending = false, emptyLatch = false, stackMaybe = true;
     private boolean lastRbFeed = false;
     /** 7 Dec: SHOOT ALL (RB tap) is running; this RB press may still start one; a stopped volley keeps the gate shut */
@@ -386,9 +388,15 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         if (bTap && !in.b) {
             bTap = false;
-            turretHoldDeg = Double.NaN;                     // turret HOME
+            boolean shut = gate == Gate.CLOSED || gate == Gate.FAULT;
+            if (shut) {
+                turretHoldDeg = Double.NaN;                 // turret HOME
+            } else {
+                homeWhenClosed = true;                      // the turret holds until the blocker is shut, then HOME
+            }
             String cleared = clearFaults(in, o, t, feedHeldNow, false);
-            String home = in.turretZeroed && in.turretFault == null ? "turret home"
+            String home = in.turretZeroed && in.turretFault == null ? (shut ? "turret home"
+                    : "turret home once the blocker is shut")
                     : "turret stays (" + turretWhy(in) + (in.turretFault != null ? " - Y clears" : "") + ")";
             button("B", (bWasAim ? "AIM OFF" : "aim already off") + ", flywheel off, " + home + ", " + cleared);
         }
@@ -430,6 +438,7 @@ public class DriverMapLogic implements TeleOpBrain {
                 o.rumbleMs = Math.max(o.rumbleMs, 150);
             }
             turretHoldDeg = Double.NaN;
+            homeWhenClosed = false;
             button("X", "AIM ON");                          // the reason it cannot aim is added every loop
         }
         // 7 Dec: RB TAP = SHOOT ALL with the flywheel on; RB again = stop (the stop press stores nothing either)
@@ -778,7 +787,15 @@ public class DriverMapLogic implements TeleOpBrain {
         if (interlock == null && scoop.moving()) {
             interlock = "NO SHOOTING: scoop moving";
         }
+        if (interlock == null && in.rollerFault != null) {
+            // 8 Dec bug bash (BB01 F5): a roller JAM also closes an idle OPEN gate (feed stops first) - then Y can clear
+            interlock = "NO SHOOTING: roller JAM - release RT / LT, Y clears once the blocker is shut";
+        }
 
+        if (homeWhenClosed && (gate == Gate.CLOSED || gate == Gate.FAULT)) {
+            homeWhenClosed = false;
+            turretHoldDeg = Double.NaN;                     // the blocker is shut now: turret HOME
+        }
         // ---------- turret: aim mode = track the CELL; else HOME (180, the mark). Never before the zero ----------
         boolean turretOk = in.turretZeroed && Double.isFinite(in.turretDeg) && in.turretFault == null;
         double wantedDeg = Double.NaN, ff = 0;
@@ -1205,7 +1222,12 @@ public class DriverMapLogic implements TeleOpBrain {
         } else if ((gate == Gate.CLOSED || gate == Gate.FAULT) && !settling) {
             if (rb && !lb) {
                 holdForBackOff = gate == Gate.CLOSED && !Double.isNaN(preBackOffSince);
-                idx = storeRangeOk && !packedResting(t) && !holdForBackOff && !rbNeedsRelease ? cfg.indexerLoadPower : 0;
+                // 8 Dec bug bash (BB01 F1): with aim on, RB held while its SHOOT ALL still WAITS for the gates (blocker
+                // shut) STORES - collecting with aim on no longer piles balls up in the rollers; the stillness wait
+                // before a back-off (holdForBackOff) stops it as before
+                boolean volleyWaits = volley && gate == Gate.CLOSED;
+                idx = storeRangeOk && !packedResting(t) && !holdForBackOff && (!rbNeedsRelease || volleyWaits)
+                        ? cfg.indexerLoadPower : 0;
             } else if (lb && !rb) {
                 idx = -cfg.indexerLoadPower;
             }
@@ -1524,12 +1546,16 @@ public class DriverMapLogic implements TeleOpBrain {
     /** Y / B: clear the faults; returns what happened (for the "Last button" line) */
     private String clearFaults(TeleOpLogic.Inputs in, TeleOpLogic.Outputs o, double t, boolean feedHeld,
                                boolean allowTurret) {
+        boolean anyFault = in.shooterFault != null || in.indexerFault != null || in.rollerFault != null
+                || in.turretFaultKind != TurretGuard.Fault.NONE || gate == Gate.FAULT || gate == Gate.FAULT_CLOSING
+                || !gateFault.isEmpty();
+        // 8 Dec bug bash (BB01 F8): never a refusal text when there is no fault to clear
         if (gate != Gate.CLOSED && gate != Gate.FAULT) {
-            return "faults not cleared: blocker still open / closing - press again";
+            return anyFault ? "faults not cleared: blocker still open / closing - press again" : "no faults";
         }
         if (feedHeld) {
-            return "faults not cleared: release RT / LT / RB / LB first";   // a stall would be re-commanded at once
-        }
+            return anyFault ? "faults not cleared: release RT / LT / RB / LB first" : "no faults";   // a stall would
+        }                                                                           // be re-commanded at once
         // Y's shooter re-arm is timed by the ShooterGuard alone (5 s after the trip, 3 per run) - never by the general
         // 2 s throttle below, and it never starts that throttle (review round 3)
         String shooterRes = ManualLogic.shooterRearmText(in, allowTurret, aimMode, "X = AIM ON spins it");
