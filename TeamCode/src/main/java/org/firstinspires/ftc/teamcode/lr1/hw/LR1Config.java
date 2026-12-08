@@ -211,14 +211,27 @@ public final class LR1Config {
         }
     }
 
-    /** v17: optional RETRACTED switch (REV Touch Sensor / microswitch on an EH digital port), used only if configured */
-    public static final String BLOCKER_SWITCH = "blockerSwitch";
     /**
-     * the switch's getState() while PRESSED: HIGH (review G1: a failed / zero-filled read is LOW and must never look
-     * pressed). Wire it so PRESSED = open circuit = HIGH on the port's pull-up: a NORMALLY-CLOSED microswitch to ground
-     * (a REV Touch Sensor reads LOW when pressed - not suitable as is). VERIFY with the switch fitted
+     * v17 optional RETRACTED switch (review G8, manager decision): a CHANGEOVER (SPDT) microswitch, common to ground, on
+     * TWO Expansion Hub digital channels with pull-ups - the NO contact on "blockerSwitchNO", the NC contact on
+     * "blockerSwitchNC". Used only if BOTH are configured (and only with BLOCKER_V17).
      */
-    public static final boolean BLOCKER_SWITCH_PRESSED_STATE = true;
+    public static final String BLOCKER_SWITCH_NO = "blockerSwitchNO", BLOCKER_SWITCH_NC = "blockerSwitchNC";
+
+    /**
+     * The two SPDT readings (getState(): true = HIGH) -> pressed (true) / released (false) / INVALID (null): pressed =
+     * NO LOW and NC HIGH; released = NO HIGH and NC LOW; both HIGH (unplugged) or both LOW (a zero-filled failed read)
+     * = invalid.
+     */
+    public static Boolean decodeBlockerSwitch(boolean noHigh, boolean ncHigh) {
+        if (!noHigh && ncHigh) {
+            return Boolean.TRUE;
+        }
+        if (noHigh && !ncHigh) {
+            return Boolean.FALSE;
+        }
+        return null;
+    }
 
     /** which hood spacer is fitted (set on the robot; shown in INIT) */
     public static final BlockerSpacer BLOCKER_V17_SPACER = BlockerSpacer.S0;

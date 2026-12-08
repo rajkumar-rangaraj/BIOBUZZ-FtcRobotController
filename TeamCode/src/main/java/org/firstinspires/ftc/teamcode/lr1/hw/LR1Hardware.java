@@ -38,8 +38,8 @@ public class LR1Hardware {
     public final Servo scoop, blocker;
     public final GoBildaPinpointDriver pinpoint;
     public final WebcamName webcam;
-    /** v17 blocker: optional RETRACTED switch on a digital port, config name "blockerSwitch" (null = not fitted) */
-    public final com.qualcomm.robotcore.hardware.DigitalChannel blockerSwitch;
+    /** v17 blocker: optional SPDT RETRACTED switch, NO + NC contacts on two digital channels (null = not fitted) */
+    public final com.qualcomm.robotcore.hardware.DigitalChannel blockerSwitchNO, blockerSwitchNC;
     public final VoltageSensor battery;
     public final List<LynxModule> hubs;
     public final List<String> found = new ArrayList<>();
@@ -85,16 +85,11 @@ public class LR1Hardware {
         webcam = note(LR1Config.WEBCAM, hw.tryGet(WebcamName.class, LR1Config.WEBCAM));
         // optional: not listed as missing (most robots have none); only read with BLOCKER_V17
         // review G7: only with the v17 blocker - the event build (flag off) does no extra INIT hardware operation
-        com.qualcomm.robotcore.hardware.DigitalChannel sw = LR1Config.BLOCKER_V17 ? hw.tryGet(
-                com.qualcomm.robotcore.hardware.DigitalChannel.class, LR1Config.BLOCKER_SWITCH) : null;
-        if (sw != null) {
-            try {
-                sw.setMode(com.qualcomm.robotcore.hardware.DigitalChannel.Mode.INPUT);
-            } catch (RuntimeException e) {
-                warnings.add("blockerSwitch: cannot set INPUT (" + e.getMessage() + ")");
-            }
+        blockerSwitchNO = LR1Config.BLOCKER_V17 ? digitalIn(hw, LR1Config.BLOCKER_SWITCH_NO) : null;
+        blockerSwitchNC = LR1Config.BLOCKER_V17 ? digitalIn(hw, LR1Config.BLOCKER_SWITCH_NC) : null;
+        if (LR1Config.BLOCKER_V17 && (blockerSwitchNO == null) != (blockerSwitchNC == null)) {
+            warnings.add("blocker switch: only ONE of blockerSwitchNO / blockerSwitchNC configured - inhibits the kick");
         }
-        blockerSwitch = sw;
         if (hubs.isEmpty()) {
             warnings.add("no REV hub found");
         }
@@ -173,17 +168,35 @@ public class LR1Hardware {
         return battery == null ? Double.NaN : battery.getVoltage();
     }
 
+    private com.qualcomm.robotcore.hardware.DigitalChannel digitalIn(HardwareMap hw, String name) {
+        com.qualcomm.robotcore.hardware.DigitalChannel c = hw.tryGet(
+                com.qualcomm.robotcore.hardware.DigitalChannel.class, name);
+        if (c != null) {
+            try {
+                c.setMode(com.qualcomm.robotcore.hardware.DigitalChannel.Mode.INPUT);
+            } catch (RuntimeException e) {
+                warnings.add(name + ": cannot set INPUT (" + e.getMessage() + ")");
+            }
+        }
+        return c;
+    }
+
+    /** v17: the SPDT switch is (at least partly) configured */
+    public boolean blockerSwitchPresent() {
+        return blockerSwitchNO != null || blockerSwitchNC != null;
+    }
+
     /**
-     * v17: the RETRACTED switch now (true = pressed); null = not fitted or the read failed (= lost signal). The pressed
-     * level is HIGH ({@link LR1Config#BLOCKER_SWITCH_PRESSED_STATE}): a failed / zero-filled read (LOW) can never look
-     * pressed; BlockerV17 also needs several equal samples and a fresh press.
+     * v17: the RETRACTED switch now - true = pressed, false = released, null = INVALID (one channel missing, unplugged =
+     * both HIGH, a zero-filled failed read = both LOW, or a read error): {@link LR1Config#decodeBlockerSwitch}.
+     * BlockerV17 also needs several equal samples and a fresh press.
      */
     public Boolean blockerSwitchPressed() {
-        if (blockerSwitch == null) {
+        if (blockerSwitchNO == null || blockerSwitchNC == null) {
             return null;
         }
         try {
-            return blockerSwitch.getState() == LR1Config.BLOCKER_SWITCH_PRESSED_STATE;
+            return LR1Config.decodeBlockerSwitch(blockerSwitchNO.getState(), blockerSwitchNC.getState());
         } catch (RuntimeException e) {
             return null;
         }

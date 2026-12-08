@@ -678,13 +678,14 @@ calibrated):
    PLACEHOLDER until then; the INIT line says so). A / Y go to the configured BLOCK / RETRACT (REFUSED while the
    calibration is still the placeholder), B = PWM off. The jog itself is not clamped (it finds the range) and warns
    outside it; the first jog starts from the configured BLOCK. With `BLOCKER_V17 = false` (the v12.1 crank fitted) this
-   OpMode never moves the servo - it says "set BLOCKER_V17 = true after fitting v17".
-3. Optional RETRACTED switch at the rear of rail LR86 on an Expansion Hub digital port, configured as
-   **`blockerSwitch`** (Digital Device; only looked up with the flag on). PRESSED must read **HIGH**
-   (`BLOCKER_SWITCH_PRESSED_STATE = true`): a failed / zero-filled read is LOW and must never look pressed - use a
-   NORMALLY-CLOSED microswitch to ground (pressed = open = HIGH on the pull-up); a REV Touch Sensor reads LOW when
-   pressed and is not suitable as is. The reading must be the same 3 samples in a row. Not configured = the time +
-   current fallback below.
+   OpMode does not even create the hardware object - telemetry only: "set BLOCKER_V17 = true after fitting v17".
+3. Optional RETRACTED switch at the rear of rail LR86 (review G8, manager decision): a **changeover (SPDT)
+   microswitch**, COMMON to ground, on TWO Expansion Hub digital channels (pull-ups, Digital Device):
+   **NO contact -> `blockerSwitchNO`**, **NC contact -> `blockerSwitchNC`** (looked up only with the flag on; both
+   must be configured). Valid PRESSED = NO LOW and NC HIGH; valid RELEASED = NO HIGH and NC LOW; both HIGH (a cable
+   unplugged) or both LOW (a zero-filled failed read) = INVALID: kicker + forward feed inhibited. The decoded reading
+   must be the same 3 samples in a row and the press must be fresh (released first after the RETRACT command). Not
+   configured = the time + current fallback below.
 4. Set `BLOCKER_V17 = true`, build, check the INIT line "Blocker: v17 (REX), spacer ..." in RED / BLUE / MANUAL /
    PARK.
 
@@ -696,7 +697,9 @@ With the flag on, `teleop/BlockerV17` supervises the RED / BLUE and MANUAL brain
 | 7 RETRACT per spacer | servo position = POS_AT_0 + deg x POS_PER_DEG; every write clamped to BLOCK..RETRACT of the fitted spacer |
 | 3 back-off first | an open request backs the stack off 40 ticks with the kicker OFF (unless the brain already did), then RETRACT; never RETRACT right after the kicker ran / the indexer pushed; the kicker is OFF whenever the blocker is not confirmed RETRACTED (MANUAL's at-speed kicker included) |
 | 6 RETRACTED confirmation | switch: a FRESH, STABLE press (released first) within 0.75 s of this RETRACT command - the deadline is checked before a press is accepted; a failed read = unknown; a release / lost signal while open = the recovery of item 4 (not a pause). No switch: RETRACT >= 0.75 s ago AND the back-off finished < 1 A (a reading taken UNDER the reverse power); then the **accepted rule (review O1)**: ONE forward move under the 3 A cap back to where the stack was before the back-off (ball 1 back at the kicker), then at most ONE 0.15 s kick (from the first kicker write) and no forward feed until the flywheel dip |
-| 4 failed retract | no dip INSIDE the proof window (0.40 s with the switch, 0.15 s without, from the first kicker write; a late dip does not count), a failed return move or a lost switch: kicker + indexer stop, BLOCK, a new back-off, RETRACT again (feed inhibited throughout), then "BLOCKER?" + rumble and HOLD - never fires again in this volley. The proof budget belongs to the brain's VOLLEY, not to each reopen. After Y no reopen until the brain closes. A volley with NO ball at the kicker also ends here (Y) |
+| 4 failed retract | no dip INSIDE the proof window (0.40 s with the switch per open, 0.15 s without per VOLLEY, from the first REAL kicker write - the OpMode stamps it and cuts the kicker AT the write; one loop of overrun past the window is the hardware limit; a late dip does not count), a failed return move or a lost switch: kicker + indexer stop, wait until the encoder shows the feed STILL (0.3 s), then BLOCK, a new back-off that must show encoder travel, RETRACT again (feed inhibited throughout), then "BLOCKER?" + rumble and HOLD - never fires again in this volley. A back-off that does not move = FAULT HOLD with the blocker SHUT (no retract). While the brain is closing the recovery waits. After Y no reopen until the brain closes. A volley with NO ball at the kicker also ends here (Y) |
+| idle open (aim on, no RB) | review O3: without a SHOOT ALL volley an unproven open never returns the stack and never kicks (no held-ball launch, no "BLOCKER?" on an empty stack); a volley that starts while open does the return move + the proof kick then |
+| every BLOCK | review G9: clears the proof; without the switch the volley's ONE proof kick is not renewed by a reopen - an unproven reopen with the kick used keeps kicker + feed off ("start a new volley") |
 | 5 3 A cap | blocker shut + forward push (and the O1 return move): cut at 3 A, rest 0.3 s, enforced at the motor write (`ProtectedMotor.fwdCap`) on that write's own reading; the 4 A guard stays for the rest |
 | 1 encoder-limited loading | ball 1's REX contact = its nip entry (stack known EMPTY) + nip->stop path (placeholder = nipToKickerPitches x ballPitchMm, VERIFY); a store push stops 3 mm before it; only a real RB release + re-press packs on under the 3 A cap (the brain's packed-stack rest does not count as a re-press) |
 | 2 count ignores the stop spike | only the shaft-0 nip edge (current step + speed dip, read under forward power) counts a ball; a spike in the last 5 mm before the contact is ignored (the contact is kept while packing past the hold point). Count starts from STACK EMPTY (preloads = unknown: no encoder limit, the 3 A cap still guards) |

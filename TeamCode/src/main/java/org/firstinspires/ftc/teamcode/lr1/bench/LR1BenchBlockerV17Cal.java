@@ -23,6 +23,16 @@ import java.util.Locale;
 public class LR1BenchBlockerV17Cal extends LinearOpMode {
     @Override
     public void runOpMode() {
+        if (!LR1Config.BLOCKER_V17) {
+            // review G12: the v12.1 crank is fitted - no hardware object, no device write: telemetry only
+            while (opModeInInit() || opModeIsActive()) {
+                telemetry.addLine("LR1 Blocker v17 Cal: BLOCKER_V17 = false - nothing is moved here.");
+                telemetry.addLine("Set BLOCKER_V17 = true (LR1Config) after fitting the v17 blocker, then run this again.");
+                telemetry.update();
+                sleep(50);
+            }
+            return;
+        }
         LR1Hardware hw = new LR1Hardware(hardwareMap);
         try {
             if (hw.kicker != null) {

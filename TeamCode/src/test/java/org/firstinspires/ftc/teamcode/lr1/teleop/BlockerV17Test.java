@@ -39,6 +39,8 @@ public class BlockerV17Test {
         o.kicker = kicker;
         o.indexer = indexer;
         b.apply(in, o);
+        o.kicker = b.kickerAtWrite(in.t, o.kicker);          // the OpMode's write (review G11)
+        b.kickerWritten(in.t, o.kicker);
         in.idxVel = o.indexer * ticksPerS * velFactor;
         double next = in.idxTicks + in.idxVel * DT;
         if (Double.isFinite(stopTicks) && next > stopTicks) {
@@ -174,7 +176,8 @@ public class BlockerV17Test {
             assertTrue("no forward feed before the dip", o.indexer <= 0);
             kicked += o.kicker != 0 ? DT : 0;
         }
-        assertTrue("at most one 0.15 s kick: " + kicked, kicked > 0 && kicked <= b.proofKickS + EPS);
+        // one 0.15 s kick from the first real write; one loop of overrun is the hardware limit (review G11)
+        assertTrue("at most one 0.15 s kick (+ one loop): " + kicked, kicked > 0 && kicked <= b.proofKickS + DT + EPS);
     }
 
     @Test
@@ -242,8 +245,9 @@ public class BlockerV17Test {
         while (in.t - 0 < 100 && b.state() == BlockerV17.State.RETRACTING) {
             step(true, 1, 0.4);                              // no press in time
         }
-        assertEquals("the deadline came first: retry", BlockerV17.State.RETRY_BLOCK, b.state());
-        assertFalse("the retry BLOCKs first", o.blockerRetract);
+        assertEquals("the deadline came first: recovery", BlockerV17.State.RETRY_STOP, b.state());
+        assertEquals(0, o.kicker, EPS);
+        assertEquals(0, o.indexer, EPS);
     }
 
     @Test
@@ -256,7 +260,8 @@ public class BlockerV17Test {
         assertTrue(o.indexer <= 0);
         in.switchPressed = true;                             // back again: still the recovery, not a resume
         run(3, true, 1, 0.4);
-        assertTrue(b.state() == BlockerV17.State.RETRY_BLOCK || b.state() == BlockerV17.State.RETRY_BACK_OFF);
+        assertTrue(b.state().toString(), b.state() == BlockerV17.State.RETRY_STOP
+                || b.state() == BlockerV17.State.RETRY_BLOCK || b.state() == BlockerV17.State.RETRY_BACK_OFF);
         assertEquals(0, o.kicker, EPS);
     }
 
@@ -316,7 +321,7 @@ public class BlockerV17Test {
         late.in.rpm = 2450;                                  // ... a dip now is too late
         late.run(2, true, LR1Config.KICKER_FEED_POWER, 0);
         assertFalse(late.b.proven());
-        assertTrue(late.b.state() == BlockerV17.State.RETRY_BLOCK || late.b.state() == BlockerV17.State.RETRY_BACK_OFF);
+        assertEquals(BlockerV17.State.RETRY_STOP, late.b.state());
     }
 
     @Test
@@ -326,7 +331,7 @@ public class BlockerV17Test {
         double used = 0.08;
         step(false, 0, 0);                                   // the brain closes and reopens IN THE SAME VOLLEY
         double kicked = 0;
-        for (int i = 0; i < 200 && b.state() != BlockerV17.State.RETRY_BLOCK; i++) {
+        for (int i = 0; i < 200 && b.state() != BlockerV17.State.RETRY_STOP; i++) {
             step(true, LR1Config.KICKER_FEED_POWER, 0);
             kicked += o.kicker != 0 ? DT : 0;
         }
@@ -461,6 +466,125 @@ public class BlockerV17Test {
     public void o1TheDriverMapShootsWithV17AndNoSwitch() {
         DriverMapHarness s = new DriverMapHarness();
         s.preload(4);
+        BlockerV17 v = attach(s);
+        assertTrue(s.aimAndOpen(6));
+        s.tap("rb");
+        s.runUntil(10, () -> s.sim.fired >= 2);
+        assertTrue("fired " + s.sim.fired + " v17 " + v.status(), s.sim.fired >= 2);
+        assertNull(v.status(), v.fault());
+        assertTrue(v.proven());
+    }
+
+    // ---------------- round 2 ----------------
+
+    @Test
+    public void o3IdleOpenWithoutAVolleyNeverKicksOrReturnsThenAVolleyReturnsAndKicks() {
+        in.volley = false;                                   // aim on, gate open by itself, no RB
+        toRetracting();
+        for (int i = 0; i < 150; i++) {
+            step(true, LR1Config.KICKER_FEED_POWER, 0);
+            assertEquals("no kick while idle-open and unproven", 0, o.kicker, EPS);
+            assertTrue(b.state() != BlockerV17.State.RETURN);
+        }
+        assertEquals(BlockerV17.State.OPEN, b.state());
+        assertNull("no fault (an empty stack would have faulted)", b.fault());
+        in.volley = true;                                    // RB: SHOOT ALL starts while open
+        step(true, LR1Config.KICKER_FEED_POWER, 0);
+        assertEquals(BlockerV17.State.RETURN, b.state());
+        for (int i = 0; i < 100 && b.state() == BlockerV17.State.RETURN; i++) {
+            step(true, LR1Config.KICKER_FEED_POWER, 0);
+        }
+        step(true, LR1Config.KICKER_FEED_POWER, 0);
+        assertEquals("the proof kick now", LR1Config.KICKER_FEED_POWER, o.kicker, EPS);
+    }
+
+    @Test
+    public void o3TheDriverMapWithAimOnlyNeverFiresAndNeverFaults() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.preload(2);
+        BlockerV17 v = attach(s);
+        s.tap("x");
+        s.run(5.0);
+        assertEquals("fired " + s.sim.fired + " v17 " + v.status(), 0, s.sim.fired);
+        assertNull(v.fault());
+    }
+
+    @Test
+    public void g9EveryBlockNeedsANewProofAndASpentKickBudgetWaitsForANewVolley() {
+        toOpenNoSwitch();
+        run(4, true, LR1Config.KICKER_FEED_POWER, 0);
+        dip();
+        run(3, true, LR1Config.KICKER_FEED_POWER, 0.4);
+        assertTrue(b.proven());
+        step(false, 0, 0);                                   // a temporary BLOCK in the same volley
+        assertFalse("cleared on BLOCK", b.proven());
+        for (int i = 0; i < 200; i++) {                      // the unproven reopen: the one proof kick is used
+            step(true, LR1Config.KICKER_FEED_POWER, 0.4);
+            if (b.state() == BlockerV17.State.OPEN) {
+                assertEquals(0, o.kicker, EPS);
+                assertTrue("no feed", o.indexer <= 0);
+            }
+        }
+        assertEquals(BlockerV17.State.OPEN, b.state());
+        assertNull(b.fault());
+        assertTrue(b.status(), b.status().contains("new volley"));
+        in.volley = false;                                   // a NEW volley: a new budget
+        step(false, 0, 0);
+        in.volley = true;
+        BlockerV17Test fresh = this;
+        fresh.toOpenNoSwitch();
+        run(1, true, LR1Config.KICKER_FEED_POWER, 0);
+        assertEquals(LR1Config.KICKER_FEED_POWER, o.kicker, EPS);
+    }
+
+    @Test
+    public void g10RecoveryStopsWaitsForStillnessBeforeBlockAndATimedOutBackOffHoldsShut() {
+        toOpenWithSwitch();
+        in.switchPressed = null;                             // lost: recovery
+        step(true, 1, 0.4);
+        assertEquals(BlockerV17.State.RETRY_STOP, b.state());
+        assertTrue("no BLOCK while the feed may move", o.blockerRetract);
+        assertEquals(0, o.indexer, EPS);
+        in.idxVel = 200;                                     // the stack still coasts (encoder)
+        BlockerV17.Sense keep = in;
+        for (int i = 0; i < 10; i++) {
+            o = new TeleOpLogic.Outputs();
+            o.blockerRetract = true;
+            keep.t += DT;
+            keep.idxVel = 200;
+            b.apply(keep, o);
+            assertEquals(BlockerV17.State.RETRY_STOP, b.state());
+            assertTrue(o.blockerRetract);
+        }
+        in.closing = true;                                   // the brain closes: recovery suspended
+        run(30, true, 0, 0);
+        assertEquals(BlockerV17.State.RETRY_STOP, b.state());
+        in.closing = false;
+        run(20, true, 0, 0);                                 // still now: BLOCK, then the back-off
+        assertTrue(b.state() == BlockerV17.State.RETRY_BLOCK || b.state() == BlockerV17.State.RETRY_BACK_OFF);
+        ticksPerS = 0;                                       // the back-off cannot move
+        run(80, true, 0, 0);
+        assertEquals(BlockerV17.State.FAULT, b.state());
+        assertFalse("no RETRACT after a back-off timeout", o.blockerRetract);
+        assertTrue(b.fault(), b.fault().contains("did not move"));
+    }
+
+    @Test
+    public void g11TheProofWindowStartsAtTheRealKickerWriteAndIsCutAtTheWrite() {
+        toOpenNoSwitch();
+        o = new TeleOpLogic.Outputs();
+        o.blockerRetract = true;
+        o.kicker = 1;
+        b.apply(in, o);                                      // the brain asks, but the OpMode never writes it ...
+        in.t += 1.0;                                         // ... (a stall) - no window started
+        assertEquals("no write yet: no cutoff", 1.0, b.kickerAtWrite(in.t, 1.0), EPS);
+        b.kickerWritten(in.t, 1.0);                          // the real first write
+        assertEquals(1.0, b.kickerAtWrite(in.t + 0.10, 1.0), EPS);
+        assertEquals("cut AT the write once 0.15 s passed", 0, b.kickerAtWrite(in.t + 0.151, 1.0), EPS);
+    }
+
+    /** BlockerV17 (no switch) inside the DriverMapHarness, as the OpMode wires it */
+    static BlockerV17 attach(DriverMapHarness s) {
         BlockerV17 v = new BlockerV17(s.cfg);
         BlockerV17.Sense vs = new BlockerV17.Sense();
         s.beforeSim = out -> {
@@ -478,12 +602,9 @@ public class BlockerV17Test {
             vs.volley = s.logic.volley();
             vs.rbHeld = s.in.rb;
             v.apply(vs, out);
+            out.kicker = v.kickerAtWrite(s.sim.t, out.kicker);
+            v.kickerWritten(s.sim.t, out.kicker);
         };
-        assertTrue(s.aimAndOpen(6));
-        s.tap("rb");
-        s.runUntil(10, () -> s.sim.fired >= 2);
-        assertTrue("fired " + s.sim.fired + " v17 " + v.status(), s.sim.fired >= 2);
-        assertNull(v.status(), v.fault());
-        assertTrue(v.proven());
+        return v;
     }
 }

@@ -172,7 +172,7 @@ public class LR1TeleOpManual extends LinearOpMode {
                 v17In.idxAmpsPower = indexer.lastAmpsPower();
                 v17In.rpm = shooter.rpm();
                 v17In.targetRpm = out.shooterRpm;
-                v17In.switchPresent = hw.blockerSwitch != null;
+                v17In.switchPresent = hw.blockerSwitchPresent();
                 v17In.switchPressed = hw.blockerSwitchPressed();
                 v17In.yPressed = in.y && !v17LastY;
                 v17LastY = in.y;
@@ -202,7 +202,14 @@ public class LR1TeleOpManual extends LinearOpMode {
 
             // ---------- feed FIRST (kicker, indexer), rollers, then the blocker LAST ----------
             if (hw.kicker != null) {
-                hw.kicker.setPower(out.kicker);
+                double kick = out.kicker;
+                if (LR1Config.BLOCKER_V17) {                // review G11: the proof-kick cutoff AT the write
+                    kick = v17.kickerAtWrite(clock.seconds(), kick);
+                }
+                hw.kicker.setPower(kick);
+                if (LR1Config.BLOCKER_V17) {
+                    v17.kickerWritten(clock.seconds(), kick);   // the proof window starts at the first real write
+                }
             }
             indexer.fwdCap.capA = LR1Config.BLOCKER_V17 ? out.indexerCapA : Double.NaN;   // v12.1: no cap
             indexer.set(t, out.indexer, out.readIndexerAmps);

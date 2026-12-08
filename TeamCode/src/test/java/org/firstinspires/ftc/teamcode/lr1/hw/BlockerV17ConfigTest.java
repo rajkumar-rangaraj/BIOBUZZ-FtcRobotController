@@ -44,4 +44,12 @@ public class BlockerV17ConfigTest {
         assertEquals(LR1Config.BLOCKER_BLOCK_POS, LR1Config.blockerPos(false), 0);
         assertEquals(LR1Config.BLOCKER_RETRACT_POS, LR1Config.blockerPos(true), 0);
     }
+
+    @Test
+    public void g8TheSpdtSwitchIsValidOnlyWithOppositeContacts() {
+        assertEquals("pressed: NO low, NC high", Boolean.TRUE, LR1Config.decodeBlockerSwitch(false, true));
+        assertEquals("released: NO high, NC low", Boolean.FALSE, LR1Config.decodeBlockerSwitch(true, false));
+        assertEquals("unplugged: both pulled HIGH = invalid", null, LR1Config.decodeBlockerSwitch(true, true));
+        assertEquals("zero-filled failed read: both LOW = invalid", null, LR1Config.decodeBlockerSwitch(false, false));
+    }
 }
