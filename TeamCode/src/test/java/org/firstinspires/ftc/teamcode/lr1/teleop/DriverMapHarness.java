@@ -114,8 +114,8 @@ class DriverMapHarness {
         }
         if (out.clearFaults) {
             clears++;
-            sim.idxGuard.reset();
-            sim.rollerGuard.reset();
+            sim.idxGuard.clearJam();                         // as the OpMode: only a latched JAM
+            sim.rollerGuard.clearJam();
         }
         if (out.clearTurretFault) {
             turretClears++;

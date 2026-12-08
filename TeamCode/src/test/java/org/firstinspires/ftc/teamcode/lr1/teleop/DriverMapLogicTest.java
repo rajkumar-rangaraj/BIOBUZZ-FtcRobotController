@@ -544,8 +544,10 @@ public class DriverMapLogicTest {
         assertEquals("CURRENT fault with a trusted zero: cleared", 1, s.turretClears);
         assertEquals(TurretGuard.Fault.NONE, s.sim.turretFault);
         s.sim.turretFault = TurretGuard.Fault.JUMP;
+        boolean[] jam = {true};
+        s.extra = i -> i.indexerFault = jam[0] ? "INDEXER JAM: stall" : i.indexerFault;
         s.tap("y");
-        assertEquals("max every 2 s", 1, s.clears);
+        assertEquals("max every 2 s (a real clearable fault)", 1, s.clears);
         s.run(2.0);
         s.tap("y");
         assertEquals(2, s.clears);
@@ -800,5 +802,18 @@ public class DriverMapLogicTest {
         assertEquals("the turret fault is cleared too", 1, s.turretClears);
         assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("shooter re-armed")
                 && s.logic.lastButton().contains("TURRET CURRENT cleared"));
+    }
+
+    @Test
+    public void aBThatCannotClearTheTurretFaultDoesNotThrottleTheYThatCan() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.sim.turretFault = TurretGuard.Fault.CURRENT;
+        s.step();
+        s.tap("b");                                          // B: "turret fault: tap Y"
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("turret fault: tap Y"));
+        assertEquals(0, s.turretClears);
+        s.run(0.2);
+        s.tap("y");                                          // < 2 s later: not throttled
+        assertEquals(s.logic.lastButton(), 1, s.turretClears);
     }
 }

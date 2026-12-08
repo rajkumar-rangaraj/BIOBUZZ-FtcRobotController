@@ -80,4 +80,26 @@ public class MotorGuardTest {
         }
         assertEquals(MotorGuard.State.OFF_RETRY, g.state());
     }
+
+    @Test
+    public void clearingFaultsNeverCancelsARetryPauseOrTheTripCount() {
+        MotorGuard g = new MotorGuard();
+        double t = 0;
+        while (g.state() != MotorGuard.State.OFF_RETRY) {     // a stalled roller: first trip
+            g.update(t, 0.8, Double.NaN, 0);
+            t += 0.02;
+        }
+        org.junit.Assert.assertFalse("no JAM latched: nothing to clear", g.clearJam());
+        org.junit.Assert.assertEquals("the retry pause stays", 0, g.update(t, 0.8, Double.NaN, 0), 0);
+        org.junit.Assert.assertEquals(MotorGuard.State.OFF_RETRY, g.state());
+        for (int i = 0; i < 200 && g.state() != MotorGuard.State.JAM; i++) {
+            g.clearJam();                                    // Y tapped every loop
+            g.update(t, 0.8, Double.NaN, 0);
+            t += 0.02;
+        }
+        org.junit.Assert.assertEquals("the trip count stays: it latches", MotorGuard.State.JAM, g.state());
+        org.junit.Assert.assertEquals(2, g.totalTrips());
+        org.junit.Assert.assertTrue(g.clearJam());
+        org.junit.Assert.assertEquals(MotorGuard.State.OK, g.state());
+    }
 }

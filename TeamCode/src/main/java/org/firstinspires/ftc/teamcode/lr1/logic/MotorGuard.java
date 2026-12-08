@@ -88,6 +88,20 @@ public class MotorGuard {
         return lastReason;
     }
 
+    /**
+     * Y / B "clear faults" (review round 5): ends a LATCHED JAM only; a pending OFF_RETRY pause and the trip count
+     * stay, so repeated clears can never restart a stalled motor again and again without it ever latching.
+     *
+     * @return true = a JAM was cleared
+     */
+    public boolean clearJam() {
+        if (state != State.JAM) {
+            return false;
+        }
+        reset();
+        return true;
+    }
+
     public void reset() {
         state = State.OK;
         trips = 0;

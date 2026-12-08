@@ -1538,8 +1538,11 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         // the 2 s throttle guards only REAL non-shooter clears and only such a clear starts it (review round 4: a Y
         // whose only effect was a refused shooter re-arm must not block the next fault's clear)
+        // (a turret fault counts only when THIS request may clear it: Y, within the TurretFaultClear rules - round 5)
+        boolean turretClearable = allowTurret && in.turretFaultKind != TurretGuard.Fault.NONE
+                && turretClear.refusal(in.turretFaultKind, in.turretZeroTrusted) == null;
         boolean other = in.indexerFault != null || in.rollerFault != null || gate == Gate.FAULT || !gateFault.isEmpty()
-                || in.turretFaultKind != TurretGuard.Fault.NONE;
+                || turretClearable;
         if (other && t - lastClearT < cfg.clearFaultsEveryS) {
             return in.shooterFault != null ? "other faults cleared < 2 s ago" + shooterRes : "faults cleared < 2 s ago";
         }

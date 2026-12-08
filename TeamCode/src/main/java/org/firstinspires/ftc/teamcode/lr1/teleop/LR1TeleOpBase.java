@@ -271,8 +271,8 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 shooter.resetFault(t);                      // Y only: a latched fault, 3 per run, 5 s after the trip
             }
             if (out.clearFaults) {
-                indexer.guard.reset();
-                rollers.guard.reset();
+                indexer.guard.clearJam();                   // only a latched JAM; a retry pause stays
+                rollers.guard.clearJam();
             }
             if (out.clearTurretFault && !turret.clearCurrentFault()) {
                 logic.turretClearFailed();                  // round 2 N4: count only a clear that happened
