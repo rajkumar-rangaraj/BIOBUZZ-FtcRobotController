@@ -663,6 +663,42 @@ TeleOp VERIFY on the robot / field:
   tag in view, push the robot SIDEWAYS at a fixed heading, then again at a heading 90 deg different - the "Pinpoint
   vel" line must say "FIELD frame OK" both times; `locvel_*.csv` has getVelX / getVelY, heading and d(pos)/dt per loop.
 * TODO (robot tuning, review 4): back-off 40 -> ~12 ticks, blocker dwell 0.71 -> 0.30 s (`LR1Config`), after BL1 / with 4 balls.
+## v17 blocker (REX stop) - behind `LR1Config.BLOCKER_V17` (default **false**)
+
+The v17 blocker (BioBuzzBot2 `docs/BLOCKER_V17_PROPOSAL.md`, `docs/SOFTWARE_PLAN.md` items 1-7) is designed but NOT
+on the robot yet. With `BLOCKER_V17 = false` every OpMode behaves exactly as v12.1 (positions 0.30 / 0.75, no
+supervisor; the whole lr1 suite runs unchanged). **To switch it on** (only once the v17 blocker is printed, fitted and
+calibrated):
+
+1. Fit the hood spacer and set `LR1Config.BLOCKER_V17_SPACER` (S0 = LR07S0 150 deg, S15 = LR07S15 156 deg, S3 =
+   LR07S3 162 deg RETRACT; BLOCK = 19 deg).
+2. Run **`LR1 Blocker v17 Cal`** (group "LR1 Bench", NO balls): D-pad +-0.01, RB / LB +-0.001; put the crank at 19
+   deg and press **X** (mark BLOCK), at the spacer's RETRACT and press **BACK** (mark RETRACT); the screen prints
+   `BLOCKER_V17_POS_AT_0_DEG` / `BLOCKER_V17_POS_PER_DEG` - copy both into `LR1Config` (they are a CALIBRATION
+   PLACEHOLDER until then; the INIT line says so). A / Y go to the configured BLOCK / RETRACT, B = PWM off. The jog
+   itself is not clamped (it finds the range) and warns outside it.
+3. Optional RETRACTED switch: a REV Touch Sensor / microswitch at the rear of rail LR86 on an Expansion Hub digital
+   port, configured as **`blockerSwitch`** (Digital Device); `BLOCKER_SWITCH_PRESSED_STATE` = its `getState()` while
+   pressed (REV: false - VERIFY). Not configured = the time + current fallback below.
+4. Set `BLOCKER_V17 = true`, build, check the INIT line "Blocker: v17 (REX), spacer ..." in RED / BLUE / MANUAL /
+   PARK.
+
+With the flag on, `teleop/BlockerV17` supervises the RED / BLUE and MANUAL brains' outputs every loop (screen line
+"Blocker v17"; its faults on the "!!" lines, Y clears):
+
+| SOFTWARE_PLAN item | v17 behaviour |
+|---|---|
+| 7 RETRACT per spacer | servo position = POS_AT_0 + deg x POS_PER_DEG; every write clamped to BLOCK..RETRACT of the fitted spacer |
+| 3 back-off first | an open request backs the stack off 40 ticks with the kicker OFF (unless the brain already did), then RETRACT; never RETRACT right after the kicker ran / the indexer pushed; the kicker is OFF whenever the blocker is not confirmed RETRACTED (MANUAL's at-speed kicker included) |
+| 6 RETRACTED confirmation | switch: a FRESH press after this RETRACT command (a switch already pressed must release first); no press within 1.5 s = FAULT, a lost / released switch while open stops kicker + forward feed. No switch: RETRACT >= 0.75 s ago AND the back-off finished < 1 A, then at most ONE 0.15 s kick and no forward feed until the flywheel dip |
+| 4 failed retract | no dip within the proof kick (0.40 s with the switch, 0.15 s without): kicker + indexer stop, one new back-off with RETRACT re-commanded, then "BLOCKER?" + rumble and HOLD; after Y no reopen until the volley is closed. A volley with NO ball at the kicker also ends here (Y) |
+| 5 3 A cap | blocker shut + forward push: cut at 3 A, rest 0.3 s (the 4 A guard stays for the rest) |
+| 1 encoder-limited loading | ball 1's stop = its nip entry (stack known EMPTY) + nip->stop path (placeholder = nipToKickerPitches x ballPitchMm, VERIFY); a store push stops 3 mm before it; a NEW RB push packs on under the 3 A cap |
+| 2 count ignores the stop spike | only the shaft-0 nip edge (current step + speed dip) counts a ball; a spike in the last 5 mm before the stop is ignored. Count starts from STACK EMPTY (preloads = unknown: no encoder limit, the 3 A cap still guards) |
+
+AUTO: PARK / LEAVE BALLS only ever write BLOCK (the v17 position with the flag on). The scoring AUTO (@Disabled) still
+uses `BlockerSequence` and is NOT v17-supervised - wire it before re-enabling it with the v17 blocker.
+
 ## Deferred (8 Dec bug bash - not for the 13 Dec event)
 
 * The steering-frame jump redesign (BB01 F6: one unhealthy pose sample switches field- / robot-centric live).
