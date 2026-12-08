@@ -124,6 +124,26 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         }
     }
 
+    private final BlockerV17 v17 = new BlockerV17();
+    private final BlockerV17.Sense v17In = new BlockerV17.Sense();
+    private boolean v17LastY = false;
+
+    /** v17: what the blocker supervisor needs this loop */
+    private BlockerV17.Sense v17Sense(double t, TeleOpLogic.Inputs in, ProtectedMotor indexer, Shooter shooter,
+                                      TeleOpLogic.Outputs out) {
+        v17In.t = t;
+        v17In.idxTicks = indexer.ticks();
+        v17In.idxVel = indexer.vel();
+        v17In.idxAmps = indexer.lastAmps();
+        v17In.rpm = shooter.rpm();
+        v17In.targetRpm = out.shooterRpm;
+        v17In.switchPresent = hw.blockerSwitch != null;
+        v17In.switchPressed = hw.blockerSwitchPressed();
+        v17In.yPressed = in.y && !v17LastY;
+        v17LastY = in.y;
+        return v17In;
+    }
+
     private void runTeleOp() {
         hw.driveSpeedControl();                                // 4 Dec: equal wheel speeds (robot curved right)
         TeleOpConfig cfg = new TeleOpConfig();
@@ -270,6 +290,9 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             in.rollerFault = rollers.jammed() ? "ROLLER JAM: " + rollers.guard.lastReason() : null;
 
             TeleOpLogic.Outputs out = logic.update(in);
+            if (LR1Config.BLOCKER_V17) {                    // v17 blocker rules on top of the brain (flag off: none)
+                v17.apply(v17Sense(t, in, indexer, shooter, out), out);
+            }
 
             // ---------- one-shot requests ----------
             if (out.resetPoseToStart) {

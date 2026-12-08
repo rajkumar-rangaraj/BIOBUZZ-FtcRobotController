@@ -38,6 +38,8 @@ public class LR1Hardware {
     public final Servo scoop, blocker;
     public final GoBildaPinpointDriver pinpoint;
     public final WebcamName webcam;
+    /** v17 blocker: optional RETRACTED switch on a digital port, config name "blockerSwitch" (null = not fitted) */
+    public final com.qualcomm.robotcore.hardware.DigitalChannel blockerSwitch;
     public final VoltageSensor battery;
     public final List<LynxModule> hubs;
     public final List<String> found = new ArrayList<>();
@@ -81,6 +83,17 @@ public class LR1Hardware {
             configurePinpoint(pinpoint);
         }
         webcam = note(LR1Config.WEBCAM, hw.tryGet(WebcamName.class, LR1Config.WEBCAM));
+        // optional: not listed as missing (most robots have none); only read with BLOCKER_V17
+        com.qualcomm.robotcore.hardware.DigitalChannel sw = hw.tryGet(
+                com.qualcomm.robotcore.hardware.DigitalChannel.class, LR1Config.BLOCKER_SWITCH);
+        if (sw != null) {
+            try {
+                sw.setMode(com.qualcomm.robotcore.hardware.DigitalChannel.Mode.INPUT);
+            } catch (RuntimeException e) {
+                warnings.add("blockerSwitch: cannot set INPUT (" + e.getMessage() + ")");
+            }
+        }
+        blockerSwitch = sw;
         if (hubs.isEmpty()) {
             warnings.add("no REV hub found");
         }
@@ -157,6 +170,21 @@ public class LR1Hardware {
 
     public double volts() {
         return battery == null ? Double.NaN : battery.getVoltage();
+    }
+
+    /**
+     * v17: the RETRACTED switch now (true = pressed); null = not fitted or the read failed (= lost signal). REV Touch
+     * Sensor: getState() is FALSE while pressed ({@link LR1Config#BLOCKER_SWITCH_PRESSED_STATE}).
+     */
+    public Boolean blockerSwitchPressed() {
+        if (blockerSwitch == null) {
+            return null;
+        }
+        try {
+            return blockerSwitch.getState() == LR1Config.BLOCKER_SWITCH_PRESSED_STATE;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     public static double amps(DcMotorEx m) {

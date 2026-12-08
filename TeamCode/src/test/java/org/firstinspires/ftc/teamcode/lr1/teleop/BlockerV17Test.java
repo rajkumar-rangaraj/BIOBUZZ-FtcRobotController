@@ -1,0 +1,122 @@
+package org.firstinspires.ftc.teamcode.lr1.teleop;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+import org.junit.Test;
+
+/**
+ * The v17 blocker supervisor (BLOCKER_V17 = true behaviour; SOFTWARE_PLAN items 1-7) on a tiny indexer model: power
+ * moves the encoder, a stack against the stop does not move.
+ */
+public class BlockerV17Test {
+    private static final double EPS = 1e-9, DT = 0.02;
+    private final BlockerV17 b = new BlockerV17();
+    private final BlockerV17.Sense in = new BlockerV17.Sense();
+    private TeleOpLogic.Outputs o;
+    private double ticksPerS = 400;                          // indexer speed at power 1 in the model
+    /** the stop: the encoder never goes above this (NaN = free) */
+    private double stopTicks = Double.NaN;
+
+    public BlockerV17Test() {
+        in.t = 0;
+        in.idxTicks = 1000;
+        in.rpm = 2600;
+        in.targetRpm = 2600;
+    }
+
+    /** one loop: the brain asks (retract, kicker, indexer), the supervisor rewrites, the model moves */
+    private TeleOpLogic.Outputs step(boolean retract, double kicker, double indexer) {
+        o = new TeleOpLogic.Outputs();
+        o.blockerRetract = retract;
+        o.kicker = kicker;
+        o.indexer = indexer;
+        b.apply(in, o);
+        in.idxVel = o.indexer * ticksPerS;
+        double next = in.idxTicks + in.idxVel * DT;
+        if (Double.isFinite(stopTicks) && next > stopTicks) {
+            next = stopTicks;
+            in.idxVel = 0;
+        }
+        in.idxTicks = next;
+        in.t += DT;
+        in.yPressed = false;
+        return o;
+    }
+
+    // ---------------- item 3 ----------------
+
+    @Test
+    public void item3BacksOffWithTheKickerOffBeforeItRetracts() {
+        step(false, 0, 0);
+        boolean sawBackOff = false;
+        for (int i = 0; i < 100 && b.state() != BlockerV17.State.RETRACTING; i++) {
+            step(true, LR1Config.KICKER_FEED_POWER, 0);   // the brain wants open + kicker at once
+            assertEquals("kicker OFF while backing off", 0, o.kicker, EPS);
+            if (b.state() == BlockerV17.State.BACK_OFF) {
+                sawBackOff = true;
+                assertFalse("BLOCK until backed off", o.blockerRetract);
+                assertTrue(o.indexer < 0);
+            }
+        }
+        assertTrue(sawBackOff);
+        assertEquals(BlockerV17.State.RETRACTING, b.state());
+        assertTrue(o.blockerRetract);
+        assertEquals(0, o.kicker, EPS);
+        assertEquals("nothing moves while the pin travels", 0, o.indexer, EPS);
+        assertTrue(1000 - in.idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS - 1e-6);
+    }
+
+    @Test
+    public void item3NeverRetractsRightAfterTheIndexerPushedOrTheKickerRan() {
+        step(false, 0, 0.4);                                 // storing (indexer pushes)
+        step(true, 0, 0);                                    // open request on the next loop
+        assertEquals(BlockerV17.State.BACK_OFF, b.state());
+        assertFalse(o.blockerRetract);
+        // a brain that already backed off: RETRACT at once
+        BlockerV17 c = new BlockerV17();
+        BlockerV17.Sense s = new BlockerV17.Sense();
+        s.idxTicks = 1000;
+        TeleOpLogic.Outputs x = new TeleOpLogic.Outputs();
+        c.apply(s, x);
+        s.idxTicks = 950;                                    // reversed 50 ticks by the brain (indexer < 0)
+        x = new TeleOpLogic.Outputs();
+        x.indexer = -0.2;
+        c.apply(s, x);
+        x = new TeleOpLogic.Outputs();
+        x.blockerRetract = true;
+        c.apply(s, x);
+        assertEquals(BlockerV17.State.RETRACTING, c.state());
+        assertTrue(x.blockerRetract);
+    }
+
+    @Test
+    public void item3ABackOffThatDoesNotMoveIsAFaultWithTheBlockerShut() {
+        stopTicks = in.idxTicks;                             // cannot move at all (stuck / dead encoder)
+        ticksPerS = 0;
+        for (int i = 0; i < 40; i++) {
+            step(true, 1, 0);
+        }
+        assertEquals(BlockerV17.State.FAULT, b.state());
+        assertFalse("never opened", o.blockerRetract);
+        assertEquals(0, o.kicker, EPS);
+        assertEquals(0, o.indexer, EPS);
+        assertTrue(b.fault().startsWith("BLOCKER BACK-OFF?"));
+        in.yPressed = true;
+        step(false, 0, 0);
+        assertNull(b.fault());
+        assertEquals(BlockerV17.State.CLOSED, b.state());
+    }
+
+    @Test
+    public void closedMeansTheKickerIsOffButStoringAndLbPassThrough() {
+        step(false, LR1Config.KICKER_FEED_POWER, 0.4);       // MANUAL would auto-run the kicker at speed
+        assertEquals(0, o.kicker, EPS);
+        assertEquals(0.4, o.indexer, EPS);
+        step(false, 0, -0.4);
+        assertEquals(-0.4, o.indexer, EPS);
+    }
+}

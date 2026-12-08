@@ -211,6 +211,11 @@ public final class LR1Config {
         }
     }
 
+    /** v17: optional RETRACTED switch (REV Touch Sensor / microswitch on an EH digital port), used only if configured */
+    public static final String BLOCKER_SWITCH = "blockerSwitch";
+    /** the switch's getState() while PRESSED (REV Touch Sensor: false). VERIFY with the switch fitted */
+    public static final boolean BLOCKER_SWITCH_PRESSED_STATE = false;
+
     /** which hood spacer is fitted (set on the robot; shown in INIT) */
     public static final BlockerSpacer BLOCKER_V17_SPACER = BlockerSpacer.S0;
     public static final double BLOCKER_V17_BLOCK_DEG = 19.0;

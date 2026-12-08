@@ -35,6 +35,9 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Shooter;
 public class LR1TeleOpManual extends LinearOpMode {
 
     private CsvLog log;
+    private final BlockerV17 v17 = new BlockerV17();
+    private final BlockerV17.Sense v17In = new BlockerV17.Sense();
+    private boolean v17LastY = false;
     /** the blocker was commanded RETRACT last (8 Dec bug bash BB04 #4 / BB10 #1) */
     private boolean blockerOpen = false;
 
@@ -161,6 +164,19 @@ public class LR1TeleOpManual extends LinearOpMode {
             double turretAmps = readTurretAmps ? LR1Hardware.amps(hw.turret) : Double.NaN;
 
             TeleOpLogic.Outputs out = logic.update(in, turretAmps);
+            if (LR1Config.BLOCKER_V17) {                    // v17 blocker rules on top of the brain (flag off: none)
+                v17In.t = t;
+                v17In.idxTicks = indexer.ticks();
+                v17In.idxVel = indexer.vel();
+                v17In.idxAmps = indexer.lastAmps();
+                v17In.rpm = shooter.rpm();
+                v17In.targetRpm = out.shooterRpm;
+                v17In.switchPresent = hw.blockerSwitch != null;
+                v17In.switchPressed = hw.blockerSwitchPressed();
+                v17In.yPressed = in.y && !v17LastY;
+                v17LastY = in.y;
+                v17.apply(v17In, out);
+            }
 
             if (out.rearmShooter) {
                 shooter.resetFault(t);                      // Y only: a latched fault, 3 per run, 5 s after the trip
