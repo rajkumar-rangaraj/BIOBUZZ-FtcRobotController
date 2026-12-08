@@ -351,6 +351,54 @@ public class ManualLogicTest {
         assertTrue("ended by the distance: " + in.idxTicks, in.idxTicks >= m.emptyTravelTicks() - 18);
     }
 
+    /** one loop at an explicit time (unequal loop intervals) */
+    private void stepAt(double tt) {
+        t = tt;
+        step();
+    }
+
+    @Test
+    public void theNoBallFallbackCreditsOnlyIntervalsThatRanUnderForwardPower() {
+        for (boolean shortFeeds : new boolean[]{true, false}) {
+            ManualLogicTest h = new ManualLogicTest();
+            ManualLogic ml = h.m;
+            double tt = 0.02;
+            h.in.x = true;
+            h.stepAt(tt);
+            h.in.x = false;
+            h.in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+            for (int i = 0; i < 20; i++) {
+                h.stepAt(tt += 0.02);
+            }
+            h.in.rb = true;
+            h.stepAt(tt += 0.02);
+            h.in.rb = false;
+            while (ml.feed.state() != ManualFeed.State.FEED) {
+                h.stepAt(tt += 0.02);
+            }
+            // feed for `on` s, pause (LB) for `off` s, alternating; no encoder, no dip
+            double on = shortFeeds ? 0.01 : 0.05, off = shortFeeds ? 0.05 : 0.01, fedS = 0;
+            while (ml.volley() && tt < 20) {
+                h.in.lb = false;
+                h.stepAt(tt);
+                boolean feeding = h.out.indexer > 0;
+                h.in.lb = true;
+                h.stepAt(tt += on);
+                if (feeding) {
+                    fedS += on;
+                }
+                tt += off;
+            }
+            String end = ml.volleyEnd();
+            if (shortFeeds) {
+                assertTrue(end + " after " + fedS + " s of forward power", end.startsWith("max time"));
+            } else {
+                assertTrue(end, end.startsWith("STACK EMPTY"));
+                assertEquals("1.5 s of forward power", ManualLogic.NO_DIP_FEED_S, fedS, on + 1e-6);
+            }
+        }
+    }
+
     @Test
     public void dpadDrivesFullSpeedBackPlusDpadTurnsTheTurretR3CyclesThePreset() {
         in.up = true;

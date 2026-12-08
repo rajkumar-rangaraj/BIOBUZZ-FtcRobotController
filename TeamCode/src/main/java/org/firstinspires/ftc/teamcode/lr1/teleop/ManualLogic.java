@@ -56,7 +56,7 @@ public class ManualLogic {
     private boolean volley = false, rbStart = false, rbNoStore = false, kickOk = false, volleyEndPending = false;
     private double volleyDeadline = Double.POSITIVE_INFINITY, inBandSince = Double.NaN, bandTarget = 0;
     private double noDipFeedS = 0, emptyTicks = 0, emptyMax = Double.NaN, dipT = -1e9;
-    private double lastKicker = 0, lastT = Double.NaN;
+    private double lastKicker = 0, lastT = Double.NaN, lastFeedIdx = 0;
     private int shots = 0;
     private String volleyEnd = null;
     public final ScoopControl scoop;
@@ -252,6 +252,23 @@ public class ManualLogic {
             o.rumbleMs = Math.max(o.rumbleMs, 100);
         }
         rbStart = false;                                    // only the press loop itself decides store vs shoot
+        // STACK EMPTY by forward indexer travel beyond the highest position since the last dip (rocking adds
+        // nothing), judged on the interval that just ended under LAST loop's feed command (this loop's reading and
+        // elapsed time belong to it) and BEFORE the cutoffs below. The feeding-time fallback counts only powered
+        // time since the last confirmed advance (no / a dead encoder)
+        if (volley && lastFeedIdx > 0 && !dip) {
+            boolean advanced = false;
+            if (Double.isFinite(in.idxTicks)) {
+                if (Double.isNaN(emptyMax)) {
+                    emptyMax = in.idxTicks;
+                } else if (in.idxTicks > emptyMax) {
+                    emptyTicks += in.idxTicks - emptyMax;
+                    emptyMax = in.idxTicks;
+                    advanced = true;
+                }
+            }
+            noDipFeedS = advanced ? 0 : noDipFeedS + rawDt;
+        }
         if (volley && !flywheelOn) {
             endVolley("flywheel off");
         } else if (volley && !canShoot) {
@@ -289,22 +306,7 @@ public class ManualLogic {
         o.kicker = kickOk && !scoopBusy && feed.state() != ManualFeed.State.CLOSING && !blockerSettling
                 ? feed.kickerPower : 0;
         o.blockerRetract = feed.blockerRetract;
-        // STACK EMPTY by forward indexer travel beyond the highest position since the last dip (rocking adds
-        // nothing); the feeding-time fallback counts only while the encoder gives no forward travel (none / dead)
-        if (volley && feed.state() == ManualFeed.State.FEED && idx > 0) {
-            boolean advanced = false;
-            if (Double.isFinite(in.idxTicks)) {
-                if (Double.isNaN(emptyMax)) {
-                    emptyMax = in.idxTicks;
-                } else if (in.idxTicks > emptyMax) {
-                    emptyTicks += in.idxTicks - emptyMax;
-                    emptyMax = in.idxTicks;
-                    advanced = true;
-                }
-            }
-            // the fallback clock: powered feeding time since the last confirmed advance
-            noDipFeedS = advanced ? 0 : noDipFeedS + rawDt;
-        }
+        lastFeedIdx = volley && feed.state() == ManualFeed.State.FEED ? idx : 0;   // applies until the next loop
         lastKicker = o.kicker;
 
         // ---------- collector ----------
