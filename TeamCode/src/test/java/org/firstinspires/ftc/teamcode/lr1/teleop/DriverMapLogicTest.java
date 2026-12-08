@@ -915,4 +915,27 @@ public class DriverMapLogicTest {
         f.run(1.0);
         assertFalse("cancelled by the fault", f.logic.volley());
     }
+
+    @Test
+    public void aPendingRbPressKeepsTheDeadlineOfThePress() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.preload(4);
+        s.tap("x");
+        s.run(0.5);
+        s.sim.healthy = false;
+        s.run(0.2);
+        s.in.rb = true;                                      // pressed (and held) during the pose loss
+        double pressT = s.sim.t;
+        s.run(2.5);                                          // a LATE recovery, 2.5 s after the press
+        s.sim.healthy = true;
+        s.extra = i -> i.shooterReady = false;               // the gates never pass: it waits until its deadline
+        assertTrue(s.runUntil(1.0, () -> s.logic.volley()));
+        assertTrue(s.runUntil(10, () -> !s.logic.volley()));
+        double endT = s.sim.t;
+        assertTrue(s.logic.volleyEnd(), s.logic.volleyEnd().startsWith("max time"));
+        assertTrue("ends no later than 8 s after the PRESS: " + (endT - pressT),
+                endT - pressT <= s.logic.volleyMaxS + 0.1);
+        s.run(0.1);
+        assertEquals("the feed stopped", 0, s.out.indexer, EPS);
+    }
 }

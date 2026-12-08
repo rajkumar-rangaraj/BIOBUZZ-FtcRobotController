@@ -41,6 +41,8 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
     private Turret turret;
     private CsvLog log;
     private boolean poseGoodAtEnd = false, normalExit = false;
+    /** started at PLAY (null before): the 28 s drive cut, also enforced at the drive write (GatedDrivetrain) */
+    private ElapsedTime clock;
 
     @Override
     public void runOpMode() {
@@ -58,7 +60,7 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
                 follower.stop();
                 follower.drivetrain.stop();
             }
-            if (poseGoodAtEnd && normalExit) {
+            if (poseGoodAtEnd && normalExit && freshHealthy()) {
                 PoseSession.markValidFromAuto("LR1 PARK AUTO ended with a healthy pose");
             }
             if (log != null) {
@@ -76,7 +78,8 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
         String pedroProblem = null;
         try {
             // after LR1Hardware (runOpMode): Pedro's motor settings (FLOAT, run mode) must be the last ones written
-            follower = LR1PedroConstants.createFollower(hardwareMap);
+            follower = LR1PedroConstants.createFollower(hardwareMap,
+                    () -> clock == null ? null : ParkSequencer.driveRefusal(clock.seconds()));
         } catch (RuntimeException e) {
             pedroProblem = "Pedro could not start: " + e.getMessage();
         }
@@ -139,7 +142,7 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
         if (isStopRequested()) {
             return;
         }
-        ElapsedTime clock = new ElapsedTime();               // review: the 28 s cut counts from PLAY, not setup
+        clock = new ElapsedTime();                           // review: the 28 s cut counts from PLAY, not setup
 
         boolean confirmed = start != null;
         boolean drive = follower != null && LR1PedroConstants.FORESIGHT_TUNED && confirmed;
@@ -163,6 +166,9 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
             double t = clock.seconds();
             if (follower != null && ParkSequencer.followerMayRun(t, seq.step())) {
                 follower.update();                            // never on / after the cut loop
+                t = clock.seconds();                          // review 2: sequence on the time AFTER the update
+            } else if (follower != null) {
+                follower.localizer.update();                  // review 2: DONE / FAULT / cut - fresh pose, no drive
             }
             String health = localizationHealth();
             String latched = watch.update(t, health);
@@ -211,6 +217,19 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
         }
         for (DcMotorEx m : new DcMotorEx[]{hw.fl, hw.bl, hw.fr, hw.br}) {
             LR1Hardware.power(m, 0);
+        }
+    }
+
+    /** review 2: one FRESH Pinpoint read at the exit must be healthy before the pose is published for the TeleOp */
+    private boolean freshHealthy() {
+        try {
+            hw.refresh();
+            if (follower != null) {
+                follower.localizer.update();
+            }
+            return localizationHealth() == null;
+        } catch (RuntimeException e) {
+            return false;
         }
     }
 

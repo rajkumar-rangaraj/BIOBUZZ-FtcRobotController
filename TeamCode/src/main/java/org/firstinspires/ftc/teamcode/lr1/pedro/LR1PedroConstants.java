@@ -161,4 +161,12 @@ public final class LR1PedroConstants {
     public static Follower createFollower(HardwareMap h) {
         return new Follower(localizer(h), drivetrain(h), new Foresight(foresightConfig));
     }
+
+    /**
+     * A follower whose drive writes go through a {@link GatedDrivetrain}: {@code refusal} non-null = zero power instead
+     * (judged inside follower.update(), right at the write).
+     */
+    public static Follower createFollower(HardwareMap h, java.util.function.Supplier<String> refusal) {
+        return new Follower(localizer(h), new GatedDrivetrain(drivetrain(h), refusal), new Foresight(foresightConfig));
+    }
 }

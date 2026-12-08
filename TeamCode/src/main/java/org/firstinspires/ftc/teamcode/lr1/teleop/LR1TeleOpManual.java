@@ -10,6 +10,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
 import org.firstinspires.ftc.teamcode.lr1.logic.ManualFeed;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretZeroMemory;
@@ -97,6 +98,7 @@ public class LR1TeleOpManual extends LinearOpMode {
             hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
         }
         logic.blockerClosedAt(0);                          // review: the close settle counts from this BLOCK write
+        PoseSession.consumeAutoCarry();                    // the AUTO pose is this TeleOp's now (as RED / BLUE)
 
         hw.refresh();
         double turretInit = hw.turret == null ? 0 : hw.turret.getCurrentPosition();

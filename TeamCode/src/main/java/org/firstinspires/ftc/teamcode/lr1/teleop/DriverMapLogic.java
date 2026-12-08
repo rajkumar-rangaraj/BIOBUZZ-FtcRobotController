@@ -179,7 +179,8 @@ public class DriverMapLogic implements TeleOpBrain {
     /** a SHOOT press waiting for a recoverable gate (pose) - see update(); at most this long (s) */
     public double rbPendingMaxS = 3.0;
     private boolean rbPending = false;
-    private double rbPendingUntil = Double.NaN;
+    /** when the RB press that starts / started the volley happened: its absolute deadline counts from it (review 2) */
+    private double rbPendingUntil = Double.NaN, rbPressT = Double.NaN;
     /** why the last volley ended (null = none ended since the last RB press) */
     private String volleyEnd = null;
     private boolean volleyEndPending = false;
@@ -457,6 +458,7 @@ public class DriverMapLogic implements TeleOpBrain {
                 emptyLatch = false;
                 stopLatch = false;
                 rbStart = true;
+                rbPressT = t;
                 volleyEnd = null;
             }
         }
@@ -893,7 +895,8 @@ public class DriverMapLogic implements TeleOpBrain {
             rbPending = false;
             volley = true;
             rbNeedsRelease = true;                          // a SHOOT press never stores, until released
-            volleyDeadline = t + volleyMaxS;                // absolute: also while it waits for / lost the gates
+            // absolute from the PRESS (also a pending press promoted later): also while it waits for / lost the gates
+            volleyDeadline = (Double.isNaN(rbPressT) ? t : rbPressT) + volleyMaxS;
             volleyEnd = null;
             emptyLatch = false;
             stopLatch = false;

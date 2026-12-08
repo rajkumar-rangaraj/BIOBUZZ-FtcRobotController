@@ -125,6 +125,11 @@ public final class ParkSequencer {
                 legs.size() - 1) + 1, offLineIn(here)));
     }
 
+    /** review 2: the drive-write gate (GatedDrivetrain): why no power may be written at {@code t} (null = it may) */
+    public static String driveRefusal(double t) {
+        return t >= DRIVE_CUT_S ? String.format(java.util.Locale.US, "%.0f s drive cut", DRIVE_CUT_S) : null;
+    }
+
     /** the OpMode may run the follower this loop (not cut / faulted): checked BEFORE follower.update() */
     public static boolean followerMayRun(double t, Step step) {
         return t < DRIVE_CUT_S && step != Step.FAULT && step != Step.DONE;

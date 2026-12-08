@@ -270,4 +270,11 @@ public class ParkPlanTest {
         assertTrue(!ParkSequencer.followerMayRun(ParkSequencer.DRIVE_CUT_S, ParkSequencer.Step.DRIVE));
         assertTrue(!ParkSequencer.followerMayRun(5, ParkSequencer.Step.FAULT));
     }
+
+    @Test
+    public void theDriveWriteGateRefusesFromTheCutOn() {
+        assertNull(ParkSequencer.driveRefusal(ParkSequencer.DRIVE_CUT_S - 0.001));
+        assertTrue(ParkSequencer.driveRefusal(ParkSequencer.DRIVE_CUT_S) != null);
+        assertTrue(ParkSequencer.driveRefusal(29) != null);
+    }
 }
