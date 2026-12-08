@@ -12,6 +12,11 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  *   <li>item 3: an open request first backs the stack off {@link LR1Config#INDEXER_BACKOFF_TICKS} with the KICKER OFF
  *       (unless the brain already did), then RETRACT - never RETRACT while the kicker runs or the indexer pushes; the
  *       kicker is off whenever the blocker is not RETRACTED.</li>
+ *   <li>item 6: RETRACTED must be CONFIRMED before the kicker or a forward feed: with the optional "blockerSwitch" a
+ *       FRESH pressed transition after this RETRACT command (released first); a timeout = FAULT, a lost / unpressed
+ *       switch while open inhibits both. Without the switch: RETRACT commanded >= {@link #confirmS} ago AND the
+ *       back-off finished at < {@link #backOffMaxA}; then at most ONE {@link #proofKickS} kick and no forward feed
+ *       until the flywheel dip proves the pin is out.</li>
  * </ul>
  */
 public class BlockerV17 {
@@ -35,8 +40,18 @@ public class BlockerV17 {
     public double backOffTimeoutS = LR1Config.BLOCKER_BACKOFF_TIMEOUT_S;
     public double backOffTicks = LR1Config.INDEXER_BACKOFF_TICKS;
     public double backOffPower = LR1Config.INDEXER_BACKOFF_POWER;
-    /** RETRACTING -> OPEN after this (s) */
-    public double dwellS = LR1Config.BLOCKER_DWELL_S;
+    /** no switch: RETRACT commanded this long ago (s) ... */
+    public double confirmS = 0.75;
+    /** ... AND the back-off move finished below this current (A) */
+    public double backOffMaxA = 1.0;
+    /** no switch: before the first dip the kicker may run this long in total (s), the indexer not forward at all */
+    public double proofKickS = 0.15;
+    /** RETRACTED not confirmed within this (s) of the RETRACT command = FAULT (switch or time + current) */
+    public double confirmTimeoutS = 1.5;
+    private final org.firstinspires.ftc.teamcode.lr1.logic.DipDetector dips =
+            new org.firstinspires.ftc.teamcode.lr1.logic.DipDetector();
+    private double lastT = Double.NaN, backOffAmps = Double.NaN, kickRunS = 0;
+    private boolean swArmed = false, proven = false, viaSwitch = false;
 
     private State state = State.CLOSED;
     private double stateT = 0, fwdMaxTicks = Double.NaN, lastKicker = 0, lastIndexer = 0, retractT = Double.NaN;
@@ -45,8 +60,21 @@ public class BlockerV17 {
     /** Rewrites this loop's outputs (blockerRetract, kicker, indexer, readIndexerAmps, warnings, rumble) in place. */
     public void apply(Sense in, TeleOpLogic.Outputs o) {
         double t = in.t, idxTicks = in.idxTicks;
+        double dt = Double.isNaN(lastT) ? 0 : Math.max(0, t - lastT);
+        lastT = t;
         if (in.yPressed) {
             clearFault(t);
+        }
+        // the back-off current: the last reading taken while the indexer went in REVERSE (reset by a forward move)
+        if (lastIndexer > 0) {
+            backOffAmps = Double.NaN;
+        } else if (lastIndexer < 0 && Double.isFinite(in.idxAmps)) {
+            backOffAmps = in.idxAmps;
+        }
+        boolean dip = dips.update(t, in.rpm, lastKicker != 0, in.targetRpm > 0 ? in.targetRpm : Double.NaN)
+                && in.targetRpm > 0;
+        if (lastKicker != 0) {
+            kickRunS += dt;
         }
         boolean want = o.blockerRetract;
         double kick = o.kicker, idx = o.indexer;
@@ -77,8 +105,38 @@ public class BlockerV17 {
         }
         if (state == State.RETRACTING) {
             idx = 0;                                        // nothing moves while the pin travels
-            if (t - retractT >= dwellS) {
+            if (in.switchPresent) {
+                if (Boolean.FALSE.equals(in.switchPressed)) {
+                    swArmed = true;                         // released after the command: a press now is FRESH
+                } else if (Boolean.TRUE.equals(in.switchPressed) && swArmed) {
+                    viaSwitch = true;
+                    enter(State.OPEN, t);
+                }
+            } else if (t - retractT >= confirmS && Double.isFinite(backOffAmps) && backOffAmps < backOffMaxA) {
+                viaSwitch = false;
                 enter(State.OPEN, t);
+            }
+            if (state == State.RETRACTING && t - retractT > confirmTimeoutS) {
+                fault(t, in.switchPresent ? "BLOCKER? no fresh RETRACTED switch press (timeout / lost signal) - Y"
+                        + " clears" : "BLOCKER? RETRACT not proven (back-off current " + (Double.isFinite(backOffAmps)
+                        ? String.format(java.util.Locale.US, "%.1f A", backOffAmps) : "not read") + ") - Y clears", o);
+            }
+        }
+        if (state == State.OPEN) {
+            if (dip) {
+                proven = true;                              // a ball went out: the pin is out of the way
+            }
+            if (viaSwitch && !Boolean.TRUE.equals(in.switchPressed)) {
+                kick = 0;                                   // switch lost / released while open: inhibit
+                idx = Math.min(0, idx);
+                note = "RETRACTED switch lost - kicker + feed held";
+            } else if (!viaSwitch && !proven) {
+                idx = Math.min(0, idx);                     // no feed until the dip proves the pin is out
+                if (kickRunS >= proofKickS) {
+                    kick = 0;                               // at most ONE short kick into a maybe-jammed pin
+                }
+            } else {
+                note = "";
             }
         }
         if (state == State.FAULT) {
@@ -114,6 +172,9 @@ public class BlockerV17 {
 
     private void startRetract(double t) {
         retractT = t;
+        swArmed = false;
+        proven = false;
+        kickRunS = 0;
         enter(State.RETRACTING, t);
     }
 

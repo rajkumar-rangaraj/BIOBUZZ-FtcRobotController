@@ -47,6 +47,20 @@ public class BlockerV17Test {
         return o;
     }
 
+    /** the model's back-off current reading (A, the OpMode's indexer.lastAmps()) */
+    private double backOffAmps = 0.6;
+
+    /** open request until RETRACTING (back-off done), the switch as given each loop */
+    private void toRetracting() {
+        step(false, 0, 0);
+        for (int i = 0; i < 100 && b.state() != BlockerV17.State.RETRACTING; i++) {
+            in.idxAmps = o.indexer < 0 ? backOffAmps : Double.NaN;
+            step(true, 0, 0);
+        }
+        in.idxAmps = backOffAmps;                            // the reading of the last reverse loop
+        assertEquals(BlockerV17.State.RETRACTING, b.state());
+    }
+
     // ---------------- item 3 ----------------
 
     @Test
@@ -118,5 +132,85 @@ public class BlockerV17Test {
         assertEquals(0.4, o.indexer, EPS);
         step(false, 0, -0.4);
         assertEquals(-0.4, o.indexer, EPS);
+    }
+
+    // ---------------- item 6 ----------------
+
+    @Test
+    public void item6WithoutASwitchRetractedNeedsTimeAndALowBackOffCurrentThenOneShortKickAndNoFeed() {
+        toRetracting();
+        double t0 = in.t;
+        while (b.state() == BlockerV17.State.RETRACTING && in.t - t0 < 2) {
+            step(true, LR1Config.KICKER_FEED_POWER, 0.4);
+            if (b.state() == BlockerV17.State.RETRACTING) {
+                assertEquals(0, o.kicker, EPS);
+                assertEquals(0, o.indexer, EPS);
+            }
+        }
+        assertEquals(BlockerV17.State.OPEN, b.state());
+        assertTrue("not before 0.75 s: " + (in.t - t0), in.t - t0 >= b.confirmS - DT);
+        in.rpm = 2600;                                       // the flywheel never dips: a jammed pin
+        double kicked = 0;
+        for (int i = 0; i < 50; i++) {
+            step(true, LR1Config.KICKER_FEED_POWER, 0.4);
+            assertTrue("no forward feed before the dip", o.indexer <= 0);
+            kicked += o.kicker != 0 ? DT : 0;
+        }
+        assertTrue("at most one 0.15 s kick: " + kicked, kicked <= b.proofKickS + DT + EPS && kicked > 0);
+    }
+
+    @Test
+    public void item6AHighBackOffCurrentNeverConfirmsWithoutASwitch() {
+        backOffAmps = 1.6;                                   // the stack still pressed the pin
+        toRetracting();
+        for (int i = 0; i < 100; i++) {
+            step(true, LR1Config.KICKER_FEED_POWER, 0.4);
+            assertEquals(0, o.kicker, EPS);
+            assertTrue(o.indexer <= 0);
+        }
+        assertEquals(BlockerV17.State.FAULT, b.state());
+        assertTrue(b.fault(), b.fault().contains("RETRACT not proven"));
+    }
+
+    @Test
+    public void item6AJammedPinWithASwitchNeverPressedStartsNeitherFeed() {
+        in.switchPresent = true;
+        in.switchPressed = false;                            // never pressed: the pin did not reach RETRACT
+        toRetracting();
+        for (int i = 0; i < 150; i++) {
+            step(true, LR1Config.KICKER_FEED_POWER, 0.4);
+            assertEquals("no kick", 0, o.kicker, EPS);
+            assertTrue("no forward feed", o.indexer <= 0);
+        }
+        assertEquals(BlockerV17.State.FAULT, b.state());
+        assertTrue(b.fault(), b.fault().contains("switch"));
+    }
+
+    @Test
+    public void item6TheSwitchNeedsAFreshPressAfterEachRetractAndALostSignalInhibits() {
+        in.switchPresent = true;
+        in.switchPressed = true;                             // stuck pressed already at the command: not fresh
+        toRetracting();
+        for (int i = 0; i < 20; i++) {
+            step(true, 1, 0.4);
+            assertEquals(BlockerV17.State.RETRACTING, b.state());
+            assertEquals(0, o.kicker, EPS);
+        }
+        in.switchPressed = false;                            // released ...
+        step(true, 1, 0.4);
+        in.switchPressed = true;                             // ... and pressed again: a FRESH press
+        step(true, 1, 0.4);
+        assertEquals(BlockerV17.State.OPEN, b.state());
+        step(true, 1, 0.4);
+        assertEquals(1, o.kicker, EPS);
+        assertEquals("the switch proves it: feed allowed", 0.4, o.indexer, EPS);
+        in.switchPressed = null;                             // disconnected / lost
+        step(true, 1, 0.4);
+        assertEquals(0, o.kicker, EPS);
+        assertTrue(o.indexer <= 0);
+        in.switchPressed = false;                            // released while open
+        step(true, 1, 0.4);
+        assertEquals(0, o.kicker, EPS);
+        assertTrue(o.indexer <= 0);
     }
 }
