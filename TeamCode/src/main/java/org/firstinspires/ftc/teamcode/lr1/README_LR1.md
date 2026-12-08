@@ -209,7 +209,29 @@ problem). **No pre-checks**: INIT (shooter pointing to the BACK), PLAY, drive. T
 6 Dec (evening): the **common button map** below (same button = same job as TeleOp RED / BLUE), brain in the pure,
 unit-tested `ManualLogic`. One driver on **gamepad 1 or 2** (merged, `DriverPad`). The first screen line is
 **"Last button: ..."**: what the last press did, or exactly why it could not (e.g. "RB -> indexer IN (store) - can't
-shoot: shooter not configured"). Every loop's buttons and outputs are logged to `/sdcard/lr1/manual_*.csv`.
+shoot: shooter not configured"). Every loop's buttons and outputs are logged to `/sdcard/lr1/manual_*.csv` (8 Dec:
+also `shooterAmps`, `shooterDiag`, `headingDeg` (Pinpoint, empty = none) and the 4 drive powers `FL FR BL BR`).
+
+### Shooter NO SPEED fault: what it means (8 Dec, every OpMode with the flywheel)
+
+7 Dec: in 6 MANUAL runs the flywheel was commanded 2600 RPM, read 0 RPM and the shooter guard stopped it after ~1 s;
+the same code spun up normally in the other runs. No code cause was found (controller output saturates at 1.0 from a
+standstill, the guard only stops it after the fault). In 5 of the 6 runs the encoder still saw small motion after the
+fault (+-43..257 RPM: the encoder was alive), so the motor most likely got NO POWER: a loose cable in the turret
+harness. The guard now reads the shooter current EVERY loop while the speed stays low under power and says which:
+
+| Current while powered (no-speed window, 0.5-1.0 s after the spin-up starts) | Screen / log (`shooterDiag`) | Fix |
+|---|---|---|
+| any reading < 0.3 A (also one drop-out) | NO CURRENT = POWER CABLE (M-SHO) / port (`POWER_CABLE`) | reseat M-SHO (CH motor port 3), check the harness |
+| current flows (mean < 7.5 A, or falling) but 0 RPM | current normal but 0 RPM = ENCODER CABLE (E-SHO) (`ENCODER_CABLE`) | reseat E-SHO (CH encoder port 3) |
+| mean >= 7.5 A and not falling (stalled), or > 8 A for 1 s while running | HIGH current + 0 RPM = JAMMED (ball / belt) (`JAMMED`) | free the flywheel / belt |
+| negative speed | turning BACKWARDS (`BACKWARDS`) | motor leads / direction |
+| no reading | no speed, current not read (`UNKNOWN`) | check all of the above |
+
+The diagnosis takes the "Last button" line ("SHOOTER FAULT -> shooter FAULT: ... - fix it, then tap Y") and the full
+reason with the current is on the "!!" line. **Tap Y** (or B) after the fix: the guard is re-armed and the flywheel
+spins up again at once if it is still ON / aim is still on - no OpMode restart. VERIFY the 0.3 A / 7.5 A thresholds
+on the bench (unplug E-SHO; hold the flywheel).
 
 ### Common button map (every LR TeleOp: RED, BLUE, MANUAL)
 
@@ -217,7 +239,7 @@ shoot: shooter not configured"). Every loop's buttons and outputs are logged to 
 |---|---|---|
 | left stick / right stick X | drive (FIELD-centric with a pose) / turn | drive (always ROBOT-centric) / turn |
 | HOLD L3 | slow drive while held | same |
-| D-pad (hold) | FULL speed drive; release = stop | same (robot-centric) |
+| D-pad (hold) | 8 Dec: drive at 85 % (`DpadDrive.DPAD_SPEED`, fastest wheel), **the right stick X still turns**; release = the D-pad part ramps to 0 over 0.3 s (`DPAD_STOP_S`; the left stick takes over at once); B / START = 0 at once | same (robot-centric); HOLD BACK also stops it at once (turret chord) |
 | RT / LT (hold) | intake IN / OUT | same |
 | RB hold | indexer IN (stores - also with no / an unzeroed turret) while the flywheel is off (aim off / no pose) | indexer IN (stores) while the flywheel is OFF |
 | **RB TAP** (7 Dec) | **SHOOT ALL** with aim on (flywheel spinning): once the blocker is open (it opens by itself when every gate passes) the indexer feeds by itself until STACK EMPTY; a lost gate / a dip pauses it; RB again or B = stop | **SHOOT ALL** with the flywheel ON: back-off, blocker opens, the indexer feeds by itself (pausing while the flywheel is out of its band) until the stack is empty; RB again or B = stop |
@@ -288,7 +310,7 @@ zeroed, no pose (HOLD B 1.5 s on the start mark)", "B -> AIM OFF, flywheel off, 
 | **RB TAP** (7 Dec) | **SHOOT ALL** (aim on, flywheel spinning): tapped before the gates pass it waits; once the blocker is open (it opens BY ITSELF when every gate below passes) the indexer feeds by itself - nothing held - and runs the rollers IN gently for 0.3 s after the opening / each ball (a ball left in their grip comes in too), until STACK EMPTY (then the blocker closes, no reopen until RB / X again). A lost gate or a dip pauses it (the blocker closes after 1.0 s of pause and reopens by itself when the gates pass again: the volley goes on). Ends also on ANY fault - FEED STUCK / BLOCKER? / back-off, turret / shooter / indexer / roller fault, a lost device or turret zero (clearing it with Y NEVER resumes the volley: the blocker stays shut until a fresh RB tap / X) - aim off, or `volleyMaxS` = 8 s after the tap (absolute: waiting for the gates / paused counts; then closed until RB / X). **RB again = stop** (feed stops first, the blocker closes when still; stays closed until RB / X) |
 | kicker (no button, 7 Dec) | runs BY ITSELF while the blocker is OPEN and every gate passes (aimed, in range, flywheel ready for the current target with a settled dip baseline, slow, LOAD RANGE ...); stops in the same loop when any gate is lost, in a dip, during a scoop swing, on any fault / interlock. A ball is never launched unaimed in RED / BLUE |
 | LB (hold) | indexer OUT (only while the blocker is closed and settled) |
-| D-pad (hold) | **FULL speed**, FIELD-centric (up = away from the driver; robot-centric while the pose is unhealthy); sticks ignored while held; release = 0 power (BRAKE) and the sticks must go back to neutral before they drive again |
+| D-pad (hold) | **85 %** (`DpadDrive.DPAD_SPEED`: the fastest wheel of the translation; the turn is added, then all scaled so no wheel is above 1.0), FIELD-centric (up = away from the driver; robot-centric while the pose is unhealthy); 8 Dec (coach): the **right stick X still turns** while held, the left stick is ignored; release = the D-pad translation ramps to 0 over **0.3 s** (`DPAD_STOP_S` - no instant stop that swings the robot; the right stick keeps turning, the left stick out of its deadband takes over at once); B press / START = the D-pad part 0 at once (a D-pad still held drives again only after a release) |
 | A | scoop OUT / IN, one press, also while driving (the robot starts with it IN: first press = OUT). OUT refused while RB / LB / RT is held; any move refused while the blocker is not closed. "Balls may be inside" is only shown on the line (6 Dec: it could only be cleared by a STACK EMPTY of the shooting path, so the scoop was locked with no turret / shooter). PWM off `SCOOP_PWM_OFF_S` (1.0 s) after OUT (it rests on the stop); IN keeps holding. On the command loop and during the swing the indexer and the rollers are off |
 | **X** | **AIM MODE ON**: flywheel to the shot-table RPM for the distance from the pose; the turret tracks the target CELL from the pose (no tag needed), also while driving. The blocker opens BY ITSELF only when every gate below passes - then the kicker runs by itself and an RB TAP shoots all |
 | **B** (tap) | the PRESS = **AIM MODE OFF** (the turret holds where it is) and stops SHOOT ALL; RELEASED within 0.4 s = turret HOME + clear faults (as Y, but never a turret CURRENT fault - only Y re-powers the turret). A longer press is only the pose-reset hold below. blocker closes (kicker + indexer stop first, BLOCK once still), the flywheel keeps its RPM until BLOCKED (a ball on the coasting kicker gets a real shot and its dip is seen), then 0; HOME = the alignment mark (180, straight back) |
@@ -564,8 +586,10 @@ the old map only):
   Driver Station STOP the SDK refuses that BLOCK, its failsafe turns the servo PWM off: see the BENCH CHECK above) +
   vision portal close in finally (VERIFY on the bench with a ball in flight that the immediate BLOCK after the feed
   stop never pinches it), kicker + indexer before the blocker in every loop, Turret / Shooter / MotorGuard subsystems, no NaN command (unit tested), currents only when needed
-  (turret every loop while powered or in the slow zone, indexer / rollers while running, shooter every 5th), battery
-  every 10th, telemetry every 4th loop; loop time shown ("SLOW" > 40 ms). Log: `/sdcard/lr1/teleop_*.csv`.
+  (turret every loop while powered or in the slow zone, indexer / rollers while running, shooter every 5th - every loop
+  while its speed is low under power), battery
+  every 10th, telemetry every 4th loop; loop time shown ("SLOW" > 40 ms). Log: `/sdcard/lr1/teleop_*.csv` (8 Dec:
+  + `shooterAmps`, `shooterDiag`).
 * Localizer: `LocalizerProvider` = the fused Pinpoint + AprilTag localizer inside a `FallbackLocalizer`: if it cannot
   be built (INIT) or throws at run time it is closed and `PinpointOnlyLocalizer` takes over (the screen says so); a
   vision error alone is handled inside the fused localizer (camera closed, Pinpoint only).
@@ -608,5 +632,7 @@ and `lr1.teleop`; `SimMatchTest` is a fast software sim of the TeleOp from intak
   direction, which AUTO (aims at ~180 deg) cannot.
 * Indexer stall rule at 0.15: no false JAM during back-off / feeding (MotorGuard, 20 ticks/s for 0.3 s). Back-off
   time with 4 balls (timeout 0.5 s).
-* Shooter guard: no false trip on a cold spin-up (0.5 s / 1.5 s start-up allowances, 8 A current limit).
+* Shooter guard: no false trip on a cold spin-up (0.5 s / 1.5 s start-up allowances, 8 A current limit). The fault
+  diagnosis thresholds (`ShooterGuard.noCurrentA` 0.3 A, `jamA` 7.5 A): unplug E-SHO -> ENCODER CABLE, unplug M-SHO ->
+  POWER CABLE, hold the flywheel -> JAMMED.
 * Scoop holding STOW after the component test (servo warm?), and limp after an abort.
