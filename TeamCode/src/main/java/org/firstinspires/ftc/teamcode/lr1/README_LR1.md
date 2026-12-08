@@ -113,8 +113,9 @@ it about its centre). "X/Y went DOWN" = flip that pod direction in `LR1Hardware.
 
 `LR1 System Check (wiring)`, `LR1 S2 Ball Count`, `LR1 I6 Indexer Run-in + Speed Step`, `LR1 S-cal Shooter Speed +
 Scatter`, `LR1 BL0 Blocker Back-drive Torque`, `LR1 BL1 Blocker 200 Cycles`, `LR1 Servo PWM-off Test`.
-`LR1 Scoop Jog` (6 Dec, "the servo does not bring the scoop down"): D-pad up / down = scoop position +-0.01 (PWM on,
-hold = repeat), A = go to DEPLOY, Y = go to STOW, B = PWM OFF (limp); the screen shows the position, the configured
+`LR1 Scoop Jog` (6 Dec, "the servo does not bring the scoop down"): D-pad up / down = scoop position +-0.01, RB / LB =
++-0.001 (8 Dec: fine step to find the scoop TOUCH point - procedure in BioBuzzBot2 `docs/SCOOP_LIFT_PROPOSAL.md`;
+position shown with 3 decimals) (PWM on, hold = repeat), A = go to DEPLOY, Y = go to STOW, B = PWM OFF (limp); the screen shows the position, the configured
 STOW / DEPLOY values, the PWM state, the port 'scoop' is configured on and the time since the last command (time the
 real swing: `SCOOP_PWM_OFF_S` = that + 0.15 s). Gamepad 1 or 2.
 `LR1 Roller Calibrate (rollers EMPTY)`: the pit calibration the driver map needs to call the stack EMPTY (see the
