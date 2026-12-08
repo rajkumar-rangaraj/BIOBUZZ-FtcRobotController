@@ -83,6 +83,16 @@ public final class ParkPlan {
         return current;
     }
 
+    /**
+     * LEAVE BALLS preload setup (8 Dec bug bash BB05 #5 / BB06 #1, G304.G): all FOUR preloads on the floor, each one
+     * TOUCHING the robot, all fully on our own alliance side - a row along the wall gives only one contact per side.
+     */
+    public static final String[] LEAVE_BALLS_SETUP = {
+            "Preloads (G304.G): all 4 POLLEN on the floor, EACH ONE TOUCHING the robot,",
+            "all 4 fully on OUR alliance side - e.g. 2 along each side of the robot, out from the wall;",
+            "none in front of the intake (the robot backs straight out from the wall)"
+    };
+
     public static double defaultWait(Mode m) {
         return m == Mode.LEAVE_BALLS ? DEFAULT_WAIT_LEAVE_S : DEFAULT_WAIT_PARK_S;
     }

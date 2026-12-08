@@ -237,4 +237,12 @@ public class ParkPlanTest {
         assertTrue(ParkPlan.startMark(st).contains("intake toward our alliance wall"));
         assertSame("kept", AutoField.Start.ALLIANCE_WALL, ParkPlan.chooseStart(st, false, false));
     }
+
+    @Test
+    public void leaveBallsSetupSaysEachOfFourTouchesTheRobotOnOurSide() {
+        String all = String.join(" ", ParkPlan.LEAVE_BALLS_SETUP);
+        assertTrue(all, all.contains("all 4") && all.contains("EACH ONE TOUCHING the robot")
+                && all.contains("OUR alliance side"));
+        assertTrue("no 'against the wall' row", !all.contains("against the wall"));
+    }
 }

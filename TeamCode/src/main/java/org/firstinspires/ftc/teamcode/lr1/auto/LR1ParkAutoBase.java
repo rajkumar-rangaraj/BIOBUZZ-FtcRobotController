@@ -119,7 +119,9 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
             telemetry.addData("Wait (D-pad up/down)", "%.0f s %s", wait, mode() == ParkPlan.Mode.LEAVE_BALLS
                     ? "(backs off at once, parks after this)" : "(then leaves the wall and parks)");
             if (mode() == ParkPlan.Mode.LEAVE_BALLS) {
-                telemetry.addLine("Balls: 4 POLLEN on the floor against the wall, BESIDE the robot, touching it");
+                for (String l : ParkPlan.LEAVE_BALLS_SETUP) {
+                    telemetry.addLine(l);
+                }
                 if (start == AutoField.Start.ALLIANCE_WALL && slot == AutoField.Slot.B) {
                     telemetry.addLine("!! Slot B is next to this start: put the balls on the FLOWER side, not the "
                             + "LOADING ZONE side");
