@@ -1530,8 +1530,14 @@ public class DriverMapLogic implements TeleOpBrain {
         if (feedHeld) {
             return "faults not cleared: release RT / LT / RB / LB first";   // a stall would be re-commanded at once
         }
+        // Y's shooter re-arm is timed by the ShooterGuard alone (5 s after the trip, 3 per run) - never by the general
+        // 2 s throttle below, and it never starts that throttle (review round 3)
+        String shooterRes = ManualLogic.shooterRearmText(in, allowTurret, aimMode, "X = AIM ON spins it");
+        if (allowTurret && in.shooterFault != null && in.shooterRearmNo == null) {
+            o.rearmShooter = true;
+        }
         if (t - lastClearT < cfg.clearFaultsEveryS) {
-            return "faults cleared < 2 s ago";
+            return in.shooterFault != null ? "other faults cleared < 2 s ago" + shooterRes : "faults cleared < 2 s ago";
         }
         lastClearT = t;
         o.clearFaults = true;                                // the OpMode resets indexer / roller guards
@@ -1541,8 +1547,7 @@ public class DriverMapLogic implements TeleOpBrain {
         gateFault = "";
         packed = false;
         resetStuck();
-        o.rearmShooter = allowTurret;                        // only Y re-arms the shooter (B: flywheel off)
-        String res = "faults cleared" + ManualLogic.shooterRearmText(in, allowTurret, aimMode, "X = AIM ON spins it");
+        String res = "faults cleared" + shooterRes;
         if (in.turretFaultKind != TurretGuard.Fault.NONE && !allowTurret) {
             res += " (turret fault: tap Y)";               // B never re-powers the turret (TurretFaultClear budget)
         } else if (in.turretFaultKind != TurretGuard.Fault.NONE) {

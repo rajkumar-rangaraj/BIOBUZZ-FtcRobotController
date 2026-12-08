@@ -749,4 +749,32 @@ public class DriverMapLogicTest {
         s.tap("y");
         assertTrue(rearm[0]);
     }
+
+    @Test
+    public void theShooterReArmIsTimedByTheGuardAloneNotByTheClearThrottle() {
+        DriverMapHarness s = new DriverMapHarness();
+        String[] no = {"NO SPEED - wait 1 s, then Y"};
+        s.extra = i -> {
+            i.shooterFault = "SHOOTER NO SPEED";
+            i.shooterDiag = "x";
+            i.shooterRearmNo = no[0];
+        };
+        boolean[] rearm = {false};
+        s.beforeSim = o -> rearm[0] |= o.rearmShooter;
+        s.step();
+        s.tap("y");                                          // refused by the guard (countdown shown)
+        assertFalse(rearm[0]);
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("shooter NOT re-armed: NO SPEED - wait 1 s"));
+        s.run(1.0);
+        no[0] = null;                                        // the guard is ready: Y < 2 s after the last Y works
+        s.tap("y");
+        assertTrue("not blocked by the 2 s throttle", rearm[0]);
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("shooter re-armed"));
+        rearm[0] = false;
+        s.run(2.1);
+        s.tap("b");                                          // a recent B clear does not block Y's re-arm either
+        s.run(0.2);
+        s.tap("y");
+        assertTrue(rearm[0]);
+    }
 }
