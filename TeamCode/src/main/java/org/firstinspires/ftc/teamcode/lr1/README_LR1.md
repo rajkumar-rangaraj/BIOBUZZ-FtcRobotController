@@ -11,7 +11,7 @@ Code for the new robot **LR1** (event 5 Dec 2026). Design reference: BioBuzzBot2
 | `lr1.test` | `LR1ComponentTest`, `LR1AutoCheck`, `LR1PinpointTest` and the shared `ComponentCheck` / `Checks` |
 | `lr1.bench` | bench OpModes from BENCH_TESTS.md (BL0, BL1, I6, S2, S-cal, servo PWM, wiring system check) |
 | `lr1.pedro` | `LR1PedroConstants`, AutoTune procedures `LR1PedroTuning`, Pedro localization / line tests - see [PEDRO_SETUP.md](PEDRO_SETUP.md) |
-| `lr1.auto` | `LR1 AUTO RED/BLUE (skeleton)` - compiles, shoots preloads only when the interlocks pass, parks; TODOs marked |
+| `lr1.auto` | `LR1 AUTO RED/BLUE (skeleton)` - **@Disabled for the 13 Dec event** (8 Dec bug bash: unguarded route); `LR1 PARK` / `LEAVE BALLS + PARK` RED/BLUE |
 | `lr1.teleop` | `LR1 TeleOp RED/BLUE` (competition TeleOp, below): pure `TeleOpLogic` (+ `ShotSolver`, `DriveMath`, `ShootControl`, `IntakeControl`, `ScoopControl`), `FieldConstants`, `TeleOpConfig`, `LocalizerProvider` / `FallbackLocalizer` / `PinpointOnlyLocalizer` |
 | `lr1.localization` | `LR1Localizer` interface (the fused Pinpoint + AprilTag localizer is built on branch lr1-loc) |
 
@@ -151,6 +151,10 @@ is small when nothing is jammed. Wrong direction = flip it in `LR1Hardware` / `L
 
 ## LR1 AUTO (skeleton)
 
+**8 Dec bug bash: HIDDEN (`@Disabled`) for the 13 Dec event** - its diagonal park crosses the HIVE envelope and the
+partner's slot B, it has no in-flight watchdog and only ~1 in of wall gap (BB07 #1/#2/#4/#7). Use the PARK AUTOs.
+Re-enable only after the route is replaced by `ParkPlan`'s lane legs and dry-run on an empty field.
+
 INIT: turn the turret onto the alignment mark, HOLD X 1 s (turret still; the zero then carries into the TeleOp). The
 start pose is `StartPoses` (CAD, VERIFY). AUTO only shoots when every interlock passes (screen
 "Shooting: OK"): blocker, kicker, indexer, shooter and turret configured, turret zeroed, no turret / shooter / indexer
@@ -188,18 +192,24 @@ ball - was rejected, so the robot could never fill to 4).
 The turret never moves; Pedro drives.
 
 INIT (gamepad 1): **A / B** = park slot (A = corner end of the LOADING ZONE, B = FLOWER end - the partner takes the
-other), **Y** = start spot (CELL wall = audience wall in front of our up CELL, the TeleOp START pose; ALLIANCE wall =
-middle of our wall), **D-pad up / down** = wait 0-20 s, **HOLD X 1 s** = turret zero on the mark (for the TeleOp).
+other), **start spot: UNCONFIRMED at every INIT** (8 Dec bug bash BB05 #1 - a wrong start drives through the HIVE):
+**D-pad LEFT = CELL WALL** (tape mark in front of our up CELL, intake bumper on that wall, the TeleOp START pose),
+**D-pad RIGHT = ALLIANCE WALL** (tape mark midway between the FLOWER and the LOADING ZONE, intake bumper on our alliance
+wall); the screen shows the tape mark and the intake direction. An unconfirmed start NEVER drives (and does not set the
+pose for the TeleOp). **D-pad up / down** = wait 0-20 s, **HOLD X 1 s** = turret zero on the mark (for the TeleOp).
 
 * PARK: waits (default 0 s), backs 12 in straight out from the wall (LEAVE), then parks.
-* LEAVE BALLS: the 4 preloads are on the floor against the wall BESIDE the robot, touching it (G304.G). It backs 12 in
+* LEAVE BALLS: preloads per G304.G - **all 4 on the floor, EACH ONE touching the robot, all fully on our alliance
+  side** (e.g. 2 along each side of the robot, out from the wall; none in front of the intake). It backs 12 in
   straight out at once (never pushes them), waits (default 15 s, from the AUTO start) so the partner can collect them,
   then parks. ALLIANCE-wall start + slot B: put the balls on the FLOWER side (slot B is on the LOADING ZONE side).
 
 Route: back-off -> `AutoField.LANE_X` (between the HIVE and a partner in the other slot, turning the short way to face
 our wall) -> along the lane -> straight into the slot, intake 3 in off the wall (LEAVE still counts). A 0.1 s
-localization loss stops the robot for the rest of AUTO; a leg stuck for 6 s is given up. A healthy end marks the pose
-as set for the TeleOp. Log: `/sdcard/lr1/park_*.csv`. VERIFY on the field: both start poses on the tape, the slot rows.
+localization loss stops the robot for the rest of AUTO. 8 Dec bug bash (BB05 #3/#4): a leg still driving after 6 s,
+or the robot more than 8 in off its leg's line, = FAULT: it stops and NEVER skips ahead to the next leg; the drive is
+cut at 28 s on the AUTO's own clock wherever it is. The old pose is invalidated at INIT; only a NORMAL, healthy end
+(not an exception) marks the pose as set for the TeleOp (TeleOp INIT HOLD A then is refused - it would overwrite it). Log: `/sdcard/lr1/park_*.csv`. VERIFY on the field: both start poses on the tape, the slot rows.
 
 ## LR1 TeleOp MANUAL (backup) (group "LR1")
 
@@ -226,7 +236,8 @@ harness. The guard now reads the shooter current EVERY loop while the speed stay
 | current flows (mean < 7.5 A, or falling), encoder ~0 (<= 50 RPM) the whole window | current normal but 0 RPM = ENCODER CABLE (E-SHO) (`ENCODER_CABLE`) | reseat E-SHO (CH encoder port 3) |
 | current flows, encoder reports motion but < 10 % of the target | LOW SPEED (`LOW_SPEED`, cause unknown) | check the belt / flywheel drag |
 | mean >= 7.5 A and not falling (stalled), or > 8 A for 1 s while running | HIGH current + 0 RPM = JAMMED (ball / belt) (`JAMMED`) | free the flywheel / belt |
-| negative speed | turning BACKWARDS (`BACKWARDS`) | motor leads / direction |
+| speed below -50 RPM (one -43 RPM count is noise) | turning BACKWARDS (`BACKWARDS`) | motor leads / direction |
+| > 8 A for 1 s while turning at speed | HIGH current while turning (`OVERCURRENT`) | binding / rubbing flywheel |
 | no reading | no speed, current not read (`UNKNOWN`) | check all of the above |
 
 The diagnosis takes the "Last button" line ("SHOOTER FAULT -> shooter FAULT: ... - fix it, then tap Y") and the full
@@ -278,10 +289,22 @@ MANUAL details (7 Dec, coach: every button stays, only shooting changed):
 * **RB hold with the flywheel OFF** (or with no shooter / kicker / blocker) = store exactly as before (indexer IN 0.4,
   blocker closed, it never opens). A SHOOT press (or the press that stops a volley) stores nothing until RB is released - also while the volley waits for speed or after it ended.
 
-Turret by hand: 0.25 power, only +-120 deg from where it was
-at INIT; a D-pad press used for the turret stays the turret's until released (letting go of BACK first does not
-drive); after the blocker closes the indexer waits 0.3 s (`ManualFeed.CLOSE_S`); no shot starts while the scoop
-swings; > 2 A for 0.25 s = trip (only Y clears it); moving it cancels the carried turret zero. Scoop: PWM off
+Turret by hand: 0.25 power. 8 Dec bug bash (BB03 #2/#5, BB04 #1): with a turret zero CARRIED from AUTO / an earlier
+OpMode (`TurretZeroMemory`, encoder unchanged) the limits are ABSOLUTE - the soft limits 10..350 deg with a 5 deg margin
+(`TurretMath`) - and the zero is kept up to date for the next OpMode; with no carried zero only +-120 deg from where it
+was at INIT (moving it then cancels any zero). Encoder watchdog: powered 0.3 s with < 3 deg of motion = "TURRET
+ENCODER?" trip (check E-TUR; Y clears). Only a NEW D-pad press made with BACK held jogs: BACK pressed during a D-pad
+dash stops the dash and does NOT jog; a D-pad press used for the turret stays the turret's until released (letting go
+of BACK first does not drive). After the blocker closes the indexer waits 0.3 s (`ManualFeed.CLOSE_S`); no shot starts
+while the scoop swings; > 2 A for 0.25 s = trip (only Y clears it).
+
+8 Dec bug bash, MANUAL: RB store on a FULL stack uses the RED / BLUE packed-stack rule (stalled 0.1 s -> indexer rests
+0.3 s -> tries again; "stack packed" on the RB line) - a sustained RB no longer latches INDEXER JAM (BB03 #1). A DEAD
+indexer encoder (E-IDX) reads 0 speed: that looks like a packed stack in store, and during SHOOT ALL the stall guard
+latches INDEXER JAM before the 1.5 s no-ball fallback (pit: "INDEXER JAM with no load = check E-IDX"). At speed = the
+two-sided ready band of RED / BLUE (`ReadyGate.shooterInBand`, 1.5 % + 1 count; the presets no longer overlap) and
+the default dip band. The "kicker" line shows the real command ("ready (held ...)" while the scoop / a close holds it).
+A crash closes the blocker only once the feed is still (as RED / BLUE) and the log is closed in `finally`. Scoop: PWM off
 `SCOOP_PWM_OFF_S` (1.0 s) after OUT, IN keeps holding.
 
 ## LR1 TeleOp RED / BLUE (group "LR1") - competition TeleOp
@@ -293,7 +316,10 @@ One driver, **gamepad 1 or 2** (merged: a controller registered with START + B a
 
 * **HOLD X 1 s** = the turret is ON the alignment mark (zero) - only if it has no zero in this power cycle (after
   AUTO it is carried: check the lines) and only with the turret still.
-* **HOLD A 1 s** = the robot is STILL on the start mark (refused while the Pinpoint measures > 2 in/s): Pinpoint IMU
+* 8 Dec bug bash (BB02 #9, G403): INIT never moves the blocker (AUTO may have left it limp anywhere); BLOCK is
+  written right after PLAY. Same in MANUAL.
+* **HOLD A 1 s** = the robot is STILL on the start mark (refused while the Pinpoint measures > 2 in/s; 8 Dec: also
+  refused, with a message, while a HEALTHY pose carried from AUTO is in use - the robot left the mark): Pinpoint IMU
   recalibration (goBILDA `resetPosAndIMU`), then - >= 0.3 s later and READY again - the start pose (`setPosition`);
   the pose is unhealthy meanwhile (fused and Pinpoint-only localizer alike). The pose counts as "set" only after A, a pose reset (HOLD B 1.5 s; old map: L3 + R3), or an LR1 AUTO of this power cycle that ended
   with a healthy localization (`PoseSession`); until then it is UNHEALTHY: robot-centric drive, no auto-aim, no shots.
@@ -323,6 +349,19 @@ zeroed, no pose (HOLD B 1.5 s on the start mark)", "B -> AIM OFF, flywheel off, 
 | Y | clear faults (later: automatic FLOWER pickup - no other job on Y): not while the blocker is open or RT / LT / RB / LB is held, at most every 2 s; turret CURRENT fault: only with a trusted zero, max 2 per run; ENCODER / LIMIT / JUMP: pit only |
 | BACK | FIELD-centric (stick up = away from you) <-> ROBOT-centric (stick up = where the robot points) |
 | R3 | forward reset: stick up = where the robot points NOW (drive frame only, the pose is not touched) |
+
+**8 Dec bug bash changes (RED / BLUE):**
+
+* **RB held with aim on STORES** while its SHOOT ALL still waits for the gates (blocker shut) - collecting with aim on
+  no longer piles balls up in the rollers (BB01 F1). Once every gate passes the same press shoots (as before); the
+  stillness wait before a back-off stops the store first.
+* A **roller JAM closes an idle open blocker** (kicker + indexer stop first, BLOCK on stillness) so Y can clear it
+  (BB01 F5).
+* **B**: the feed stops at once (as before); released as a tap while the blocker is still out, the turret HOLDS until
+  the blocker is shut, then goes HOME ("turret home once the blocker is shut") (BB01 F8).
+* Y / B with nothing to clear says "no faults" - never a refusal text.
+* The camera fusion gets NO turret angle (NaN) while the turret zero is not trusted or the turret guard is faulted
+  (BB02 #7).
 
 **Blocker gates** (review round 1): it opens only in aim mode with no interlock (devices, turret zeroed, no fault,
 pose healthy, scoop not swinging) AND the turret aimed (AimGate 2 deg / 0.2 s) AND the CELL inside the turret range
@@ -617,6 +656,14 @@ TeleOp VERIFY on the robot / field:
   tag in view, push the robot SIDEWAYS at a fixed heading, then again at a heading 90 deg different - the "Pinpoint
   vel" line must say "FIELD frame OK" both times; `locvel_*.csv` has getVelX / getVelY, heading and d(pos)/dt per loop.
 * TODO (robot tuning, review 4): back-off 40 -> ~12 ticks, blocker dwell 0.71 -> 0.30 s (`LR1Config`), after BL1 / with 4 balls.
+## Deferred (8 Dec bug bash - not for the 13 Dec event)
+
+* The steering-frame jump redesign (BB01 F6: one unhealthy pose sample switches field- / robot-centric live).
+* Suppressing the feed while START (TIP: target CELL switch) is held (BB01 F7).
+* An electronic 4-ball cap / count in the driver map (BB01 F9) - coach rule for now: stop at four, never scoop with
+  balls inside.
+* Wall-gap changes for PARK / the scoring AUTO (BB05 #2, BB07 #4).
+
 ## Unit tests
 
 `.\gradlew.bat :TeamCode:testDebugUnitTest --tests "org.firstinspires.ftc.teamcode.lr1.*"` (pure logic in `lr1.logic`
