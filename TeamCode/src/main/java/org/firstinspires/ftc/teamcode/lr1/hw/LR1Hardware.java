@@ -84,8 +84,9 @@ public class LR1Hardware {
         }
         webcam = note(LR1Config.WEBCAM, hw.tryGet(WebcamName.class, LR1Config.WEBCAM));
         // optional: not listed as missing (most robots have none); only read with BLOCKER_V17
-        com.qualcomm.robotcore.hardware.DigitalChannel sw = hw.tryGet(
-                com.qualcomm.robotcore.hardware.DigitalChannel.class, LR1Config.BLOCKER_SWITCH);
+        // review G7: only with the v17 blocker - the event build (flag off) does no extra INIT hardware operation
+        com.qualcomm.robotcore.hardware.DigitalChannel sw = LR1Config.BLOCKER_V17 ? hw.tryGet(
+                com.qualcomm.robotcore.hardware.DigitalChannel.class, LR1Config.BLOCKER_SWITCH) : null;
         if (sw != null) {
             try {
                 sw.setMode(com.qualcomm.robotcore.hardware.DigitalChannel.Mode.INPUT);
@@ -173,8 +174,9 @@ public class LR1Hardware {
     }
 
     /**
-     * v17: the RETRACTED switch now (true = pressed); null = not fitted or the read failed (= lost signal). REV Touch
-     * Sensor: getState() is FALSE while pressed ({@link LR1Config#BLOCKER_SWITCH_PRESSED_STATE}).
+     * v17: the RETRACTED switch now (true = pressed); null = not fitted or the read failed (= lost signal). The pressed
+     * level is HIGH ({@link LR1Config#BLOCKER_SWITCH_PRESSED_STATE}): a failed / zero-filled read (LOW) can never look
+     * pressed; BlockerV17 also needs several equal samples and a fresh press.
      */
     public Boolean blockerSwitchPressed() {
         if (blockerSwitch == null) {

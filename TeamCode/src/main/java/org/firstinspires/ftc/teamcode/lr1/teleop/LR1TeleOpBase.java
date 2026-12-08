@@ -136,6 +136,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         v17In.idxTicks = indexer.ticks();
         v17In.idxVel = indexer.vel();
         v17In.idxAmps = indexer.lastAmps();
+        v17In.idxAmpsPower = indexer.lastAmpsPower();       // the power the reading was taken under (review G4)
         v17In.rpm = shooter.rpm();
         v17In.targetRpm = out.shooterRpm;
         v17In.switchPresent = hw.blockerSwitch != null;
@@ -143,6 +144,10 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
         v17In.yPressed = in.y && !v17LastY;
         v17LastY = in.y;
         v17In.stackEmpty = v17Brain instanceof DriverMapLogic && !((DriverMapLogic) v17Brain).stackMaybeLoaded();
+        DriverMapLogic.Gate g = v17Brain instanceof DriverMapLogic ? ((DriverMapLogic) v17Brain).gate() : null;
+        v17In.closing = g == DriverMapLogic.Gate.CLOSING || g == DriverMapLogic.Gate.FAULT_CLOSING;
+        v17In.volley = v17Brain instanceof DriverMapLogic && ((DriverMapLogic) v17Brain).volley();
+        v17In.rbHeld = in.rb;
         return v17In;
     }
 
@@ -342,6 +347,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             if (hw.kicker != null) {
                 hw.kicker.setPower(out.kicker);
             }
+            indexer.fwdCap.capA = LR1Config.BLOCKER_V17 ? out.indexerCapA : Double.NaN;   // v12.1: no cap
             indexer.set(t, out.indexer, out.readIndexerAmps);
             rollers.set(t, out.rollers, out.readRollerAmps);
             if (hw.blocker != null) {

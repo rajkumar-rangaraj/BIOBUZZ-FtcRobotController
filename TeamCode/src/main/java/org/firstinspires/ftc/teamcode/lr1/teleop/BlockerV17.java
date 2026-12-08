@@ -1,6 +1,10 @@
 package org.firstinspires.ftc.teamcode.lr1.teleop;
 
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+import org.firstinspires.ftc.teamcode.lr1.logic.CurrentStepDetector;
+import org.firstinspires.ftc.teamcode.lr1.logic.DipDetector;
+
+import java.util.Locale;
 
 /**
  * The v17 blocker rules (BioBuzzBot2 docs/SOFTWARE_PLAN.md items 1-7, BLOCKER_V17_PROPOSAL.md) as ONE supervisor on
@@ -10,35 +14,41 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  * here runs. Pure Java (unit tested).
  * <ul>
  *   <li>item 3: an open request first backs the stack off {@link LR1Config#INDEXER_BACKOFF_TICKS} with the KICKER OFF
- *       (unless the brain already did), then RETRACT - never RETRACT while the kicker runs or the indexer pushes; the
- *       kicker is off whenever the blocker is not RETRACTED.</li>
- *   <li>item 6: RETRACTED must be CONFIRMED before the kicker or a forward feed: with the optional "blockerSwitch" a
- *       FRESH pressed transition after this RETRACT command (released first); a timeout = FAULT, a lost / unpressed
- *       switch while open inhibits both. Without the switch: RETRACT commanded >= {@link #confirmS} ago AND the
- *       back-off finished at < {@link #backOffMaxA}; then at most ONE {@link #proofKickS} kick and no forward feed
- *       until the flywheel dip proves the pin is out.</li>
- *   <li>item 4: no dip within the proof kick ({@link #proofKickS} without the switch, {@link #firstDipS} with it) =
- *       failed retract: kicker + indexer stop, never fire again in this volley, ONE new back-off with RETRACT
- *       re-commanded, then "BLOCKER?" + rumble and HOLD (nothing moves) until Y; after Y the brain must close (end
- *       the volley) before a new open. NOTE: a volley with no ball at the kicker also gets no dip (Y clears it).</li>
- *   <li>item 5: with the blocker shut (ball 1 may be held on the stop) a forward push is cut at {@link #heldCapA}
- *       (about 22 N on the REX) and rests {@link #capRestS}; the 4 A MotorGuard cut stays for everything else.</li>
- *   <li>item 1: ENCODER-limited loading of ball 1: once its nip entry is seen (with the stack known EMPTY) the stop
- *       position is computed ({@link #nipToStopMm}) and a store push stops {@link #stopMarginMm} before it; only a
- *       NEW push goes on (then under the 3 A cap).</li>
- *   <li>item 2: the ball count takes only the shaft-0 nip edge (CurrentStepDetector: current step + speed dip) and
- *       IGNORES a current spike inside the last {@link #contactZoneMm} before the computed stop (ball 1 touching the
- *       REX at the end of a loading move is not a ball IN).</li>
+ *       (unless the brain already did), then RETRACT - never RETRACT right after the kicker ran / the indexer pushed;
+ *       the kicker is off whenever the blocker is not confirmed RETRACTED.</li>
+ *   <li>item 6: RETRACTED must be CONFIRMED before the kicker or a forward feed. Optional "blockerSwitch": a FRESH
+ *       press (released first) of a STABLE reading ({@link #switchStableN} equal samples; a failed read = unknown)
+ *       within {@link #confirmS} of the RETRACT command (the deadline is checked BEFORE a press is accepted); a release
+ *       / lost signal while open = recovery (below). No switch: RETRACT commanded >= {@link #confirmS} ago AND the
+ *       back-off finished below {@link #backOffMaxA} (a reading taken UNDER the reverse power); then (accepted rule,
+ *       review O1) ONE forward move under the 3 A cap back to the pre-back-off position, then at most ONE proof kick
+ *       of {@link #proofKickS} - no forward feed until the flywheel dip proves the pin is out.</li>
+ *   <li>item 4: no dip inside the proof window (from the first kicker WRITE; {@link #firstDipS} with the switch,
+ *       {@link #proofKickS} without; a late dip does not count) or a failed return / lost switch = failed retract:
+ *       kicker + indexer stop, BLOCK, a new back-off, RETRACT again (feed inhibited throughout), then "BLOCKER?" +
+ *       rumble and HOLD - never fire again in this volley. The proof budget belongs to the VOLLEY (the brain's), not
+ *       to each reopen. After Y no reopen until the brain closes. A volley with no ball at the kicker gets no dip either
+ *       (Y clears).</li>
+ *   <li>item 5: blocker shut + forward push = a {@link #heldCapA} cap at the motor-write layer
+ *       ({@link TeleOpLogic.Outputs#indexerCapA} -> ProtectedMotor.fwdCap, judged on that write's own reading).</li>
+ *   <li>item 1: ball 1's REX contact comes from its nip entry (stack known EMPTY) + {@link #nipToStopMm}; a store push
+ *       stops {@link #stopMarginMm} before it by ENCODER; only a real RB release + re-press packs on (3 A cap).</li>
+ *   <li>item 2: only the shaft-0 nip edge counts a ball; a spike inside the last {@link #contactZoneMm} before the
+ *       contact is ignored (the contact position is kept even while packing past the hold point).</li>
+ *   <li>The brain's BLOCK (blockerRetract false) always wins (also over a v17 fault hold); while the brain is
+ *       CLOSING nothing new moves.</li>
  * </ul>
  */
 public class BlockerV17 {
-    public enum State { CLOSED, BACK_OFF, RETRACTING, OPEN, RETRY_BACK_OFF, FAULT }
+    public enum State { CLOSED, BACK_OFF, RETRACTING, RETURN, OPEN, RETRY_BLOCK, RETRY_BACK_OFF, FAULT }
 
     /** what the OpMode measured this loop (fill every field every loop) */
     public static final class Sense {
         public double t;
-        /** indexer encoder ticks / speed (ticks/s) / the last current read (A; NaN = not read) */
-        public double idxTicks = Double.NaN, idxVel = Double.NaN, idxAmps = Double.NaN;
+        /** indexer encoder ticks / speed (ticks/s) */
+        public double idxTicks = Double.NaN, idxVel = Double.NaN;
+        /** the last indexer current reading (A; NaN = not read) and the power APPLIED while it was read */
+        public double idxAmps = Double.NaN, idxAmpsPower = 0;
         /** flywheel speed now and the target the OpMode commands (RPM) */
         public double rpm = Double.NaN, targetRpm = 0;
         /** "blockerSwitch" configured (then {@link #switchPressed}: true / false; null = read failed / lost) */
@@ -48,34 +58,50 @@ public class BlockerV17 {
         public boolean yPressed;
         /** the brain says the stack is EMPTY now (STACK EMPTY): the ball count starts again from 0 */
         public boolean stackEmpty;
+        /** the brain is CLOSING the blocker (feed stopped, BLOCK once still): nothing new may move */
+        public boolean closing;
+        /** the brain's SHOOT ALL volley runs (the proof budget belongs to it) */
+        public boolean volley;
+        /** RB physically held (a release + re-press packs past ball 1's hold point) */
+        public boolean rbHeld;
     }
 
-    /** the back-off must reach its ticks within this (s), else FAULT (the blocker never opens) */
     public double backOffTimeoutS = LR1Config.BLOCKER_BACKOFF_TIMEOUT_S;
     public double backOffTicks = LR1Config.INDEXER_BACKOFF_TICKS;
     public double backOffPower = LR1Config.INDEXER_BACKOFF_POWER;
-    /** no switch: RETRACT commanded this long ago (s) ... */
+    /** switch: the press must come within this of the RETRACT command; no switch: RETRACT at least this long ago */
     public double confirmS = 0.75;
-    /** ... AND the back-off move finished below this current (A) */
+    /** no switch: the back-off finished below this current (A) */
     public double backOffMaxA = 1.0;
-    /** no switch: before the first dip the kicker may run this long in total (s), the indexer not forward at all */
-    public double proofKickS = 0.15;
-    /** forward indexer current cap while ball 1 may be held at the shut blocker (A) and the rest after a cut (s) */
-    public double heldCapA = 3.0, capRestS = 0.3;
-    private double capT = Double.NaN;
-    /** shaft-0 nip to ball 1 touching the REX stop, along the stack (mm). VERIFY on the robot (placeholder: the
-     * TeleOp's nip -> kicker path, nipToKickerPitches x ballPitchMm) */
+    /** no switch: RETRACTED not proven within this (s) of the RETRACT command = failed retract */
+    public double confirmTimeoutS = 1.5;
+    /** the switch reading must be the same this many samples in a row (a zero-filled / glitched read is not trusted) */
+    public int switchStableN = 3;
+    /** no switch: the proof window (s from the first kicker write); with the switch: the first-dip window */
+    public double proofKickS = 0.15, firstDipS = 0.40;
+    /** O1: the return move (no switch) - power, stop this close to the pre-back-off position (ticks), give up after */
+    public double returnPower = LR1Config.INDEXER_BACKOFF_POWER, returnTolTicks = 5, returnTimeoutS = 0.8;
+    /** the retry's BLOCK before its new back-off (s: the crank travels back) */
+    public double retryBlockS = 0.6;
+    /** forward indexer current cap while ball 1 may be held / during the return move (A) */
+    public double heldCapA = 3.0;
+    /** shaft-0 nip to ball 1 touching the REX stop (mm). VERIFY (placeholder: nipToKickerPitches x ballPitchMm) */
     public double nipToStopMm;
     public double stopMarginMm = 3.0, contactZoneMm = 5.0;
     public double ticksPerMm;
-    private final org.firstinspires.ftc.teamcode.lr1.logic.CurrentStepDetector nip =
-            new org.firstinspires.ftc.teamcode.lr1.logic.CurrentStepDetector();
-    /** balls counted IN since the stack was known empty (-1 = unknown, e.g. preloads) */
-    private int balls = -1;
-    /** ball 1's hold point (stop - margin) in indexer ticks (NaN = unknown) */
-    private double holdTicks = Double.NaN;
-    private boolean holdReached = false;
-    private double lastBrainIdx = 0;
+
+    private final CurrentStepDetector nip = new CurrentStepDetector();
+    private final DipDetector dips = new DipDetector();
+    private State state = State.CLOSED;
+    private double stateT = 0, lastT = Double.NaN, fwdMaxTicks = Double.NaN, lastKicker = 0, lastIndexer = 0;
+    private double retractT = Double.NaN, backOffAmps = Double.NaN, returnToTicks = Double.NaN;
+    private double retryFromTicks = Double.NaN, firstKickT = Double.NaN;
+    private boolean viaSwitch = false, swArmed = false, proven = false, retried = false, waitClose = false;
+    private boolean faultRetract = false, lastRb = false, passHold = false, holdReached = false;
+    private Boolean swStable = null, swLast = null;
+    private int swCount = 0, balls = -1;
+    private double contactTicks = Double.NaN;
+    private String fault = null, note = "";
 
     public BlockerV17() {
         this(new TeleOpConfig());
@@ -86,91 +112,83 @@ public class BlockerV17 {
         ticksPerMm = cfg.indexerTicksPerMm;
     }
 
-    /** with the switch: the first kick must give a dip within this much kicker-running time (s) */
-    public double firstDipS = 0.40;
-    /** RETRACTED not confirmed within this (s) of the RETRACT command = FAULT (switch or time + current) */
-    public double confirmTimeoutS = 1.5;
-    private final org.firstinspires.ftc.teamcode.lr1.logic.DipDetector dips =
-            new org.firstinspires.ftc.teamcode.lr1.logic.DipDetector();
-    private double lastT = Double.NaN, backOffAmps = Double.NaN, kickRunS = 0;
-    private boolean swArmed = false, proven = false, viaSwitch = false, waitClose = false;
-    private double retryFromTicks = Double.NaN;
-
-    private State state = State.CLOSED;
-    private double stateT = 0, fwdMaxTicks = Double.NaN, lastKicker = 0, lastIndexer = 0, retractT = Double.NaN;
-    private String fault = null, note = "";
-
-    /** Rewrites this loop's outputs (blockerRetract, kicker, indexer, readIndexerAmps, warnings, rumble) in place. */
+    /** Rewrites this loop's outputs (blockerRetract, kicker, indexer, indexerCapA, readIndexerAmps, warnings, rumble). */
     public void apply(Sense in, TeleOpLogic.Outputs o) {
-        double t = in.t, idxTicks = in.idxTicks;
-        double dt = Double.isNaN(lastT) ? 0 : Math.max(0, t - lastT);
+        double t = in.t, ticks = in.idxTicks;
+        double dt = Double.isNaN(lastT) ? 0.02 : Math.max(0, t - lastT);
         lastT = t;
         if (in.yPressed) {
             clearFault(t);
         }
-        // the back-off current: the last reading taken while the indexer went in REVERSE (reset by a forward move)
+        // the back-off current: only a reading taken UNDER reverse power (review G4), reset by a forward move
         if (lastIndexer > 0) {
             backOffAmps = Double.NaN;
-        } else if (lastIndexer < 0 && Double.isFinite(in.idxAmps)) {
+        } else if (in.idxAmpsPower < 0 && Double.isFinite(in.idxAmps)) {
             backOffAmps = in.idxAmps;
         }
+        updateSwitch(in);
         boolean dip = dips.update(t, in.rpm, lastKicker != 0, in.targetRpm > 0 ? in.targetRpm : Double.NaN)
                 && in.targetRpm > 0;
-        if (lastKicker != 0) {
-            kickRunS += dt;
-        }
         boolean want = o.blockerRetract;
         double kick = o.kicker, idx = o.indexer;
-        // the highest position since the last forward command: a back-off is measured from it
-        if (lastIndexer > 0 || Double.isNaN(fwdMaxTicks) || (Double.isFinite(idxTicks) && idxTicks > fwdMaxTicks)) {
-            fwdMaxTicks = idxTicks;
-        }
-        if (state != State.FAULT && !want) {
-            enter(State.CLOSED, t);
-            waitClose = false;                              // the brain closed: a new volley may open again
+        o.indexerCapA = Double.NaN;
+        boolean newPress = in.rbHeld && !lastRb;
+        lastRb = in.rbHeld;
+        if (lastIndexer > 0 || Double.isNaN(fwdMaxTicks) || (Double.isFinite(ticks) && ticks > fwdMaxTicks)) {
+            fwdMaxTicks = ticks;                            // the highest position since the last forward command
         }
         if (in.stackEmpty) {
             balls = 0;
-            holdTicks = Double.NaN;
+            contactTicks = Double.NaN;
+            passHold = holdReached = false;
         }
-        boolean newPush = idx > 0 && !(lastBrainIdx > 0);
-        lastBrainIdx = idx;
-        if (state == State.CLOSED && lastIndexer > 0 && Double.isFinite(in.idxAmps)
+
+        // ---- the brain's BLOCK always wins (review G2); a new volley gets a new proof budget ----
+        if (!want) {
+            if (state != State.FAULT) {
+                enter(State.CLOSED, t);
+            }
+            waitClose = false;
+            if (!in.volley) {
+                firstKickT = Double.NaN;
+                proven = false;
+                retried = false;
+            }
+        }
+
+        // ---- items 1 / 2 / 5 with the blocker shut ----
+        if (state == State.CLOSED && lastIndexer > 0 && Double.isFinite(in.idxAmps) && in.idxAmpsPower > 0
                 && nip.update(t, in.idxAmps, Math.abs(in.idxVel))) {
-            // item 2: a spike right at the computed stop is ball 1 touching the REX, not a ball IN
-            boolean atStop = Double.isFinite(holdTicks) && Double.isFinite(idxTicks)
-                    && idxTicks >= holdTicks + stopMarginMm * ticksPerMm - contactZoneMm * ticksPerMm;
+            boolean atStop = Double.isFinite(contactTicks) && Double.isFinite(ticks)
+                    && ticks >= contactTicks - contactZoneMm * ticksPerMm;
             if (!atStop && balls >= 0) {
-                if (balls == 0 && Double.isFinite(idxTicks)) {
-                    holdTicks = idxTicks + (nipToStopMm - stopMarginMm) * ticksPerMm;   // item 1: ball 1's stop
-                    holdReached = false;
+                if (balls == 0 && Double.isFinite(ticks)) {
+                    contactTicks = ticks + nipToStopMm * ticksPerMm;   // item 1: where ball 1 meets the REX
+                    passHold = holdReached = false;
                 }
                 balls++;
             }
         }
-        if (state == State.CLOSED && idx > 0 && Double.isFinite(holdTicks) && Double.isFinite(idxTicks)) {
-            // item 1: the loading move stops 3 mm before the computed contact; a NEW push goes on (3 A cap)
-            if (newPush && holdReached) {
-                holdTicks = Double.NaN;                     // pressing on deliberately: the 3 A cap guards it
-            } else if (idxTicks >= holdTicks) {
-                holdReached = true;
-                idx = 0;
-                note = "ball 1 at the stop (encoder) - press RB again to pack the rest";
-            }
-        }
         if (state == State.CLOSED && idx > 0) {
-            // item 5: ball 1 may sit on the stop - every forward push is read and cut at 3 A
-            if (lastIndexer > 0 && Double.isFinite(in.idxAmps) && in.idxAmps >= heldCapA) {
-                capT = t;
+            double hold = contactTicks - stopMarginMm * ticksPerMm;
+            if (Double.isFinite(hold) && Double.isFinite(ticks) && !passHold) {
+                if (newPress && holdReached) {
+                    passHold = true;                        // a real RB release + re-press: pack on (3 A cap)
+                } else if (ticks >= hold) {
+                    holdReached = true;
+                    idx = 0;
+                    note = "ball 1 at the stop (encoder) - release RB, press again to pack the rest";
+                }
             }
-            if (Double.isFinite(capT) && t - capT < capRestS) {
-                idx = 0;
-                note = String.format(java.util.Locale.US, "indexer %.0f A cap: ball 1 on the stop - rests", heldCapA);
+            if (idx > 0) {
+                o.indexerCapA = heldCapA;                   // item 5: ball 1 may sit on the stop
             }
         }
-        if (state == State.CLOSED && want && !waitClose) {
-            // never RETRACT while the kicker runs or the indexer pushes; back off first unless already backed off
-            if (backedOff(idxTicks) && lastKicker == 0 && lastIndexer <= 0) {
+
+        // ---- the open sequence ----
+        boolean openWanted = want && !in.closing && !waitClose;
+        if (state == State.CLOSED && openWanted) {
+            if (backedOff(ticks) && lastKicker == 0 && lastIndexer <= 0) {
                 startRetract(t);
             } else {
                 enter(State.BACK_OFF, t);
@@ -178,86 +196,105 @@ public class BlockerV17 {
         }
         if (state == State.BACK_OFF) {
             idx = -backOffPower;
-            if (backedOff(idxTicks)) {
+            if (backedOff(ticks)) {
                 idx = 0;
                 startRetract(t);
             } else if (t - stateT > backOffTimeoutS) {
-                fault(t, "BLOCKER BACK-OFF? the stack did not back off " + (int) backOffTicks
+                faultHold(t, false, "BLOCKER BACK-OFF? the stack did not back off " + (int) backOffTicks
                         + " ticks - blocker kept shut (Y clears)", o);
             }
         }
         if (state == State.RETRACTING) {
-            idx = 0;                                        // nothing moves while the pin travels
+            idx = 0;
             if (in.switchPresent) {
-                if (Boolean.FALSE.equals(in.switchPressed)) {
-                    swArmed = true;                         // released after the command: a press now is FRESH
-                } else if (Boolean.TRUE.equals(in.switchPressed) && swArmed) {
+                if (t - retractT > confirmS) {              // the deadline FIRST (review G5)
+                    failed(t, "no fresh RETRACTED switch press within " + confirmS + " s", o);
+                } else if (Boolean.FALSE.equals(swStable)) {
+                    swArmed = true;
+                } else if (Boolean.TRUE.equals(swStable) && swArmed) {
                     viaSwitch = true;
-                    enter(State.OPEN, t);
+                    confirmed(t, o);
                 }
             } else if (t - retractT >= confirmS && Double.isFinite(backOffAmps) && backOffAmps < backOffMaxA) {
                 viaSwitch = false;
-                enter(State.OPEN, t);
+                confirmed(t, o);
+            } else if (t - retractT > confirmTimeoutS) {
+                failed(t, "RETRACT not proven (back-off current " + (Double.isFinite(backOffAmps)
+                        ? String.format(Locale.US, "%.1f A", backOffAmps) : "not read") + ")", o);
             }
-            if (state == State.RETRACTING && t - retractT > confirmTimeoutS) {
-                fault(t, in.switchPresent ? "BLOCKER? no fresh RETRACTED switch press (timeout / lost signal) - Y"
-                        + " clears" : "BLOCKER? RETRACT not proven (back-off current " + (Double.isFinite(backOffAmps)
-                        ? String.format(java.util.Locale.US, "%.1f A", backOffAmps) : "not read") + ") - Y clears", o);
+        }
+        if (state == State.RETURN) {
+            kick = 0;
+            idx = returnPower;                              // O1: ONE capped move back to the pre-back-off place
+            o.indexerCapA = heldCapA;
+            if (Double.isFinite(ticks) && ticks >= returnToTicks - returnTolTicks) {
+                idx = 0;
+                enter(State.OPEN, t);
+            } else if (t - stateT > returnTimeoutS) {
+                failed(t, "the stack did not come back to the kicker (pin in the way?)", o);
             }
         }
         if (state == State.OPEN) {
+            if (dip && !proven && Double.isFinite(firstKickT) && t <= firstKickT + window()) {
+                proven = true;                              // a ball went out INSIDE the window: the pin is out
+            }
             if (dip) {
-                proven = true;                              // a ball went out: the pin is out of the way
                 if (balls > 0) {
                     balls--;
                 }
-                holdTicks = Double.NaN;                     // the next top ball's place is not known
+                contactTicks = Double.NaN;                  // the next top ball's place is not known
+                passHold = holdReached = false;
             }
-            if (viaSwitch && !Boolean.TRUE.equals(in.switchPressed)) {
-                kick = 0;                                   // switch lost / released while open: inhibit
-                idx = Math.min(0, idx);
-                note = "RETRACTED switch lost - kicker + feed held";
-            } else if (!viaSwitch && !proven) {
-                idx = Math.min(0, idx);                     // no feed until the dip proves the pin is out
-                if (kickRunS >= proofKickS) {
-                    kick = 0;                               // at most ONE short kick into a maybe-jammed pin
+            if (viaSwitch && !Boolean.TRUE.equals(swStable)) {
+                failed(t, "RETRACTED switch released / lost while open", o);
+            } else if (!proven) {
+                if (!viaSwitch) {
+                    idx = Math.min(0, idx);                 // no feed until the dip proves the pin is out
+                }
+                if (kick != 0 && Double.isNaN(firstKickT)) {
+                    firstKickT = t;                         // the proof window starts at the first kicker WRITE
+                }
+                if (Double.isFinite(firstKickT) && t - firstKickT + dt > window() + 1e-9) {
+                    kick = 0;                               // this write would run past the window: stop it now
+                }
+                if (Double.isFinite(firstKickT) && t >= firstKickT + window()) {
+                    failed(t, "no flywheel dip within " + window() + " s of the kick", o);
                 }
             } else {
                 note = "";
             }
-            // item 4: the proof kick gave no dip = failed retract - stop, one new back-off, re-RETRACT, then HOLD
-            if (!proven && kickRunS >= (viaSwitch ? firstDipS : proofKickS)) {
-                kick = 0;
-                idx = 0;
-                retryFromTicks = idxTicks;
-                o.rumbleMs = Math.max(o.rumbleMs, 300);
-                note = "no dip after the kick: backing off, RETRACT again";
+        }
+        if (state == State.RETRY_BLOCK) {
+            kick = 0;
+            idx = 0;
+            if (t - stateT >= retryBlockS) {
+                retryFromTicks = ticks;
                 enter(State.RETRY_BACK_OFF, t);
             }
         }
         if (state == State.RETRY_BACK_OFF) {
             kick = 0;
             idx = -backOffPower;
-            boolean done = Double.isFinite(idxTicks) && Double.isFinite(retryFromTicks)
-                    && retryFromTicks - idxTicks >= backOffTicks;
+            boolean done = Double.isFinite(ticks) && Double.isFinite(retryFromTicks)
+                    && retryFromTicks - ticks >= backOffTicks;
             if (done || t - stateT > backOffTimeoutS) {
                 idx = 0;
-                retractT = t;                               // RETRACT re-commanded once (the servo command stays)
-                fault(t, "BLOCKER? no ball left after the kick - pin jammed? HOLD (Y clears; close with B / RB)", o);
-                waitClose = true;
+                startRetract(t);                            // RETRACT once more (still never fires this volley)
             }
         }
-        if (state == State.FAULT) {
-            idx = 0;                                        // HOLD
+        if (in.closing || state == State.FAULT) {
+            kick = 0;                                       // nothing new moves while the brain closes / on HOLD
+            idx = 0;
         }
         if (state != State.OPEN) {
-            kick = 0;                                       // the kicker runs only with the blocker RETRACTED
+            kick = 0;                                       // the kicker runs only with the blocker CONFIRMED
         }
-        o.blockerRetract = state == State.RETRACTING || state == State.OPEN || state == State.RETRY_BACK_OFF
-                || (state == State.FAULT && !Double.isNaN(retractT));   // FAULT: the pin stays where it was sent
+        boolean retract = state == State.RETRACTING || state == State.RETURN || state == State.OPEN
+                || (state == State.FAULT && faultRetract);
+        o.blockerRetract = want && retract;                 // the brain's BLOCK always wins
         o.kicker = kick;
         o.indexer = idx;
-        o.readIndexerAmps = o.readIndexerAmps || idx != 0;
+        o.readIndexerAmps = o.readIndexerAmps || idx != 0 || state == State.RETRACTING;
         if (fault != null) {
             o.warnings.add(fault);
         }
@@ -265,11 +302,64 @@ public class BlockerV17 {
         lastIndexer = idx;
     }
 
-    /** Y: clear a v17 FAULT (the brain's request decides again from the next loop) */
+    private double window() {
+        return viaSwitch ? firstDipS : proofKickS;
+    }
+
+    private void updateSwitch(Sense in) {
+        Boolean v = in.switchPresent ? in.switchPressed : null;
+        if (v == null) {
+            swStable = null;                                // failed / lost read: unknown (inhibits)
+            swLast = null;
+            swCount = 0;
+            return;
+        }
+        swCount = v.equals(swLast) ? swCount + 1 : 1;
+        swLast = v;
+        if (swCount >= switchStableN) {
+            swStable = v;
+        } else if (swStable != null && !swStable.equals(v)) {
+            swStable = null;                                // changing: not stable yet
+        }
+    }
+
+    /** RETRACTED confirmed: a retry never fires again (HOLD); without the switch the stack returns first (O1) */
+    private void confirmed(double t, TeleOpLogic.Outputs o) {
+        if (retried) {
+            faultHold(t, true, "BLOCKER? retried once - no more shots this volley, HOLD (Y clears; close with B / RB)",
+                    o);
+        } else if (!viaSwitch && !proven && Double.isFinite(returnToTicks)) {
+            enter(State.RETURN, t);
+        } else {
+            enter(State.OPEN, t);
+        }
+    }
+
+    /** item 4: a failed retract - BLOCK, a new back-off, RETRACT again once; already retried = HOLD */
+    private void failed(double t, String why, TeleOpLogic.Outputs o) {
+        o.rumbleMs = Math.max(o.rumbleMs, 300);
+        if (retried) {
+            faultHold(t, true, "BLOCKER? " + why + " - HOLD (Y clears; close with B / RB)", o);
+        } else {
+            retried = true;
+            note = why + ": BLOCK, back off, RETRACT again";
+            enter(State.RETRY_BLOCK, t);
+        }
+    }
+
+    private void faultHold(double t, boolean retract, String why, TeleOpLogic.Outputs o) {
+        fault = why;
+        faultRetract = retract;
+        waitClose = true;                                   // after Y: no reopen until the brain closes
+        o.rumbleMs = Math.max(o.rumbleMs, 500);
+        enter(State.FAULT, t);
+    }
+
+    /** Y: clear a v17 FAULT (no reopen until the brain closes) */
     public void clearFault(double t) {
         if (state == State.FAULT) {
             fault = null;
-            retractT = Double.NaN;
+            faultRetract = false;
             enter(State.CLOSED, t);
         }
     }
@@ -281,24 +371,16 @@ public class BlockerV17 {
     private void startRetract(double t) {
         retractT = t;
         swArmed = false;
-        proven = false;
-        kickRunS = 0;
+        if (!retried) {
+            returnToTicks = fwdMaxTicks;                    // where the stack was before the back-off
+        }
         enter(State.RETRACTING, t);
-    }
-
-    private void fault(double t, String why, TeleOpLogic.Outputs o) {
-        fault = why;
-        o.rumbleMs = Math.max(o.rumbleMs, 500);
-        enter(State.FAULT, t);
     }
 
     private void enter(State s, double t) {
         if (s != state) {
             state = s;
             stateT = t;
-            if (s == State.CLOSED) {
-                retractT = Double.NaN;
-            }
         }
     }
 
@@ -307,9 +389,14 @@ public class BlockerV17 {
         return balls;
     }
 
-    /** ball 1's encoder hold point (NaN = unknown) */
+    /** ball 1's encoder hold point (contact - margin; NaN = unknown) */
     public double holdTicks() {
-        return holdTicks;
+        return contactTicks - stopMarginMm * ticksPerMm;
+    }
+
+    /** ball 1's computed REX contact (ticks; NaN = unknown) */
+    public double contactTicks() {
+        return contactTicks;
     }
 
     public State state() {
@@ -319,6 +406,11 @@ public class BlockerV17 {
     /** the v17 fault text (null = none) */
     public String fault() {
         return fault;
+    }
+
+    /** the retract was proven by a dip in this volley */
+    public boolean proven() {
+        return proven;
     }
 
     /** short status for the screen */

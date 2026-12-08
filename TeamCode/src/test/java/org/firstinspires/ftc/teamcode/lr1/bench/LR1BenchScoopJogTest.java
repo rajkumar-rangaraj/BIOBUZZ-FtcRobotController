@@ -34,4 +34,14 @@ public class LR1BenchScoopJogTest {
         assertTrue(LR1BenchBlockerV17Cal.calibration(Double.NaN, retract) == null);
         assertTrue(LR1BenchBlockerV17Cal.calibration(0.3, 0.3) == null);
     }
+
+    @Test
+    public void theBlockerCalNeverMovesTheV12CrankAndRefusesGotoOnThePlaceholder() {
+        if (!org.firstinspires.ftc.teamcode.lr1.hw.LR1Config.BLOCKER_V17) {
+            assertTrue(LR1BenchBlockerV17Cal.gotoRefusal(), LR1BenchBlockerV17Cal.gotoRefusal().contains("no servo"));
+        } else if (org.firstinspires.ftc.teamcode.lr1.hw.LR1Config.blockerV17Placeholder()) {
+            assertTrue(LR1BenchBlockerV17Cal.gotoRefusal().contains("PLACEHOLDER"));
+        }
+        assertTrue(org.firstinspires.ftc.teamcode.lr1.hw.LR1Config.blockerV17Placeholder());
+    }
 }

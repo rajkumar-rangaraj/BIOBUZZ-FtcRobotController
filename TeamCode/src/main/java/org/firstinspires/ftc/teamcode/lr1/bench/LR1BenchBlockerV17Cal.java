@@ -15,7 +15,9 @@ import java.util.Locale;
  * moves. D-pad up / down = +- 0.01, RB / LB = +- 0.001 (hold = repeat), A = the configured BLOCK, Y = the configured
  * RETRACT (both from the CURRENT calibration), X = remember this position as BLOCK, BACK = remember it as RETRACT,
  * B = PWM OFF (limp). The jog is NOT clamped (it is the tool that finds the range) - the screen warns outside it.
- * Works with BLOCKER_V17 false too (the constants are shown either way). Gamepad 1 or 2.
+ * Review O2: with BLOCKER_V17 = false (v12.1 crank fitted) the servo is NEVER moved ("set BLOCKER_V17 = true after
+ * fitting v17"); with it on the first jog starts from the configured BLOCK; A / Y are refused while the calibration is
+ * still the placeholder. Gamepad 1 or 2.
  */
 @TeleOp(name = "LR1 Blocker v17 Cal", group = "LR1 Bench")
 public class LR1BenchBlockerV17Cal extends LinearOpMode {
@@ -37,6 +39,7 @@ public class LR1BenchBlockerV17Cal extends LinearOpMode {
                 telemetry.addData("BLOCKER_V17", LR1Config.BLOCKER_V17);
                 telemetry.update();
             }
+            String lastRefusal = "";
             double pos = Double.NaN, heldSince = Double.NaN, lastStepT = 0, blockAt = Double.NaN, retractAt = Double.NaN;
             boolean lastA = false, lastY = false, lastB = false, lastX = false, lastBack = false;
             double lo = Math.min(LR1Config.BLOCKER_V17_BLOCK_POS, LR1Config.BLOCKER_V17_RETRACT_POS);
@@ -64,11 +67,17 @@ public class LR1BenchBlockerV17Cal extends LinearOpMode {
                 } else {
                     heldSince = Double.NaN;
                 }
-                if (a && !lastA) {
-                    target = LR1Config.BLOCKER_V17_BLOCK_POS;
+                String refused = null;
+                if ((a && !lastA) || (y && !lastY)) {
+                    refused = gotoRefusal();
+                    if (refused == null) {
+                        target = a && !lastA ? LR1Config.BLOCKER_V17_BLOCK_POS : LR1Config.BLOCKER_V17_RETRACT_POS;
+                    } else {
+                        lastRefusal = refused;
+                    }
                 }
-                if (y && !lastY) {
-                    target = LR1Config.BLOCKER_V17_RETRACT_POS;
+                if (!LR1Config.BLOCKER_V17) {
+                    target = Double.NaN;                    // v12.1 crank fitted: never move it from here
                 }
                 if (!Double.isNaN(target) && hw.blocker != null) {
                     pos = target;
@@ -90,6 +99,13 @@ public class LR1BenchBlockerV17Cal extends LinearOpMode {
                 lastX = x;
                 lastBack = back;
 
+                if (!LR1Config.BLOCKER_V17) {
+                    telemetry.addLine("!! BLOCKER_V17 = false: this OpMode does NOT move the servo - set BLOCKER_V17 ="
+                            + " true (LR1Config) after fitting the v17 blocker");
+                }
+                if (!lastRefusal.isEmpty()) {
+                    telemetry.addLine("!! " + lastRefusal);
+                }
                 telemetry.addData("Position", Double.isNaN(pos) ? "not commanded yet" : String.format(Locale.US,
                         "%.3f  (= %.1f crank deg by the CURRENT calibration)%s", pos,
                         (pos - LR1Config.BLOCKER_V17_POS_AT_0_DEG) / LR1Config.BLOCKER_V17_POS_PER_DEG,
@@ -114,6 +130,17 @@ public class LR1BenchBlockerV17Cal extends LinearOpMode {
         } finally {
             LR1Hardware.pwm(hw.blocker, false);            // blocker only: nothing else was moved here
         }
+    }
+
+    /** why A / Y (go to the configured BLOCK / RETRACT) are refused now (null = allowed) */
+    static String gotoRefusal() {
+        if (!LR1Config.BLOCKER_V17) {
+            return "BLOCKER_V17 = false: no servo moves (set it true after fitting v17)";
+        }
+        if (LR1Config.blockerV17Placeholder()) {
+            return "A / Y refused: the calibration is still the PLACEHOLDER - jog, mark X / BACK, set LR1Config first";
+        }
+        return null;
     }
 
     /**

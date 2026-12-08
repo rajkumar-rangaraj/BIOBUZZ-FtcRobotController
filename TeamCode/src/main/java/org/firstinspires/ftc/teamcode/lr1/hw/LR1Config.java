@@ -213,8 +213,12 @@ public final class LR1Config {
 
     /** v17: optional RETRACTED switch (REV Touch Sensor / microswitch on an EH digital port), used only if configured */
     public static final String BLOCKER_SWITCH = "blockerSwitch";
-    /** the switch's getState() while PRESSED (REV Touch Sensor: false). VERIFY with the switch fitted */
-    public static final boolean BLOCKER_SWITCH_PRESSED_STATE = false;
+    /**
+     * the switch's getState() while PRESSED: HIGH (review G1: a failed / zero-filled read is LOW and must never look
+     * pressed). Wire it so PRESSED = open circuit = HIGH on the port's pull-up: a NORMALLY-CLOSED microswitch to ground
+     * (a REV Touch Sensor reads LOW when pressed - not suitable as is). VERIFY with the switch fitted
+     */
+    public static final boolean BLOCKER_SWITCH_PRESSED_STATE = true;
 
     /** which hood spacer is fitted (set on the robot; shown in INIT) */
     public static final BlockerSpacer BLOCKER_V17_SPACER = BlockerSpacer.S0;
@@ -248,11 +252,16 @@ public final class LR1Config {
     }
 
     /** INIT line: which blocker the code drives */
+    /** the v17 servo calibration is still the placeholder (BLOCKER_V17_POS_AT_0_DEG / _PER_DEG not measured) */
+    public static boolean blockerV17Placeholder() {
+        return BLOCKER_V17_POS_AT_0_DEG == 0.0 && BLOCKER_V17_POS_PER_DEG == 1.0 / SERVO_RANGE_DEG;
+    }
+
     public static String blockerLine() {
         return BLOCKER_V17 ? String.format(java.util.Locale.US, "v17 (REX), spacer %s %s = RETRACT %.0f deg (pos %.3f),"
                         + " BLOCK %.0f deg (pos %.3f)%s", BLOCKER_V17_SPACER, BLOCKER_V17_SPACER.part,
                 BLOCKER_V17_SPACER.retractDeg, BLOCKER_V17_RETRACT_POS, BLOCKER_V17_BLOCK_DEG, BLOCKER_V17_BLOCK_POS,
-                BLOCKER_V17_POS_AT_0_DEG == 0.0 ? " - CALIBRATION PLACEHOLDER!" : "")
+                blockerV17Placeholder() ? " - CALIBRATION PLACEHOLDER!" : "")
                 : "v12.1";
     }
 

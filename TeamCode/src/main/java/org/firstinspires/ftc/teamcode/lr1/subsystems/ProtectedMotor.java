@@ -13,6 +13,9 @@ public class ProtectedMotor {
     public final String name;
     private final DcMotorEx motor;
     public final MotorGuard guard = new MotorGuard();
+    /** v17 only: forward current cap judged on THIS write's fresh read (capA NaN = off, the default) */
+    public final org.firstinspires.ftc.teamcode.lr1.logic.ForwardCap fwdCap =
+            new org.firstinspires.ftc.teamcode.lr1.logic.ForwardCap();
     private double lastAmps = Double.NaN, lastOut = 0, lastAmpsPower = 0, lastAmpsVel = Double.NaN;
     /**
      * rounds 21 / 22: with the reading - the COMMANDED power then, when it was read and when the output segment it was
@@ -77,7 +80,8 @@ public class ProtectedMotor {
         lastAmpsCmd = lastCmd;                               // ... the command in effect then (before any taper)
         lastAmpsSegT0 = segSince;                            // ... in the output segment that started then
         double prevOut = lastOut;
-        lastOut = guard.update(t, cmd, lastAmps, vel);
+        double capped = fwdCap.apply(t, cmd, lastAmps, lastAmpsPower);   // capA NaN (v12.1): = cmd
+        lastOut = guard.update(t, capped, lastAmps, vel);
         lastAmpsTaper = guard.state() == MotorGuard.State.TAPER;   // the guard tapered because of this reading
         LR1Hardware.power(motor, lastOut);
         double writeT = clock.getAsDouble();                 // written NOW

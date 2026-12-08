@@ -109,6 +109,8 @@ public class TeleOpLogic implements TeleOpBrain {
         public boolean zeroTurret, resetPoseToStart, clearFaults;
         /** Y only: the OpMode re-arms a latched shooter fault (Shooter.resetFault - bounded); B never does */
         public boolean rearmShooter;
+        /** v17 blocker only: forward indexer current cap for this write (A, ProtectedMotor.fwdCap); NaN = none */
+        public double indexerCapA = Double.NaN;
         /** B cleared a turret CURRENT fault (TurretFaultClear rules): reset the turret guard */
         public boolean clearTurretFault;
         /** rumble this many ms now (0 = none) */

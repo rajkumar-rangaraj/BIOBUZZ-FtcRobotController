@@ -169,6 +169,7 @@ public class LR1TeleOpManual extends LinearOpMode {
                 v17In.idxTicks = indexer.ticks();
                 v17In.idxVel = indexer.vel();
                 v17In.idxAmps = indexer.lastAmps();
+                v17In.idxAmpsPower = indexer.lastAmpsPower();
                 v17In.rpm = shooter.rpm();
                 v17In.targetRpm = out.shooterRpm;
                 v17In.switchPresent = hw.blockerSwitch != null;
@@ -176,6 +177,9 @@ public class LR1TeleOpManual extends LinearOpMode {
                 v17In.yPressed = in.y && !v17LastY;
                 v17LastY = in.y;
                 v17In.stackEmpty = logic.volleyEnd() != null && logic.volleyEnd().startsWith("STACK EMPTY");
+                v17In.closing = logic.feed.state() == org.firstinspires.ftc.teamcode.lr1.logic.ManualFeed.State.CLOSING;
+                v17In.volley = logic.volley();
+                v17In.rbHeld = in.rb;
                 v17.apply(v17In, out);
             }
 
@@ -200,6 +204,7 @@ public class LR1TeleOpManual extends LinearOpMode {
             if (hw.kicker != null) {
                 hw.kicker.setPower(out.kicker);
             }
+            indexer.fwdCap.capA = LR1Config.BLOCKER_V17 ? out.indexerCapA : Double.NaN;   // v12.1: no cap
             indexer.set(t, out.indexer, out.readIndexerAmps);
             logic.feedWritten(clock.seconds());              // a close's still timers count from the real zero write
             rollers.set(t, out.rollers, out.readRollerAmps);
