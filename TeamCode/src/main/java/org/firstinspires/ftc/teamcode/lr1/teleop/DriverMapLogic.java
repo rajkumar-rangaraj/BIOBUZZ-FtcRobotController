@@ -1536,10 +1536,16 @@ public class DriverMapLogic implements TeleOpBrain {
         if (allowTurret && in.shooterFault != null && in.shooterRearmNo == null) {
             o.rearmShooter = true;
         }
-        if (t - lastClearT < cfg.clearFaultsEveryS) {
+        // the 2 s throttle guards only REAL non-shooter clears and only such a clear starts it (review round 4: a Y
+        // whose only effect was a refused shooter re-arm must not block the next fault's clear)
+        boolean other = in.indexerFault != null || in.rollerFault != null || gate == Gate.FAULT || !gateFault.isEmpty()
+                || in.turretFaultKind != TurretGuard.Fault.NONE;
+        if (other && t - lastClearT < cfg.clearFaultsEveryS) {
             return in.shooterFault != null ? "other faults cleared < 2 s ago" + shooterRes : "faults cleared < 2 s ago";
         }
-        lastClearT = t;
+        if (other) {
+            lastClearT = t;
+        }
         o.clearFaults = true;                                // the OpMode resets indexer / roller guards
         if (gate == Gate.FAULT) {
             gate = Gate.CLOSED;

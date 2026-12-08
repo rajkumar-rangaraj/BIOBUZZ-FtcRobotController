@@ -777,4 +777,28 @@ public class DriverMapLogicTest {
         s.tap("y");
         assertTrue(rearm[0]);
     }
+
+    @Test
+    public void aYThatOnlyHadARefusedShooterReArmDoesNotThrottleTheNextClear() {
+        DriverMapHarness s = new DriverMapHarness();
+        String[] no = {"NO SPEED - wait 1 s, then Y"};
+        s.extra = i -> {
+            i.shooterFault = "SHOOTER NO SPEED";
+            i.shooterDiag = "x";
+            i.shooterRearmNo = no[0];
+        };
+        boolean[] rearm = {false};
+        s.beforeSim = o -> rearm[0] |= o.rearmShooter;
+        s.step();
+        s.tap("y");                                          // "4.9 s": refused, nothing else to clear
+        assertFalse(rearm[0]);
+        s.sim.turretFault = TurretGuard.Fault.CURRENT;       // a turret fault latches
+        s.run(0.96);
+        no[0] = null;                                        // "5.9 s": the guard allows the re-arm
+        s.tap("y");
+        assertTrue(s.logic.lastButton(), rearm[0]);
+        assertEquals("the turret fault is cleared too", 1, s.turretClears);
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("shooter re-armed")
+                && s.logic.lastButton().contains("TURRET CURRENT cleared"));
+    }
 }
