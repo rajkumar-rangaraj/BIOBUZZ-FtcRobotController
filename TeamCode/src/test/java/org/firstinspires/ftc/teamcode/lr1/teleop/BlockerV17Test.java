@@ -510,7 +510,8 @@ public class BlockerV17Test {
     }
 
     @Test
-    public void g9EveryBlockNeedsANewProofAndASpentKickBudgetWaitsForANewVolley() {
+    public void g9EveryBlockNeedsANewProofAndASuccessfulProofGivesTheReopenOneNewKick() {
+        ticksPerS = 2000;                                    // ~ the real indexer (0.2 power: ~550 ticks/s)
         toOpenNoSwitch();
         run(4, true, LR1Config.KICKER_FEED_POWER, 0);
         dip();
@@ -518,23 +519,15 @@ public class BlockerV17Test {
         assertTrue(b.proven());
         step(false, 0, 0);                                   // a temporary BLOCK in the same volley
         assertFalse("cleared on BLOCK", b.proven());
-        for (int i = 0; i < 200; i++) {                      // the unproven reopen: the one proof kick is used
+        for (int i = 0; i < 600 && b.state() != BlockerV17.State.OPEN; i++) {
             step(true, LR1Config.KICKER_FEED_POWER, 0.4);
-            if (b.state() == BlockerV17.State.OPEN) {
-                assertEquals(0, o.kicker, EPS);
-                assertTrue("no feed", o.indexer <= 0);
-            }
+            assertTrue("no forward feed before the proof (the return move only)",
+                    o.indexer <= 0 || b.state() == BlockerV17.State.RETURN);
         }
-        assertEquals(BlockerV17.State.OPEN, b.state());
-        assertNull(b.fault());
-        assertTrue(b.status(), b.status().contains("new volley"));
-        in.volley = false;                                   // a NEW volley: a new budget
-        step(false, 0, 0);
-        in.volley = true;
-        BlockerV17Test fresh = this;
-        fresh.toOpenNoSwitch();
-        run(1, true, LR1Config.KICKER_FEED_POWER, 0);
-        assertEquals(LR1Config.KICKER_FEED_POWER, o.kicker, EPS);
+        step(true, LR1Config.KICKER_FEED_POWER, 0.4);
+        assertEquals("review 3 #1: ONE new proof kick after a successful proof " + b.status(), LR1Config.KICKER_FEED_POWER,
+                o.kicker, EPS);
+        assertTrue("still no feed before the dip", o.indexer <= 0);
     }
 
     @Test
@@ -606,5 +599,82 @@ public class BlockerV17Test {
             v.kickerWritten(s.sim.t, out.kicker);
         };
         return v;
+    }
+
+    // ---------------- round 3 ----------------
+
+    @Test
+    public void r3AVolleyInterruptedByANormalCloseResumesAndShootsAllFour() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.logic.volleyMaxS = 30;                             // (v17's back-off / proof per reopen takes time)
+        s.preload(4);
+        BlockerV17 v = attach(s);
+        assertTrue(s.aimAndOpen(6));
+        s.tap("rb");
+        assertTrue(s.runUntil(10, () -> s.sim.fired >= 1));
+        assertTrue(s.runUntil(2, () -> s.sim.ball1OnKicker || s.sim.fired >= 2));   // the next ball up at the kicker
+        s.sim.healthy = false;                               // aim lost mid-volley: a normal close
+        s.run(1.5);
+        s.sim.healthy = true;                                // restored: the volley goes on
+        s.runUntil(25, () -> s.sim.fired >= 4);
+        assertEquals("fired " + s.sim.fired + " v17 " + v.status(), 4, s.sim.fired);
+        assertNull(v.fault());
+    }
+
+    @Test
+    public void r3ASpentBudgetReopenNeverPushesForward() {
+        toOpenNoSwitch();
+        run(10, true, LR1Config.KICKER_FEED_POWER, 0);      // the one proof kick, no dip
+        while (b.state() != BlockerV17.State.FAULT && b.state() != BlockerV17.State.OPEN) {
+            step(true, 0, 0);
+            if (in.t > 60) {
+                break;
+            }
+        }
+        BlockerV17Test r = new BlockerV17Test();             // a fresh volley: kick without dip, then a NORMAL close
+        r.toOpenNoSwitch();
+        r.run(3, true, LR1Config.KICKER_FEED_POWER, 0);     // kicked (budget in use) ...
+        r.step(false, 0, 0);                                 // ... the brain closes (aim lost) before the window ends
+        r.run(10, false, 0, 0);                              // the window is over: the budget is spent
+        for (int i = 0; i < 200; i++) {                      // the reopen in the same volley
+            r.step(true, LR1Config.KICKER_FEED_POWER, 0.4);
+            assertTrue("no forward power at " + r.b.state(), r.o.indexer <= 0);
+            assertEquals(0, r.o.kicker, EPS);
+            assertTrue(r.b.state() != BlockerV17.State.RETURN);
+        }
+    }
+
+    @Test
+    public void r3ClosingDuringTheBackOffNeverRetracts() {
+        step(false, 0, 0);
+        step(true, 0, 0);
+        assertEquals(BlockerV17.State.BACK_OFF, b.state());
+        in.closing = true;                                   // the brain starts CLOSING
+        in.idxTicks -= 100;                                  // (the back-off distance is there now)
+        for (int i = 0; i < 20; i++) {
+            step(true, 0, 0);
+            assertFalse("no new RETRACT while closing", o.blockerRetract);
+            assertEquals(0, o.indexer, EPS);
+            assertEquals(0, o.kicker, EPS);
+        }
+        in.closing = false;
+        step(false, 0, 0);                                   // the brain's BLOCK
+        assertEquals(BlockerV17.State.CLOSED, b.state());
+        assertFalse(o.blockerRetract);
+    }
+
+    @Test
+    public void r3TheRecoveryDwellCountsOnlyFreshStillSamplesAfterTheZeroWrites() {
+        toOpenWithSwitch();
+        in.switchPressed = null;                             // lost: recovery starts this loop (zeros written)
+        step(true, 1, 0.4);
+        assertEquals(BlockerV17.State.RETRY_STOP, b.state());
+        double t0 = in.t;
+        while (b.state() == BlockerV17.State.RETRY_STOP && in.t - t0 < 2) {
+            step(true, 1, 0.4);
+        }
+        assertEquals(BlockerV17.State.RETRY_BLOCK, b.state());
+        assertTrue("dwell from the loop after the zero writes: " + (in.t - t0),
+                in.t - t0 >= b.stillS + (b.stillFreshN - 1) * 0 + DT - 1e-9);
     }
 }

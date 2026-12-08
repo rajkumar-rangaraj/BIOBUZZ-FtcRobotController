@@ -98,8 +98,14 @@ public class BlockerV17 {
     private double retryFromTicks = Double.NaN, firstKickT = Double.NaN, openKickT = Double.NaN;
     /** recovery: the feed must be still this long (|vel| < stillTicksPerS) before the BLOCK, at most stillMaxS */
     public double stillS = 0.3, stillTicksPerS = 20, stillMaxS = 1.5;
-    private double stillSince = Double.NaN;
-    private boolean returned = false;
+    private double stillSince = Double.NaN, stopWriteT = Double.NaN;
+    /** fresh still samples needed after the zero writes (as the brain's stillFreshReadings) */
+    public int stillFreshN = 3;
+    private int stillN = 0;
+    private boolean returned = false, provenThisVolley = false;
+    private double returnStillSince = Double.NaN, pitchMm;
+    /** review 3 #1: bringing the next ball up after a reopen may take this long (s) */
+    public double nextBallTimeoutS = 2.0;
     private boolean viaSwitch = false, swArmed = false, proven = false, retried = false, waitClose = false;
     private boolean faultRetract = false, lastRb = false, passHold = false, holdReached = false;
     private Boolean swStable = null, swLast = null;
@@ -113,6 +119,7 @@ public class BlockerV17 {
 
     public BlockerV17(TeleOpConfig cfg) {
         nipToStopMm = cfg.nipToKickerPitches * cfg.ballPitchMm;
+        pitchMm = cfg.ballPitchMm;
         ticksPerMm = cfg.indexerTicksPerMm;
     }
 
@@ -157,6 +164,7 @@ public class BlockerV17 {
             if (!in.volley) {
                 firstKickT = Double.NaN;                    // the one-kick budget belongs to the volley
                 retried = false;
+                provenThisVolley = false;
             }
         }
 
@@ -189,6 +197,13 @@ public class BlockerV17 {
             }
         }
 
+        // ---- the brain is CLOSING: handled FIRST (review 3) - no new RETRACT, no state advance, nothing moves; the
+        // last blocker command stays until the brain's BLOCK (a v17 back-off that never retracted stays BLOCK) ----
+        boolean freeze = in.closing && state != State.CLOSED && state != State.FAULT;
+        if (in.closing && state == State.BACK_OFF) {
+            enter(State.CLOSED, t);
+        }
+
         // ---- the open sequence ----
         boolean openWanted = want && !in.closing && !waitClose;
         if (state == State.CLOSED && openWanted) {
@@ -198,7 +213,7 @@ public class BlockerV17 {
                 enter(State.BACK_OFF, t);
             }
         }
-        if (state == State.BACK_OFF) {
+        if (state == State.BACK_OFF && !freeze) {
             idx = -backOffPower;
             if (backedOff(ticks)) {
                 idx = 0;
@@ -208,7 +223,7 @@ public class BlockerV17 {
                         + " ticks - blocker kept shut (Y clears)", o);
             }
         }
-        if (state == State.RETRACTING) {
+        if (state == State.RETRACTING && !freeze) {
             idx = 0;
             if (in.switchPresent) {
                 if (t - retractT > confirmS) {              // the deadline FIRST (review G5)
@@ -227,30 +242,42 @@ public class BlockerV17 {
                         ? String.format(Locale.US, "%.1f A", backOffAmps) : "not read") + ")", o);
             }
         }
-        if (state == State.RETURN) {
+        if (state == State.RETURN && !freeze) {
             kick = 0;
             idx = returnPower;                              // O1: ONE capped move back to the pre-back-off place
             o.indexerCapA = heldCapA;
-            if (Double.isFinite(ticks) && ticks >= returnToTicks - returnTolTicks) {
+            // review 3 #1: a reopen after a proof that SUCCEEDED in this volley may bring the NEXT ball up (a normal
+            // close can leave it anywhere below the kicker): on, still 3 A capped, until it stands at the stopped
+            // kicker (stall) or one ball pitch past the pre-back-off place - then its one proof kick
+            double target = provenThisVolley ? returnToTicks + pitchMm * ticksPerMm : returnToTicks - returnTolTicks;
+            boolean still = Double.isFinite(in.idxVel) && Math.abs(in.idxVel) < stillTicksPerS;
+            returnStillSince = !still ? Double.NaN : Double.isNaN(returnStillSince) ? t : returnStillSince;
+            boolean atKicker = provenThisVolley && t - stateT >= 0.15 && !Double.isNaN(returnStillSince)
+                    && t - returnStillSince >= 0.10;
+            if ((Double.isFinite(ticks) && ticks >= target) || atKicker) {
                 idx = 0;
                 returned = true;
                 enter(State.OPEN, t);
-            } else if (t - stateT > returnTimeoutS) {
+            } else if (t - stateT > (provenThisVolley ? nextBallTimeoutS : returnTimeoutS)) {
                 failed(t, "the stack did not come back to the kicker (pin in the way?)", o);
             }
         }
-        if (state == State.OPEN) {
-            double ws = windowStart();
-            if (dip && !proven && Double.isFinite(ws) && t <= ws + window()) {
-                proven = true;                              // a ball went out INSIDE the window: the pin is out
+        // a dip is judged in EVERY state (also while the brain closes after an aim loss): a ball out inside the proof
+        // window proves the retract
+        double ws = windowStart();
+        if (dip && !proven && Double.isFinite(ws) && t <= ws + window()) {
+            proven = true;                                  // a ball went out INSIDE the window: the pin is out
+            firstKickT = Double.NaN;                        // review 3 #1: a re-RETRACT later gets ONE new proof kick
+            provenThisVolley = true;
+        }
+        if (dip) {
+            if (balls > 0) {
+                balls--;
             }
-            if (dip) {
-                if (balls > 0) {
-                    balls--;
-                }
-                contactTicks = Double.NaN;                  // the next top ball's place is not known
-                passHold = holdReached = false;
-            }
+            contactTicks = Double.NaN;                      // the next top ball's place is not known
+            passHold = holdReached = false;
+        }
+        if (state == State.OPEN && !freeze) {
             if (viaSwitch && !Boolean.TRUE.equals(swStable)) {
                 failed(t, "RETRACTED switch released / lost while open", o);
             } else if (!proven) {
@@ -260,13 +287,13 @@ public class BlockerV17 {
                 if (!in.volley) {
                     kick = 0;                               // review O3: idle OPEN, unproven - no proof kick
                     note = "open, not proven - RB (SHOOT ALL) does the proof kick";
+                } else if (!viaSwitch && Double.isNaN(openKickT) && budgetSpent(t)) {
+                    kick = 0;                               // G9: the volley's one proof kick is used - a NEW volley
+                    note = "proof kick already used in this volley - close and start a new volley";
                 } else if (!viaSwitch && !returned) {
                     kick = 0;                               // O3: a volley started while open: bring ball 1 back
                     idx = 0;
                     enter(State.RETURN, t);
-                } else if (!viaSwitch && Double.isNaN(openKickT) && budgetSpent(t)) {
-                    kick = 0;                               // G9: the volley's one proof kick is used - a NEW volley
-                    note = "proof kick already used in this volley - close and start a new volley";
                 } else if (Double.isFinite(ws) && t >= ws + window()) {
                     failed(t, "no flywheel dip within " + window() + " s of the kick", o);
                 }
@@ -274,19 +301,28 @@ public class BlockerV17 {
                 note = "";
             }
         }
-        if (state == State.RETRY_STOP && !in.closing) {
+        if (state == State.RETRY_STOP && !freeze) {
             // review G10: stop the feed and wait until the encoder shows it STILL, then BLOCK
             kick = 0;
             idx = 0;
-            boolean still = Double.isFinite(in.idxVel) && Math.abs(in.idxVel) < stillTicksPerS;
-            stillSince = !still ? Double.NaN : Double.isNaN(stillSince) ? t : stillSince;
-            if (!Double.isNaN(stillSince) && t - stillSince >= stillS) {
+            // review 4: THIS loop writes the zeros; the dwell counts only FRESH samples from the next loop on
+            if (Double.isNaN(stopWriteT)) {
+                stopWriteT = t;
+                stillN = 0;
+                stillSince = Double.NaN;
+            } else {
+                boolean still = Double.isFinite(in.idxVel) && Math.abs(in.idxVel) < stillTicksPerS
+                        && lastKicker == 0 && lastIndexer == 0;
+                stillN = still ? stillN + 1 : 0;
+                stillSince = !still ? Double.NaN : Double.isNaN(stillSince) ? t : stillSince;
+            }
+            if (stillN >= stillFreshN && !Double.isNaN(stillSince) && t - stillSince >= stillS) {
                 enter(State.RETRY_BLOCK, t);
             } else if (t - stateT > stillMaxS) {
                 faultHold(t, true, "BLOCKER? the feed never stood still - HOLD (Y clears)", o);
             }
         }
-        if (state == State.RETRY_BLOCK && !in.closing) {
+        if (state == State.RETRY_BLOCK && !freeze) {
             kick = 0;
             idx = 0;
             if (t - stateT >= retryBlockS) {
@@ -294,7 +330,7 @@ public class BlockerV17 {
                 enter(State.RETRY_BACK_OFF, t);
             }
         }
-        if (state == State.RETRY_BACK_OFF && !in.closing) {
+        if (state == State.RETRY_BACK_OFF && !freeze) {
             kick = 0;
             idx = -backOffPower;
             boolean done = Double.isFinite(ticks) && Double.isFinite(retryFromTicks)
@@ -394,7 +430,7 @@ public class BlockerV17 {
         if (retried) {
             faultHold(t, true, "BLOCKER? retried once - no more shots this volley, HOLD (Y clears; close with B / RB)",
                     o);
-        } else if (!viaSwitch && !proven && Double.isFinite(returnToTicks) && volleyNow) {
+        } else if (!viaSwitch && !proven && Double.isFinite(returnToTicks) && volleyNow && !budgetSpent(t)) {
             enter(State.RETURN, t);                         // O3: only when a volley wants the proof kick
         } else {
             enter(State.OPEN, t);
@@ -410,6 +446,7 @@ public class BlockerV17 {
             retried = true;
             note = why + ": stop, wait still, BLOCK, back off, RETRACT again";
             stillSince = Double.NaN;
+            stopWriteT = Double.NaN;
             enter(State.RETRY_STOP, t);
         }
     }
@@ -437,6 +474,7 @@ public class BlockerV17 {
 
     private void startRetract(double t) {
         retractT = t;
+        returnStillSince = Double.NaN;
         swArmed = false;
         returned = false;
         openKickT = Double.NaN;
