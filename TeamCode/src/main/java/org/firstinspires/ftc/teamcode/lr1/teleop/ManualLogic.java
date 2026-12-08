@@ -16,9 +16,10 @@ import java.util.Locale;
  * RT / LT (hold)                intake IN / OUT
  * RB (hold, flywheel OFF)       indexer IN (store, blocker closed)
  * RB TAP (flywheel ON)          7 Dec: SHOOT ALL - back-off, blocker opens, the indexer feeds by itself (pausing while
- *                               the flywheel is out of its band) until the stack is empty (dips + forward travel / no
- *                               ball for {@value #NO_DIP_FEED_S} s of feeding / {@value #VOLLEY_MAX_S} s cap), then the
- *                               blocker closes. RB again or B = stop. A press held from before X counts as a tap
+ *                               the flywheel is out of its band) until the stack is empty (dips + forward travel; no
+ *                               encoder travel: no ball for {@value #NO_DIP_FEED_S} s of feeding) or {@value #VOLLEY_MAX_S}
+ *                               s after the tap, then the blocker closes. RB again or B = stop. A press made with the
+ *                               flywheel off stays a store until released
  * KICKER                        7 Dec: runs BY ITSELF whenever the flywheel is at speed (>= 95 %, settled, not
  *                               recovering from a dip) - no button; a ball resting on it (held ball 1) launches then
  * LB (hold)                     indexer OUT
@@ -40,10 +41,12 @@ public class ManualLogic {
     public static final double FLYWHEEL_OK_FRACTION = 0.95;
     /** the flywheel counts as "not turning" (shooter not connected?) after this long below 10 % of its target */
     public static final double FLYWHEEL_DEAD_S = 2.0;
-    /** SHOOT ALL: the blocker is out at most this long per volley (hard cap, s) */
+    /** SHOOT ALL: a volley ends at most this long after its RB tap (absolute: waiting for speed / paused counts too) */
     public static final double VOLLEY_MAX_S = 8.0;
     /** SHOOT ALL: this much FEEDING time (indexer pushing, flywheel at speed) without a dip = the stack is empty */
     public static final double NO_DIP_FEED_S = 1.5;
+    /** the kicker needs the flywheel at speed this long IN A ROW (s; restarts on a low reading / dip / new preset) */
+    public static final double IN_BAND_S = 0.15;
     /** after a dip the kicker waits for the speed to come back (DipDetector re-armed), at most this long (s) */
     public static final double DIP_RECOVER_MAX_S = 1.0;
 
@@ -51,7 +54,8 @@ public class ManualLogic {
     public final ManualFeed feed = new ManualFeed();
     private final DipDetector dips = new DipDetector();
     private boolean volley = false, rbStart = false, rbNoStore = false, kickOk = false, volleyEndPending = false;
-    private double volleyRunS = 0, noDipFeedS = 0, emptyTicks = 0, emptyMax = Double.NaN, dipT = -1e9;
+    private double volleyDeadline = Double.POSITIVE_INFINITY, inBandSince = Double.NaN, bandTarget = 0;
+    private double noDipFeedS = 0, emptyTicks = 0, emptyMax = Double.NaN, dipT = -1e9;
     private double lastKicker = 0, lastT = Double.NaN;
     private int shots = 0;
     private String volleyEnd = null;
@@ -118,7 +122,8 @@ public class ManualLogic {
             }
             button("B", "flywheel OFF, turret stop, " + clearFaults(o, false));
         }
-        // 7 Dec: RB TAP = SHOOT ALL with the flywheel on; RB again = stop (the stop press stores nothing either)
+        // 7 Dec: RB TAP = SHOOT ALL with the flywheel on; RB again = stop (the stop press stores nothing either).
+        // Store vs shoot is decided on the press itself: a press that started as a store stays a store until released
         if (live && pressed(in.rb, last.rb)) {
             if (volley) {
                 endVolley("stopped by RB");
@@ -199,8 +204,16 @@ public class ManualLogic {
             emptyMax = Double.NaN;
         }
         boolean recovered = dips.armed() || t - dipT >= DIP_RECOVER_MAX_S;
+        // continuous time at speed: restarts on a low / invalid reading, a dip or a new target (preset)
+        if (!atSpeed || dip || target != bandTarget) {
+            inBandSince = Double.NaN;
+        } else if (Double.isNaN(inBandSince)) {
+            inBandSince = t;
+        }
+        bandTarget = target;
+        boolean settled = !Double.isNaN(inBandSince) && t - inBandSince >= IN_BAND_S - 1e-9;
         // KICKER (7 Dec): by itself whenever the flywheel is at speed and settled - never before, not in a dip
-        kickOk = canShoot && atSpeed && dips.baselineValid() && !dip && recovered;
+        kickOk = canShoot && atSpeed && settled && dips.baselineValid() && !dip && recovered;
 
         // ---------- scoop (A; not while RB / LB / RT is held for a deploy, not while the blocker is out) ----------
         ScoopControl.Cmd adv = scoop.advance(t);
@@ -222,21 +235,22 @@ public class ManualLogic {
         boolean scoopBusy = scoop.moving() || o.scoop == ScoopControl.Cmd.DEPLOY || o.scoop == ScoopControl.Cmd.STOW;
 
         // ---------- feed / shoot (kicker + indexer FIRST, blocker LAST - the OpMode's write order) ----------
-        // SHOOT ALL: an RB press with the flywheel ON (also one held from before X) starts a volley; the feed sequence
+        // SHOOT ALL: an RB PRESS with the flywheel ON starts a volley (a press made with it off stays a store until
+        // released - X does not turn it into a volley); the feed sequence
         // starts once the flywheel is at speed and runs by itself until the stack is empty / RB again / B / a fault /
         // the cap. Flywheel OFF (or no shooter / kicker / blocker): RB stores (indexer IN, blocker closed).
         // (a new shoot sequence never starts while the scoop swings; the scoop itself refuses while the feed runs)
         // ... nor while the blocker is still getting down after a close (no reopen within CLOSE_S of the close command)
         if (rbStart && rb && !lb && flywheelOn && canShoot && !volley) {
             volley = true;
-            rbStart = false;
-            volleyRunS = 0;
+            volleyDeadline = t + VOLLEY_MAX_S;              // absolute: also while it waits for speed / is paused
             noDipFeedS = 0;
             emptyTicks = 0;
             emptyMax = Double.NaN;
             volleyEnd = null;
             o.rumbleMs = Math.max(o.rumbleMs, 100);
         }
+        rbStart = false;                                    // only the press loop itself decides store vs shoot
         if (volley && !flywheelOn) {
             endVolley("flywheel off");
         } else if (volley && !canShoot) {
@@ -245,7 +259,7 @@ public class ManualLogic {
             endVolley("STACK EMPTY");
         } else if (volley && feed.state() == ManualFeed.State.FEED && noDipFeedS >= NO_DIP_FEED_S) {
             endVolley(String.format(Locale.US, "STACK EMPTY (no ball for %.1f s of feeding)", NO_DIP_FEED_S));
-        } else if (volley && volleyRunS >= VOLLEY_MAX_S) {
+        } else if (volley && t >= volleyDeadline) {
             endVolley(String.format(Locale.US, "max time %.0f s", VOLLEY_MAX_S));
         }
         boolean settlingBefore = t - closedT < ManualFeed.CLOSE_S;
@@ -274,20 +288,21 @@ public class ManualLogic {
         o.kicker = kickOk && !scoopBusy && feed.state() != ManualFeed.State.CLOSING && !blockerSettling
                 ? feed.kickerPower : 0;
         o.blockerRetract = feed.blockerRetract;
-        // the volley's clocks: the cap counts while the blocker is going out / out; STACK EMPTY by forward indexer
-        // travel beyond the highest position since the last dip (rocking adds nothing), or by feeding time
-        if (volley && feed.state() != ManualFeed.State.IDLE && feed.state() != ManualFeed.State.CLOSING) {
-            volleyRunS += rawDt;
-        }
+        // STACK EMPTY by forward indexer travel beyond the highest position since the last dip (rocking adds
+        // nothing); the feeding-time fallback counts only while the encoder gives no forward travel (none / dead)
         if (volley && feed.state() == ManualFeed.State.FEED && idx > 0) {
-            noDipFeedS += rawDt;
+            boolean advanced = false;
             if (Double.isFinite(in.idxTicks)) {
                 if (Double.isNaN(emptyMax)) {
                     emptyMax = in.idxTicks;
                 } else if (in.idxTicks > emptyMax) {
                     emptyTicks += in.idxTicks - emptyMax;
                     emptyMax = in.idxTicks;
+                    advanced = true;
                 }
+            }
+            if (!advanced) {
+                noDipFeedS += rawDt;
             }
         }
         lastKicker = o.kicker;

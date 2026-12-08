@@ -46,7 +46,10 @@ public class DriverMapSimTest {
             assertEquals(0, s.sim.fired);
             assertEquals(0, s.out.shooterRpm, 0);
             s.in.rt = 0;
-            s.tap("x");                                      // RB still held: shoots once open
+            s.tap("x");
+            s.in.rb = false;                                 // review 7 Dec: the store press stays a store -
+            s.step();
+            s.tap("rb");                                     // a fresh RB tap = SHOOT ALL once open
             assertTrue(a + ": 3 shots " + s.gateLog, s.runUntil(8, () -> s.sim.fired == 3));
             s.run(0.3);                                      // the dip of the last ball is confirmed a few loops later
             assertEquals(a + ": every ball seen as a flywheel dip", 3, s.logic.shots());

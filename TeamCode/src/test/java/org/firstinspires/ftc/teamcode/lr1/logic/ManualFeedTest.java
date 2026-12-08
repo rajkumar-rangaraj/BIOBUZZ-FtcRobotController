@@ -64,6 +64,29 @@ public class ManualFeedTest {
     }
 
     @Test
+    public void closingEndsAfterExactlyCloseSStillOrCloseMaxSAtTheLatest() {
+        ManualFeed f = new ManualFeed();
+        f.update(0.0, true, true);
+        f.update(0.2, true, true);
+        f.update(0.7, true, true);
+        f.update(1.0, false, true, false);                   // CLOSING from 1.0, still
+        f.update(1.29, false, true, false);
+        assertEquals(ManualFeed.State.CLOSING, f.state());
+        f.update(1.3, false, true, false);
+        assertEquals("still 0.3 s", ManualFeed.State.IDLE, f.state());
+        f.update(2.0, true, true);
+        f.update(2.2, true, true);
+        f.update(2.7, true, true);
+        f.update(3.0, false, true, true);                    // CLOSING from 3.0, always moving
+        for (double t = 3.02; t < 3.99; t += 0.02) {
+            f.update(t, false, true, true);
+            assertEquals(ManualFeed.State.CLOSING, f.state());
+        }
+        f.update(4.0, false, true, true);
+        assertEquals("closeMaxS after the close started", ManualFeed.State.IDLE, f.state());
+    }
+
+    @Test
     public void abortClosesEverythingAtOnce() {
         ManualFeed f = new ManualFeed();
         f.update(0.0, true, true);

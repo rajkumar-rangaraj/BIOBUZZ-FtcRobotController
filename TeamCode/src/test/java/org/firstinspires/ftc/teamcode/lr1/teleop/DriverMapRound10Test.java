@@ -49,6 +49,7 @@ public class DriverMapRound10Test {
     @Test
     public void rtOnTheThresholdLoopSuppressesStackEmpty() {
         DriverMapHarness s = new DriverMapHarness();
+        s.logic.volleyMaxS = 30;                             // about RT, not the 8 s SHOOT ALL deadline
         s.preload(1);
         s.tap("x");
         s.in.rb = true;

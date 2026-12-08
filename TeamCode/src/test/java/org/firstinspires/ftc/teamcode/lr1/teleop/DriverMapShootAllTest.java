@@ -161,7 +161,7 @@ public class DriverMapShootAllTest {
         s.run(2.0);
         assertFalse(s.logic.volley());
         assertFalse(s.out.blockerRetract);
-        // the held press counts as a tap once the flywheel is on
+        // review: a press made with the flywheel off stays a store through X - a volley needs a fresh press
         s.sim.healthy = true;
         s.tap("b");                                          // aim off
         s.run(0.5);
@@ -169,10 +169,34 @@ public class DriverMapShootAllTest {
         s.step();
         assertFalse(s.logic.volley());
         s.tap("x");
-        assertTrue("held RB + flywheel on = SHOOT ALL", s.runUntil(2, () -> s.logic.volley()));
+        s.run(2.0);
+        assertFalse("held store press + X: still no volley", s.logic.volley());
+        assertEquals("nothing fed", 0, s.sim.fired);
         s.in.rb = false;
+        s.step();
+        assertFalse(s.logic.volley());
+        s.tap("rb");                                         // a fresh press with the flywheel on
+        assertTrue(s.logic.volley());
         assertTrue(s.gateLog.toString(), s.runUntil(10, () -> !s.logic.volley()));
         assertEquals(1, s.sim.fired);
+        noViolations(s);
+    }
+
+    @Test
+    public void aVolleyWaitingForTheGatesEndsAtItsAbsoluteDeadline() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.logic.volleyMaxS = 2.0;
+        s.preload(2);
+        s.extra = i -> i.shooterReady = false;               // the gates never pass
+        s.tap("x");
+        s.tap("rb");
+        assertTrue(s.logic.volley());
+        double t0 = s.sim.t;
+        assertTrue(s.runUntil(3, () -> !s.logic.volley()));
+        assertEquals(2.0, s.sim.t - t0, 0.06);
+        assertTrue(s.logic.volleyEnd(), s.logic.volleyEnd().startsWith("max time"));
+        assertEquals(DriverMapLogic.Gate.CLOSED, s.logic.gate());
+        assertEquals(0, s.sim.fired);
         noViolations(s);
     }
 

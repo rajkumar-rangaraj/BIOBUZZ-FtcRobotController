@@ -13,7 +13,7 @@ public class ManualFeed {
     public static final double BACKOFF_S = 0.15, DWELL_S = 0.40, CLOSE_S = 0.30;
 
     public double feedPower = 0.8, backoffPower = 0.2, kickerPower = 1.0;
-    /** CLOSING: feed movement (a ball out, the indexer turning) restarts the still clock at most this long (s) */
+    /** CLOSING: the blocker closes once the feed is still CLOSE_S, or this long after the close started at the latest */
     public double closeMaxS = 1.0;
 
     private State state = State.IDLE;
@@ -75,10 +75,11 @@ public class ManualFeed {
                 if (shootHeld) {
                     go(State.OPEN, t);
                 } else {
-                    if (feedMoving && t - closingT0 < closeMaxS) {
+                    if (feedMoving) {
                         since = t;                          // still moving: the still clock starts again
                     }
-                    if (t - since >= CLOSE_S) {
+                    // still for CLOSE_S, or closeMaxS after the close started at the latest (a dead encoder)
+                    if (t - since >= CLOSE_S - 1e-9 || t - closingT0 >= closeMaxS - 1e-9) {
                         go(State.IDLE, t);
                     }
                 }

@@ -216,6 +216,97 @@ public class ManualLogicTest {
     }
 
     @Test
+    public void anRbPressMadeWithTheFlywheelOffStaysAStoreThroughX() {
+        in.rb = true;                                        // pressed with the flywheel off: store
+        step();
+        in.x = true;
+        step();
+        in.x = false;
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        for (int i = 0; i < 100; i++) {
+            step();
+            assertFalse("no volley from the held store press", m.volley());
+            assertFalse(out.blockerRetract);
+            assertEquals(ManualLogic.PACK_POWER, out.indexer, EPS);
+        }
+        in.rb = false;
+        step();
+        assertEquals(0, out.indexer, EPS);
+        assertFalse(m.volley());
+        tapRb();                                             // a fresh press with the flywheel on = SHOOT ALL
+        assertTrue(m.volley());
+    }
+
+    @Test
+    public void aVolleyWaitingForSpeedEndsAtItsAbsoluteDeadline() {
+        in.x = true;
+        step();
+        in.x = false;
+        in.shooterRpm = 0.5 * ManualLogic.RPM_PRESETS[0];    // never at speed
+        tapRb();
+        assertTrue(m.volley());
+        double t0 = t - 0.02;                                // the press loop
+        while (m.volley() && t - t0 < ManualLogic.VOLLEY_MAX_S + 1) {
+            step();
+            assertEquals(ManualFeed.State.IDLE, m.feed.state());
+        }
+        assertFalse(m.volley());
+        assertEquals(ManualLogic.VOLLEY_MAX_S, t - 0.02 - t0, 0.03);
+        assertTrue(m.volleyEnd(), m.volleyEnd().startsWith("max time"));
+    }
+
+    @Test
+    public void afterADipTheKickerWaitsForAFullStretchAtSpeed() {
+        in.x = true;
+        step();
+        in.x = false;
+        double target = ManualLogic.RPM_PRESETS[0];
+        in.shooterRpm = target;
+        run(0.4);
+        assertTrue(out.kicker > 0);
+        in.shooterRpm = 0.955 * target;                      // a ball: a 4.5 % dip, still above 95 %
+        step();
+        step();
+        assertEquals("dip seen", 1, m.shots());
+        assertEquals(0, out.kicker, EPS);
+        in.shooterRpm = target;                              // back at once: one good sample is not enough
+        double back = t;
+        while (t - back < ManualLogic.IN_BAND_S - 0.02 - EPS) {
+            step();
+            assertEquals("waits " + (t - back), 0, out.kicker, EPS);
+        }
+        run(0.1);
+        assertTrue(out.kicker > 0);
+        in.r3 = true;                                        // a new preset restarts the stretch
+        step();
+        in.r3 = false;
+        in.shooterRpm = ManualLogic.RPM_PRESETS[1];
+        assertEquals(0, out.kicker, EPS);
+    }
+
+    @Test
+    public void withAnAdvancingEncoderOnlyTheDistanceEndsTheVolley() {
+        in.x = true;
+        step();
+        in.x = false;
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        in.idxTicks = 0;
+        run(0.3);
+        tapRb();
+        double feedS = 0;
+        while (m.volley() && feedS < 5) {
+            if (out.indexer > 0) {
+                in.idxTicks += 9;                            // 450 ticks/s forward, no ball
+                feedS += 0.02;
+            }
+            step();
+        }
+        assertEquals("STACK EMPTY", m.volleyEnd());
+        assertTrue("not the 1.5 s fallback: " + feedS, feedS > ManualLogic.NO_DIP_FEED_S + 0.5);
+        assertTrue(feedS >= m.emptyTravelTicks() / 450 - 0.05);
+    }
+
+    @Test
     public void dpadDrivesFullSpeedBackPlusDpadTurnsTheTurretR3CyclesThePreset() {
         in.up = true;
         step();

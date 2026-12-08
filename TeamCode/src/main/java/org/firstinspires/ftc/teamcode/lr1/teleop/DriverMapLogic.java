@@ -28,7 +28,7 @@ import java.util.Locale;
  * RB (hold) / LB (hold)         indexer IN (storage behind the closed blocker - also with no / an unzeroed turret) / OUT
  * RB TAP (flywheel on)          7 Dec: SHOOT ALL - feeds by itself while the blocker is open (back-off, open, feed)
  *                               until STACK EMPTY / a fault / {@link #volleyMaxS}; RB again or B = stop (blocker closes);
- *                               a gate lost pauses it. A press held from before the flywheel came on counts as a tap
+ *                               a gate lost pauses it. A press made with the flywheel off stays a store until released
  * D-pad (hold)                  FULL speed, field-centric (up = away from the driver); sticks ignored; release = stop
  *                               (the sticks must go back to neutral before they drive again)
  * A                             scoop OUT / IN, one press (also while driving; the first press = OUT)
@@ -89,7 +89,7 @@ public class DriverMapLogic implements TeleOpBrain {
     public double closeMaxWaitS = 1.0;
     /** a ball known at the kicker must give a dip within this much kicker-RUNNING time (BlockerSequence.firstDipS) */
     public double firstDipS = 0.40;
-    /** RB tap = SHOOT ALL: hard cap on the time the blocker is out for one volley (s), then it stops and closes */
+    /** RB tap = SHOOT ALL: a volley ends at most this long after its tap (s; waiting / paused counts), then closes */
     public double volleyMaxS = 8.0;
     /** RT: roller power IN (G407 load power) */
     public static final double DEFAULT_ROLLER_IN_POWER = 0.4;
@@ -170,7 +170,7 @@ public class DriverMapLogic implements TeleOpBrain {
     private boolean lastRbFeed = false;
     /** 7 Dec: SHOOT ALL (RB tap) is running; this RB press may still start one; a stopped volley keeps the gate shut */
     private boolean volley = false, rbStart = false, stopLatch = false;
-    private double volleyRunS = 0;
+    private double volleyDeadline = Double.POSITIVE_INFINITY;
     /** why the last volley ended (null = none ended since the last RB press) */
     private String volleyEnd = null;
     private boolean volleyEndPending = false;
@@ -842,23 +842,23 @@ public class DriverMapLogic implements TeleOpBrain {
                 || solver.realDistanceIn < table.minDistance());
         boolean shotGeomOk = healthy && solver.speedOk && solver.yawOk && solver.offAxisOk && !tooClose;
 
-        // ---------- SHOOT ALL (7 Dec): an RB press with the flywheel on starts a volley (a press held from before the
-        // flywheel came on counts as one); it feeds by itself while the gate is open, pauses while a gate fails ----------
+        // ---------- SHOOT ALL (7 Dec): an RB PRESS with the flywheel on starts a volley (a press made with it off stays
+        // a store until released); it feeds by itself while the gate is open, pauses while a gate fails ----------
         boolean flywheelOn = aimMode && shooterRpmCmd > 0;
         if (rbStart && rb && !lb && flywheelOn && !volley) {
             volley = true;
-            rbStart = false;
-            volleyRunS = 0;
+            volleyDeadline = t + volleyMaxS;                // absolute: also while it waits for / lost the gates
             volleyEnd = null;
             emptyLatch = false;
             stopLatch = false;
             o.rumbleMs = Math.max(o.rumbleMs, 100);
         }
+        rbStart = false;                                    // only the press loop itself decides store vs shoot
         if (volley && !aimMode) {
             endVolley("aim off");
         } else if (volley && (in.indexerFault != null || in.shooterFault != null)) {
             endVolley("fault");
-        } else if (volley && volleyRunS >= volleyMaxS) {
+        } else if (volley && t >= volleyDeadline) {
             endVolley(String.format(Locale.US, "max time %.0f s", volleyMaxS));
             stopLatch = true;
             note(t, "SHOOT ALL: max time - blocker closes (RB / X again)");
@@ -1160,9 +1160,7 @@ public class DriverMapLogic implements TeleOpBrain {
         if (volley && (gate == Gate.FAULT || gate == Gate.FAULT_CLOSING)) {
             endVolley("blocker fault");
         }
-        if (volley && (gate == Gate.BACK_OFF || gate == Gate.OPENING || gate == Gate.OPEN)) {
-            volleyRunS += rawDt;                            // the hard cap counts only the time the blocker is out
-        }
+
         o.blockerRetract = gate == Gate.OPENING || gate == Gate.OPEN || gate == Gate.CLOSING
                 || gate == Gate.FAULT_CLOSING;
         o.kicker = gate == Gate.OPEN && feedOk ? LR1Config.KICKER_FEED_POWER : 0;

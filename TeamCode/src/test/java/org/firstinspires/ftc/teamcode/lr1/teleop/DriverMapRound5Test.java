@@ -48,6 +48,9 @@ public class DriverMapRound5Test {
             s.in.rb = true;
             s.run(0.4);                                      // rising
             s.tap("x");
+            s.in.rb = false;                                 // 7 Dec review: a volley needs a fresh RB press
+            s.step();
+            s.in.rb = true;
             boolean all = s.runUntil(10, () -> s.sim.fired == 2);
             assertTrue("tau " + tau + " fired " + s.sim.fired + " " + s.logic.gateFault() + " " + s.gateLog, all);
             noFault(s, "tau " + tau);
