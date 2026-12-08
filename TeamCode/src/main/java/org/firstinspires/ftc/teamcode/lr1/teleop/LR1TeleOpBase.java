@@ -198,7 +198,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
 
         log = new CsvLog("teleop", "t", "loopMs", "x", "y", "headingDeg", "healthy", "dist", "virtDist", "turretDeg",
                 "turretTarget", "rpm", "targetRpm", "ready", "aimed", "shoot", "held", "intake", "kicker", "indexer",
-                "rollers", "shots", "dip", "dipBaseValid", "gate");
+                "rollers", "shots", "dip", "dipBaseValid", "gate", "shooterAmps", "shooterDiag");
         ElapsedTime clock = new ElapsedTime();
         DcMotorEx[] wheels = {hw.fl, hw.fr, hw.bl, hw.br};
         double volts = hw.volts(), lastLoopT = 0;
@@ -241,6 +241,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             in.shooterTargetRpm = shooter.targetRpm();
             in.shooterReady = shooter.ready();
             in.shooterFault = shooter.faulted() ? shooter.faultReason() : null;
+            in.shooterDiag = shooter.faulted() ? shooter.diagnosis().label : null;
             in.idxTicks = indexer.ticks();
             in.idxVel = indexer.vel();
             in.idxAmps = indexer.lastAmps();                 // read in last loop's set() when the logic asked
@@ -336,7 +337,8 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                 log.row(t, loopMs, in.poseX, in.poseY, Math.toDegrees(in.heading), in.poseHealthy ? 1 : 0,
                         s.realDistanceIn, s.distanceIn, in.turretDeg, logic.turretTargetDeg(), in.shooterRpm,
                         out.shooterRpm, in.shooterReady ? 1 : 0, logic.aimed() ? 1 : 0, x[0], x[1], x[2],
-                        out.kicker, indexer.lastOut(), rollers.lastOut(), x[3], x[4], x[5], x[6]);
+                        out.kicker, indexer.lastOut(), rollers.lastOut(), x[3], x[4], x[5], x[6], shooter.amps(),
+                        shooter.diagnosis());
             }
             if (loop % cfg.telemetryEvery == 0) {
                 for (String l : logic.describe(in)) {         // first line: "Last button: X -> ..."

@@ -13,14 +13,16 @@ import org.firstinspires.ftc.teamcode.lr1.logic.ShooterGuard;
  * readiness rule (1.5 % for 60 ms). Belt 1:1, so motor RPM = flywheel RPM. Call {@link #update} every loop.
  * Protected: the target is capped at LR1Config.SHOOTER_MAX_RPM, and {@link ShooterGuard} stops the motor (latched)
  * when it gets power > 0.5 for 0.5 s but turns < 10 % of the target (or backwards), or draws > 8 A for 1 s (current
- * read every 5th loop).
+ * read every 5th loop, EVERY loop while the guard watches a no-speed window: it classifies the fault - 8 Dec,
+ * {@link ShooterGuard.Diagnosis}). {@link #resetFault()} (Y) re-arms the guard: the flywheel spins up again at once
+ * when it is still commanded (after reseating a cable, no OpMode restart).
  */
 public class Shooter {
     private final DcMotorEx motor;
     public final FlywheelController controller = new FlywheelController();
     private final ReadyGate gate = new ReadyGate();
     private final ShooterGuard guard = new ShooterGuard();
-    private double targetRpm = 0, lastT = Double.NaN, lastAmps = Double.NaN;
+    private double targetRpm = 0, lastT = Double.NaN, lastAmps = Double.NaN, heldAmps = Double.NaN;
     private long updates = 0;
     private boolean ready = false;
 
@@ -52,8 +54,9 @@ public class Shooter {
         return targetRpm;
     }
 
+    /** (+ 0.0: a still flywheel reads 0, never "-0") */
     public static double ticksToRpm(double ticksPerS) {
-        return ticksPerS * 60.0 / LR1Config.TICKS_6000;
+        return ticksPerS * 60.0 / LR1Config.TICKS_6000 + 0.0;
     }
 
     public static double rpmToTicks(double rpm) {
@@ -73,8 +76,15 @@ public class Shooter {
         lastT = t;
         double vel = motor.getVelocity();
         double p = controller.update(dt, rpmToTicks(targetRpm), vel, volts);
-        // current costs one hub command: every 5th loop is enough for a 1 s rule
-        lastAmps = updates++ % 5 == 0 && targetRpm > 0 ? LR1Hardware.amps(motor) : Double.NaN;
+        // current costs one hub command: every 5th loop is enough for a 1 s rule; every loop while the guard watches
+        // a no-speed window (the fault diagnosis: power cable / encoder cable / jam)
+        boolean read = targetRpm > 0 && !guard.faulted() && (updates++ % 5 == 0 || guard.watching());
+        lastAmps = read ? LR1Hardware.amps(motor) : Double.NaN;
+        if (read) {
+            heldAmps = lastAmps;
+        } else if (targetRpm <= 0) {
+            heldAmps = Double.NaN;
+        }
         p = guard.update(t, p, ticksToRpm(vel), targetRpm, lastAmps);
         LR1Hardware.power(motor, p);
         ready = !guard.faulted() && gate.update(t, ticksToRpm(vel), targetRpm);
@@ -91,6 +101,19 @@ public class Shooter {
 
     public String faultReason() {
         return guard.reason();
+    }
+
+    /** why it faulted (NONE = no fault) */
+    public ShooterGuard.Diagnosis diagnosis() {
+        return guard.diagnosis();
+    }
+
+    /**
+     * The last motor current read while powered (A; held between reads, NaN while off / before the first read). After
+     * a fault: the current the diagnosis was made from.
+     */
+    public double amps() {
+        return guard.faulted() ? guard.faultAmps() : heldAmps;
     }
 
     /** driver acknowledged the fault (after fixing the belt / encoder) */

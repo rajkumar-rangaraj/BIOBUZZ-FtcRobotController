@@ -640,4 +640,30 @@ public class DriverMapLogicTest {
         assertTrue(m.lastButton(), m.lastButton().contains("too long for a tap - turret held, pose not reset"));
     }
 
+
+    @Test
+    public void aShooterFaultShowsItsDiagnosisAndYReArmsTheFlywheelInAimMode() {
+        DriverMapHarness s = new DriverMapHarness();
+        boolean[] fault = {false};
+        s.extra = i -> {
+            i.shooterFault = fault[0] ? "SHOOTER NO SPEED: ... -> current normal" : null;
+            i.shooterDiag = fault[0] ? org.firstinspires.ftc.teamcode.lr1.logic.ShooterGuard.Diagnosis.ENCODER_CABLE.label
+                    : null;
+        };
+        s.tap("x");
+        assertTrue(s.out.shooterRpm > 2000);
+        fault[0] = true;
+        s.run(0.5);
+        assertEquals(0, s.out.shooterRpm, EPS);
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().startsWith("SHOOTER FAULT -> shooter FAULT: current "
+                + "normal but 0 RPM = ENCODER CABLE (E-SHO)"));
+        s.set("y", true);
+        s.step();
+        s.set("y", false);
+        assertTrue(s.out.clearFaults);
+        assertTrue(s.logic.lastButton(), s.logic.lastButton().contains("shooter re-armed: spins up again"));
+        fault[0] = false;                                    // the OpMode reset the guard
+        s.step();
+        assertTrue("aim mode kept: the flywheel spins up again", s.out.shooterRpm > 2000);
+    }
 }

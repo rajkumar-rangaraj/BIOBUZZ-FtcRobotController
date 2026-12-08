@@ -80,7 +80,7 @@ public class LR1TeleOpManual extends LinearOpMode {
         ElapsedTime clock = new ElapsedTime();
         CsvLog log = new CsvLog("manual", "t", "lx", "ly", "rx", "LT", "RT", "LB", "RB", "A", "B", "X", "Y",
                 "dUp", "dDown", "dLeft", "dRight", "L3", "R3", "start", "back", "flywheel", "rpm", "targetRpm",
-                "feed", "indexer", "rollers", "turret", "scoop", "faults", "lastButton");
+                "feed", "indexer", "rollers", "turret", "scoop", "faults", "lastButton", "shooterAmps", "shooterDiag");
         double volts = hw.volts();
         boolean readTurretAmps = false;
         int loop = 0;
@@ -105,6 +105,7 @@ public class LR1TeleOpManual extends LinearOpMode {
             in.turretDeg = hw.turret == null ? Double.NaN : (hw.turret.getCurrentPosition() - turretInit) / ticksPerDeg;
             in.shooterRpm = shooter.rpm();
             in.shooterFault = shooter.faulted() ? shooter.faultReason() : null;
+            in.shooterDiag = shooter.faulted() ? shooter.diagnosis().label : null;
             in.indexerFault = indexer.jammed() ? "INDEXER JAM: " + indexer.guard.lastReason() : null;
             in.idxTicks = indexer.ticks();                  // SHOOT ALL: STACK EMPTY by forward travel
             in.idxVel = indexer.vel();
@@ -173,7 +174,7 @@ public class LR1TeleOpManual extends LinearOpMode {
                     rollers.lastOut(), out.turretPower, logic.scoop.state(),
                     (shooter.faulted() ? "shooter " : "") + (indexer.jammed() ? "indexer " : "")
                             + (rollers.jammed() ? "rollers " : "") + (logic.turretTripped() ? "turret" : ""),
-                    logic.lastButton().replace(',', ';'));
+                    logic.lastButton().replace(',', ';'), shooter.amps(), shooter.diagnosis());
 
             // ---------- screen ----------
             if (loop % 4 == 0) {
@@ -183,9 +184,10 @@ public class LR1TeleOpManual extends LinearOpMode {
                 }
                 telemetry.addLine("MANUAL (backup) - no auto-aim, aim by hand / by turning the robot");
                 int p = logic.preset();
-                telemetry.addData("Flywheel", "%s  %s %.0f RPM (R3 = next)  now %.0f  %s",
+                telemetry.addData("Flywheel", "%s  %s %.0f RPM (R3 = next)  now %.0f  %.1f A  %s",
                         logic.flywheelOn() ? "ON" : "off", ManualLogic.PRESET_NAMES[p], ManualLogic.RPM_PRESETS[p],
-                        shooter.rpm(), logic.atSpeed() ? "READY" : "");
+                        shooter.rpm(), shooter.amps(), shooter.faulted() ? "FAULT: " + shooter.diagnosis().label
+                                + " (Y re-arms)" : logic.atSpeed() ? "READY" : "");
                 telemetry.addData("Feed", "%s  %s  kicker %s  shots %d", logic.feed.state(),
                         logic.volley() ? "SHOOT ALL (RB / B = stop)" : "RB tap = SHOOT ALL",
                         logic.kickerOn() ? "ON" : "off", logic.shots());

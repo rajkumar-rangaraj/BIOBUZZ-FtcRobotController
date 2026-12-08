@@ -13,14 +13,50 @@ import java.util.Locale;
  * </ul>
  * Start-up tolerant: the speed rule ignores the first {@link #startupS}, the current rule the first
  * {@link #ampsStartupS} after a spin-up from 0 (a 6000 RPM motor starts near its ~9 A stall current). Pure Java.
+ * <p>
+ * 8 Dec (7 Dec logs: 2600 commanded, 0 RPM read, intermittent - a loose turret-harness cable): a NO SPEED fault is
+ * {@link #diagnosis() classified} from the motor current read WHILE it was powered in the no-speed window (the caller
+ * reads it every loop while {@link #watching()}):
+ * <ul>
+ *   <li>a reading under {@link #noCurrentA} = no current flows = {@link Diagnosis#POWER_CABLE} (M-SHO / port);</li>
+ *   <li>a mean of at least {@link #jamA} that does not fall = stalled = {@link Diagnosis#JAMMED} (ball / belt);</li>
+ *   <li>else current flows and the motor turns, but the encoder says 0 = {@link Diagnosis#ENCODER_CABLE} (E-SHO);</li>
+ *   <li>no reading at all = {@link Diagnosis#UNKNOWN}.</li>
+ * </ul>
+ * {@link #reset()} (Y) re-arms it: the next spin-up is judged afresh.
  */
 public class ShooterGuard {
+    /** why the flywheel faulted (short label for the "Last button" line and the logs) */
+    public enum Diagnosis {
+        NONE("none"),
+        POWER_CABLE("NO CURRENT = POWER CABLE (M-SHO) / port"),
+        ENCODER_CABLE("current normal but 0 RPM = ENCODER CABLE (E-SHO)"),
+        JAMMED("HIGH current + 0 RPM = JAMMED (ball / belt)"),
+        BACKWARDS("turning BACKWARDS = motor leads / direction"),
+        UNKNOWN("no speed, current not read");
+
+        public final String label;
+
+        Diagnosis(String label) {
+            this.label = label;
+        }
+    }
+
     public double powerAbove = 0.5, minFrac = 0.10, faultS = 0.5, startupS = 0.5;
     public double ampsLimit = 8.0, ampsS = 1.0, ampsStartupS = 1.5;
+    /**
+     * Diagnosis thresholds (A, while powered > {@link #powerAbove}): an open circuit reads ~0 A; a free 6000 RPM motor
+     * spinning the flywheel up draws a few A (~6.5-8 A falling in the 0.5-1.0 s window); stalled ~9 A (goBILDA stall
+     * 9.2 A at 12 V). VERIFY on the bench (LR1BenchShooter: unplug E-SHO / hold the flywheel).
+     */
+    public double noCurrentA = 0.3, jamA = 7.5, jamNotFallingFrac = 0.9;
 
     private boolean faulted = false;
     private double lowSince = Double.NaN, ampsSince = Double.NaN, spinUpT = Double.NaN;
     private String reason = "ok";
+    private Diagnosis diagnosis = Diagnosis.NONE;
+    private int lowN = 0;
+    private double lowSum = 0, lowMin = Double.NaN, lowFirst = Double.NaN, lowLast = Double.NaN, faultAmps = Double.NaN;
 
     public double update(double t, double power, double measured, double target) {
         return update(t, power, measured, target, Double.NaN);
@@ -42,6 +78,7 @@ public class ShooterGuard {
             spinUpT = Double.NaN;
             lowSince = Double.NaN;
             ampsSince = Double.NaN;
+            clearSamples();
             return power;
         }
         if (Double.isNaN(spinUpT)) {
@@ -50,28 +87,84 @@ public class ShooterGuard {
         double m = Double.isNaN(measured) ? 0 : measured;
         boolean low = Math.abs(power) > powerAbove && m < minFrac * target && t - spinUpT >= startupS;
         lowSince = low ? (Double.isNaN(lowSince) ? t : lowSince) : Double.NaN;
+        if (!low) {
+            clearSamples();
+        } else if (Double.isFinite(amps)) {
+            lowN++;
+            lowSum += amps;
+            lowMin = Double.isNaN(lowMin) ? amps : Math.min(lowMin, amps);
+            if (Double.isNaN(lowFirst)) {
+                lowFirst = amps;
+            }
+            lowLast = amps;
+        }
         if (!Double.isNaN(lowSince) && t - lowSince >= faultS) {
-            return fault(m < 0
-                    ? String.format(Locale.US, "SHOOTER BACKWARDS: %.0f for a target of %.0f - motor direction / leads?",
-                    m, target)
-                    : String.format(Locale.US, "SHOOTER: power %.2f for %.1f s but only %.0f of %.0f - belt / "
-                    + "encoder E-SHO / flywheel blocked?", power, faultS, m, target));
+            if (m < 0) {
+                return fault(Diagnosis.BACKWARDS, String.format(Locale.US, "SHOOTER BACKWARDS: %.0f for a target of "
+                        + "%.0f - motor direction / leads?", m, target));
+            }
+            Diagnosis d = classify();
+            double a = d == Diagnosis.POWER_CABLE ? lowMin : lowN > 0 ? lowSum / lowN : Double.NaN;
+            faultAmps = a;
+            String what = String.format(Locale.US, "SHOOTER NO SPEED: power %.2f for %.1f s, %.0f of %.0f RPM, %s",
+                    power, faultS, m, target, Double.isNaN(a) ? "current not read" : String.format(Locale.US,
+                            "%.1f A", a));
+            String fix = d == Diagnosis.POWER_CABLE ? "reseat the shooter POWER cable M-SHO (CH motor port 3)"
+                    : d == Diagnosis.ENCODER_CABLE ? "reseat the shooter ENCODER cable E-SHO (CH encoder port 3)"
+                    : d == Diagnosis.JAMMED ? "free the flywheel (ball / belt)"
+                    : "check M-SHO / E-SHO / belt / flywheel";
+            return fault(d, what + " -> " + d.label + ": " + fix + ", then tap Y");
         }
         if (!Double.isNaN(amps)) {
             boolean high = amps > ampsLimit && t - spinUpT >= ampsStartupS;
             ampsSince = high ? (Double.isNaN(ampsSince) ? t : ampsSince) : Double.NaN;
             if (!Double.isNaN(ampsSince) && t - ampsSince >= ampsS) {
-                return fault(String.format(Locale.US, "SHOOTER CURRENT: %.1f A > %.1f A for %.1f s - binding / "
-                        + "rubbing flywheel?", amps, ampsLimit, ampsS));
+                faultAmps = amps;
+                return fault(Diagnosis.JAMMED, String.format(Locale.US, "SHOOTER CURRENT: %.1f A > %.1f A for %.1f s"
+                        + " - binding / rubbing flywheel? (%s)", amps, ampsLimit, ampsS, Diagnosis.JAMMED.label));
             }
         }
         return power;
     }
 
-    private double fault(String why) {
+    /** the no-speed window's currents (read while powered) -> what is wrong */
+    private Diagnosis classify() {
+        if (lowN == 0) {
+            return Diagnosis.UNKNOWN;
+        }
+        if (lowMin < noCurrentA) {
+            return Diagnosis.POWER_CABLE;                   // also one drop-out: a loose contact
+        }
+        boolean notFalling = lowLast >= jamNotFallingFrac * lowFirst;
+        return lowSum / lowN >= jamA && notFalling ? Diagnosis.JAMMED : Diagnosis.ENCODER_CABLE;
+    }
+
+    private void clearSamples() {
+        lowN = 0;
+        lowSum = 0;
+        lowMin = lowFirst = lowLast = Double.NaN;
+    }
+
+    private double fault(Diagnosis d, String why) {
         faulted = true;
+        diagnosis = d;
         reason = why;
         return 0;
+    }
+
+    /** true = the speed is low under power now: read the current EVERY loop (it decides the diagnosis) */
+    public boolean watching() {
+        return !faulted && !Double.isNaN(lowSince);
+    }
+
+    /** NONE until a fault */
+    public Diagnosis diagnosis() {
+        return diagnosis;
+    }
+
+    /** the current the diagnosis was made from (A; NaN = none / not read) */
+    public double faultAmps() {
+        return faultAmps;
     }
 
     public boolean faulted() {
@@ -88,5 +181,8 @@ public class ShooterGuard {
         ampsSince = Double.NaN;
         spinUpT = Double.NaN;
         reason = "ok";
+        diagnosis = Diagnosis.NONE;
+        faultAmps = Double.NaN;
+        clearSamples();
     }
 }

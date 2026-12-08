@@ -80,4 +80,72 @@ public class ShooterGuardTest {
         }
         assertFalse(g.faulted());
     }
+
+    /** runs a 2600 RPM spin-up that never turns at full power with this current (A, by time) until the fault */
+    private static ShooterGuard noSpeed(java.util.function.DoubleUnaryOperator amps) {
+        ShooterGuard g = new ShooterGuard();
+        double t = 0;
+        while (t < 2 && !g.faulted()) {
+            // every 5th loop, every loop while the guard watches (as Shooter.update)
+            boolean read = Math.round(t / 0.02) % 5 == 0 || g.watching();
+            g.update(t, 1.0, 0, 2600, read ? amps.applyAsDouble(t) : Double.NaN);
+            t += 0.02;
+        }
+        assertTrue(g.faulted());
+        return g;
+    }
+
+    @Test
+    public void noSpeedFaultIsClassifiedFromTheCurrentReadWhilePowered() {
+        ShooterGuard power = noSpeed(t -> 0.02);                         // open circuit
+        assertEquals(ShooterGuard.Diagnosis.POWER_CABLE, power.diagnosis());
+        assertTrue(power.reason(), power.reason().contains("M-SHO") && power.reason().contains("tap Y"));
+        // one drop-out in the window = a loose contact on the power side
+        assertEquals(ShooterGuard.Diagnosis.POWER_CABLE, noSpeed(t -> t > 0.8 && t < 0.83 ? 0.0 : 6.0).diagnosis());
+        // the motor turns (spin-up current falling 7.9 -> 6.6 A) but the encoder says 0
+        ShooterGuard enc = noSpeed(t -> 9.2 * (1 - 0.27 * t));
+        assertEquals(ShooterGuard.Diagnosis.ENCODER_CABLE, enc.diagnosis());
+        assertTrue(enc.reason(), enc.reason().contains("E-SHO"));
+        assertEquals(ShooterGuard.Diagnosis.ENCODER_CABLE, noSpeed(t -> 1.2).diagnosis());   // at speed, free
+        ShooterGuard jam = noSpeed(t -> 8.8);                            // stalled: high and flat
+        assertEquals(ShooterGuard.Diagnosis.JAMMED, jam.diagnosis());
+        assertEquals(8.8, jam.faultAmps(), 1e-9);
+        assertTrue(jam.reason(), jam.reason().contains("JAMMED"));
+        assertEquals(ShooterGuard.Diagnosis.UNKNOWN, noSpeed(t -> Double.NaN).diagnosis());
+    }
+
+    @Test
+    public void startUpCurrentIsNotPartOfTheDiagnosisAndTheWindowIsOnlyWatchedWhenSlow() {
+        // stall current during the start-up allowance, then none: the open circuit is still found
+        assertEquals(ShooterGuard.Diagnosis.POWER_CABLE, noSpeed(t -> t < 0.5 ? 9.0 : 0.0).diagnosis());
+        ShooterGuard g = new ShooterGuard();
+        for (double t = 0; t < 1.0; t += 0.02) {
+            g.update(t, 1.0, 2000 * t, 2600, 6.0);                       // spinning up normally
+            assertFalse(g.watching());
+        }
+    }
+
+    @Test
+    public void resetReArmsTheGuardAndTheNextSpinUpIsJudgedAfresh() {
+        ShooterGuard g = noSpeed(t -> 0.0);
+        assertEquals(0, g.update(1.1, 1.0, 0, 2600, Double.NaN), E);
+        g.reset();                                                       // Y after reseating M-SHO
+        assertEquals(ShooterGuard.Diagnosis.NONE, g.diagnosis());
+        assertTrue(Double.isNaN(g.faultAmps()));
+        double rpm = 0;
+        for (double t = 2; t < 6; t += 0.02) {
+            assertEquals("powered again", 1.0, g.update(t, 1.0, rpm, 2600, 5.0), E);
+            rpm = Math.min(2600, rpm + 25);
+        }
+        assertFalse(g.faulted());
+        g.reset();
+        double t = 10;                                                   // the cable falls out again: a new fault
+        g.update(t, 0, 0, 0, Double.NaN);
+        while (t < 12 && !g.faulted()) {
+            t += 0.02;
+            g.update(t, 1.0, 0, 2600, 0.0);
+        }
+        assertEquals("the start-up allowance counts from the new spin-up", 11.0, t, 0.08);
+        assertEquals(ShooterGuard.Diagnosis.POWER_CABLE, g.diagnosis());
+    }
 }

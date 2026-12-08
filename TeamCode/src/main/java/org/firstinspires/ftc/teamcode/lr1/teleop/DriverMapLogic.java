@@ -163,6 +163,7 @@ public class DriverMapLogic implements TeleOpBrain {
     private FieldConstants.Cell cell = FieldConstants.Cell.AUDIENCE;
     private boolean aimMode = false, slow = false, forceRobotCentric = false, aimed = false, startChord = false;
     private boolean wasHealthy = true, wasInRange = true, packed = false, dpadLatch = false, bChord = false;
+    private boolean shooterFaultSeen = false;
     private boolean backedOff = false, bTap = false, bWasAim = false, bLong = false, bPoseReset = false;
     /** turret target while aim is off and a B press is unclassified / was long (NaN = HOME) */
     private double turretHoldDeg = Double.NaN;
@@ -409,6 +410,12 @@ public class DriverMapLogic implements TeleOpBrain {
         if (live && in.b && !bChord && !robotStill && t - bDownT >= 0.3) {   // a held B, not a tap while driving
             note(t, "B hold: robot moving / turning - pose reset waits until it is STILL");
         }
+
+        // 8 Dec: a NEW shooter fault takes the "Last button" line with its diagnosis (Y re-arms the guard)
+        if (in.shooterFault != null && !shooterFaultSeen) {
+            button("SHOOTER FAULT", ManualLogic.shooterFaultText(in));
+        }
+        shooterFaultSeen = in.shooterFault != null;
 
         // ---------- taps ----------
         if (live && pressed(in.x, last.x)) {
@@ -1532,7 +1539,8 @@ public class DriverMapLogic implements TeleOpBrain {
         gateFault = "";
         packed = false;
         resetStuck();
-        String res = "faults cleared";
+        String res = "faults cleared" + (in.shooterFault != null ? " - shooter re-armed" + (aimMode
+                ? ": spins up again" : " (X = AIM ON spins it)") : "");
         if (in.turretFaultKind != TurretGuard.Fault.NONE && !allowTurret) {
             res += " (turret fault: tap Y)";               // B never re-powers the turret (TurretFaultClear budget)
         } else if (in.turretFaultKind != TurretGuard.Fault.NONE) {
@@ -1651,7 +1659,7 @@ public class DriverMapLogic implements TeleOpBrain {
         if (!in.hasShooter) {
             r.add("shooter not configured");
         } else if (in.shooterFault != null) {
-            r.add("shooter FAULT (see the !! line; not connected?) - Y / B clears");
+            r.add(ManualLogic.shooterFaultText(in));
         } else if (flywheelDead) {
             r.add("flywheel not turning - shooter not connected?");
         }

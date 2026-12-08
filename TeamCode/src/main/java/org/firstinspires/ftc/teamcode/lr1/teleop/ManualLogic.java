@@ -63,7 +63,7 @@ public class ManualLogic {
     private final TeleOpLogic.Outputs out = new TeleOpLogic.Outputs();
     private TeleOpLogic.Inputs last = null;
     private boolean flywheelOn = false, turretTripped = false, dpadLatch = false, atSpeed = false;
-    private boolean dpadForTurret = false, lastDpadDrive = false, lastRetract = false;
+    private boolean dpadForTurret = false, lastDpadDrive = false, lastRetract = false, shooterFaultSeen = false;
     private double closedT = -1e9;
     private boolean closePending = false;
     private int preset = 0;
@@ -107,6 +107,12 @@ public class ManualLogic {
         boolean dpad = live && !turretChord && !dpadForTurret && anyDpad;
         boolean shooterOk = in.hasShooter && in.shooterFault == null;
         boolean canShoot = shooterOk && in.hasKicker && in.hasBlocker && in.hasIndexer && in.indexerFault == null;
+
+        // 8 Dec: a NEW shooter fault takes the "Last button" line with its diagnosis (Y re-arms the guard)
+        if (in.shooterFault != null && !shooterFaultSeen) {
+            button("SHOOTER FAULT", shooterFaultText(in));
+        }
+        shooterFaultSeen = in.shooterFault != null;
 
         // ---------- taps ----------
         if (live && pressed(in.x, last.x)) {
@@ -350,7 +356,7 @@ public class ManualLogic {
 
         // ---------- "Last button": refreshed while it matters ----------
         String noShoot = !in.hasShooter ? "shooter not configured" : in.shooterFault != null
-                ? "shooter FAULT (see the !! line; not connected?) - Y / B clears" : !in.hasKicker ? "kicker not configured" : !in.hasBlocker
+                ? shooterFaultText(in) : !in.hasKicker ? "kicker not configured" : !in.hasBlocker
                 ? "blocker not configured" : !in.hasIndexer ? "indexer not configured" : in.indexerFault != null
                 ? "indexer JAM (Y / B clears)" : null;
         String speed = String.format(Locale.US, "%.0f / %.0f RPM", in.shooterRpm, target);
@@ -423,6 +429,12 @@ public class ManualLogic {
         }
     }
 
+    /** "shooter FAULT: <diagnosis> - fix it, then tap Y" (the full reason is on the !! line) */
+    static String shooterFaultText(TeleOpLogic.Inputs in) {
+        return "shooter FAULT: " + (in.shooterDiag != null ? in.shooterDiag : "see the !! line")
+                + " - fix it, then tap Y (re-arms, no restart)";
+    }
+
     /** B / Y: clear the faults; only Y (allowTurret) clears a turret CURRENT TRIP (re-powers the turret) */
     private String clearFaults(TeleOpLogic.Outputs o, boolean allowTurret) {
         o.clearFaults = true;                              // the OpMode resets shooter / indexer / roller guards
@@ -430,7 +442,8 @@ public class ManualLogic {
             return "faults cleared (turret trip: tap Y)";
         }
         turretTripped = false;
-        return "faults cleared";
+        return "faults cleared" + (shooterFaultSeen ? " - shooter re-armed" + (flywheelOn
+                ? ": spins up again" : " (X = flywheel ON)") : "");
     }
 
     private void button(String key, String text) {

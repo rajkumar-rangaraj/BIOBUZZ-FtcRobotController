@@ -70,6 +70,8 @@ public class TeleOpLogic implements TeleOpBrain {
         public double shooterTargetRpm = 0;
         public boolean shooterReady;
         public String shooterFault;
+        /** short shooter fault diagnosis (ShooterGuard.Diagnosis label, e.g. "NO CURRENT = POWER CABLE ..."); null = none */
+        public String shooterDiag;
         // indexer / rollers
         public double idxTicks = Double.NaN, idxVel = Double.NaN, idxAmps = Double.NaN, idxSent;
         public String indexerFault, rollerFault;

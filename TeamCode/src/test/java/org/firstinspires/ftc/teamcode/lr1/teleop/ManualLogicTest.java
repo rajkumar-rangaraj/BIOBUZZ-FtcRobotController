@@ -656,4 +656,28 @@ public class ManualLogicTest {
         assertEquals(-ManualLogic.UNJAM_POWER, out.indexer, EPS);
     }
 
+
+    @Test
+    public void aShooterFaultShowsItsDiagnosisAndYReArmsTheFlywheelWithoutX() {
+        in.x = true;
+        step();
+        in.x = false;
+        run(0.5);
+        in.shooterFault = "SHOOTER NO SPEED: ... -> NO CURRENT";       // the OpMode's guard tripped
+        in.shooterDiag = org.firstinspires.ftc.teamcode.lr1.logic.ShooterGuard.Diagnosis.POWER_CABLE.label;
+        step();
+        assertEquals(0, out.shooterRpm, EPS);
+        assertTrue(m.lastButton(), m.lastButton().startsWith("SHOOTER FAULT -> shooter FAULT: NO CURRENT = POWER CABLE"
+                + " (M-SHO)"));
+        assertTrue(out.warnings.toString(), out.warnings.get(0).startsWith("SHOOTER NO SPEED"));
+        run(0.5);
+        in.y = true;                                         // cable reseated: tap Y
+        step();
+        in.y = false;
+        assertTrue(out.clearFaults);
+        assertTrue(m.lastButton(), m.lastButton().equals("Y -> faults cleared - shooter re-armed: spins up again"));
+        in.shooterFault = in.shooterDiag = null;             // the OpMode reset the guard
+        step();
+        assertEquals("spins up again, no X", ManualLogic.RPM_PRESETS[0], out.shooterRpm, EPS);
+    }
 }
