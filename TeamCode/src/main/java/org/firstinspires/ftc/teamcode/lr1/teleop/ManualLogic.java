@@ -56,7 +56,7 @@ public class ManualLogic {
     private boolean volley = false, rbStart = false, rbNoStore = false, kickOk = false, volleyEndPending = false;
     private double volleyDeadline = Double.POSITIVE_INFINITY, inBandSince = Double.NaN, bandTarget = 0;
     private double noDipFeedS = 0, emptyTicks = 0, emptyMax = Double.NaN, dipT = -1e9;
-    private double lastKicker = 0, lastT = Double.NaN, lastFeedIdx = 0;
+    private double lastKicker = 0, lastT = Double.NaN, lastFeedIdx = 0, feedOnSince = Double.NaN;
     private int shots = 0;
     private String volleyEnd = null;
     public final ScoopControl scoop;
@@ -269,7 +269,9 @@ public class ManualLogic {
                     advanced = true;
                 }
             }
-            noDipFeedS = advanced ? 0 : noDipFeedS + rawDt;
+            // only from the real forward write on (feedWritten; unreported = from the last loop)
+            double from = Double.isNaN(feedOnSince) ? t - rawDt : Math.max(t - rawDt, feedOnSince);
+            noDipFeedS = advanced ? 0 : noDipFeedS + Math.max(0, t - from);
         }
         if (volley && !flywheelOn) {
             endVolley("flywheel off");
@@ -397,10 +399,16 @@ public class ManualLogic {
 
     /**
      * The OpMode wrote this loop's kicker + indexer commands at {@code tWrite} (read AFTER those writes, BEFORE the
-     * blocker): a close's still / limit timers count from the real zero-power write.
+     * blocker): a close's still / limit timers count from the real zero-power write, and the no-ball timer counts
+     * forward feeding only from the real forward-power write.
      */
     public void feedWritten(double tWrite) {
         feed.feedWritten(tWrite);
+        if (lastFeedIdx <= 0) {
+            feedOnSince = Double.NaN;
+        } else if (Double.isNaN(feedOnSince)) {
+            feedOnSince = tWrite;                           // forward feed power really went on here
+        }
     }
 
     /**

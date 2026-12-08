@@ -387,6 +387,35 @@ public class ManualLogicTest {
     }
 
     @Test
+    public void theNoBallFallbackCountsOnlyFromTheRealForwardWrite() {
+        double tt = 0.02;
+        in.x = true;
+        stepAt(tt);
+        in.x = false;
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        for (int i = 0; i < 20; i++) {
+            stepAt(tt += 0.02);
+        }
+        in.rb = true;
+        stepAt(tt += 0.02);
+        in.rb = false;
+        while (m.feed.state() != ManualFeed.State.FEED) {
+            stepAt(tt += 0.02);
+        }
+        // each feed loop's forward write goes out 40 ms late; LB pauses it 50 ms after the loop: 10 ms of real power
+        while (m.volley() && tt < 20) {
+            in.lb = false;
+            stepAt(tt);
+            m.feedWritten(tt + 0.04);
+            in.lb = true;
+            stepAt(tt += 0.05);
+            m.feedWritten(tt);
+            tt += 0.01;
+        }
+        assertTrue(m.volleyEnd(), m.volleyEnd().startsWith("max time"));
+    }
+
+    @Test
     public void theNoBallFallbackCreditsOnlyIntervalsThatRanUnderForwardPower() {
         for (boolean shortFeeds : new boolean[]{true, false}) {
             ManualLogicTest h = new ManualLogicTest();
