@@ -74,6 +74,20 @@ public final class TourPlan {
 
     /** footprint problem with the robot turned to {@code h} (rad, CCW, 0 = facing +x), null = clear */
     public static String problem(double cx, double cy, double h, boolean checkWalls) {
+        return problem(cx, cy, h, checkWalls, 0);
+    }
+
+    /**
+     * 9 Dec field run (BLOCKED at C2 R4, 0.08 in off a stop planned exactly on the 2 in HIVE-leg gap): the PLAN keeps
+     * the full gaps; checks from the robot's REAL pose ({@link #moveProblem}, {@link #nextMove}) allow {@link
+     * #EXEC_SLACK_IN} less, so a normal stopping error never blocks the tour - it still never touches anything
+     */
+    public static final double EXEC_SLACK_IN = 1.0;
+
+    /** as {@link #problem(double, double, double, boolean)} with every gap reduced by {@code slack} (never below 0) */
+    public static String problem(double cx, double cy, double h, boolean checkWalls, double slack) {
+        double wallGap = Math.max(0, WALL_GAP_IN - slack), legGap = Math.max(0, LEG_GAP_IN - slack);
+        double flowerGap = Math.max(0, FLOWER_GAP_IN - slack);
         double c = Math.cos(h), sn = Math.sin(h);
         double[] lu = {FRONT_IN, FRONT_IN, -REAR_IN, -REAR_IN}, lv = {HALF_W_IN, -HALF_W_IN, HALF_W_IN, -HALF_W_IN};
         double[] wx = new double[4], wy = new double[4];
@@ -81,7 +95,7 @@ public final class TourPlan {
             wx[k] = cx + lu[k] * c - lv[k] * sn;
             wy[k] = cy + lu[k] * sn + lv[k] * c;
         }
-        double ourWall = -WALL + (checkWalls ? WALL_GAP_IN : 0), far = WALL - WALL_GAP_IN;
+        double ourWall = -WALL + (checkWalls ? wallGap : 0), far = WALL - wallGap;
         for (int k = 0; k < 4; k++) {
             if (wx[k] < ourWall - 1e-9) {
                 return checkWalls ? "too close to a wall" : "into our alliance wall";
@@ -92,8 +106,8 @@ public final class TourPlan {
         }
         for (int s = -1; s <= 1; s += 2) {
             double a = s * LEG_OUTER_X, b = s * (LEG_OUTER_X - LEG_T_IN);
-            double lx0 = Math.min(a, b) - LEG_GAP_IN, lx1 = Math.max(a, b) + LEG_GAP_IN;
-            double ly0 = -LEG_HALF_Y - LEG_GAP_IN, ly1 = LEG_HALF_Y + LEG_GAP_IN;
+            double lx0 = Math.min(a, b) - legGap, lx1 = Math.max(a, b) + legGap;
+            double ly0 = -LEG_HALF_Y - legGap, ly1 = LEG_HALF_Y + legGap;
             if (boxesOverlap(wx, wy, c, sn, cx, cy, lx0, lx1, ly0, ly1)) {
                 return "HIVE leg";
             }
@@ -105,7 +119,7 @@ public final class TourPlan {
             double dx = p.x - cx, dy = p.y - cy;
             double u = dx * c + dy * sn, v = -dx * sn + dy * c;               // the FLOWER in the robot frame
             double nu = Math.max(-REAR_IN, Math.min(u, FRONT_IN)), nv = Math.max(-HALF_W_IN, Math.min(v, HALF_W_IN));
-            if (Math.hypot(nu - u, nv - v) < FLOWER_R_IN + FLOWER_GAP_IN) {
+            if (Math.hypot(nu - u, nv - v) < FLOWER_R_IN + flowerGap) {
                 return p.label;
             }
         }
@@ -182,11 +196,17 @@ public final class TourPlan {
      */
     public static String sweptProblem(double x0, double y0, double h0, double x1, double y1, double h1,
                                       boolean checkWalls) {
+        return sweptProblem(x0, y0, h0, x1, y1, h1, checkWalls, 0);
+    }
+
+    /** as {@link #sweptProblem(double, double, double, double, double, double, boolean)} with the gaps reduced by slack */
+    public static String sweptProblem(double x0, double y0, double h0, double x1, double y1, double h1,
+                                      boolean checkWalls, double slack) {
         int n = (int) Math.ceil(Math.max(Math.hypot(x1 - x0, y1 - y0) / 0.25,
                 Math.abs(h1 - h0) / Math.toRadians(1))) + 1;
         for (int k = 0; k <= n; k++) {
             double t = (double) k / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, h = h0 + (h1 - h0) * t;
-            String p = problem(x, y, h, checkWalls);
+            String p = problem(x, y, h, checkWalls, slack);
             if (p != null) {
                 return "at (" + String.format("%.1f, %.1f, %.0f deg", x, y, Math.toDegrees(h)) + "): " + p;
             }
@@ -209,7 +229,7 @@ public final class TourPlan {
      */
     public static String moveProblem(double x, double y, double h, double tx, double ty, boolean checkWalls) {
         double h1 = h + turnToZero(h);
-        return sweptProblem(x, y, Math.abs(turnToZero(h)) <= TURN_DONE_RAD ? h1 : h, tx, ty, h1, checkWalls);
+        return sweptProblem(x, y, Math.abs(turnToZero(h)) <= TURN_DONE_RAD ? h1 : h, tx, ty, h1, checkWalls, EXEC_SLACK_IN);
     }
 
     public enum Kind { GO, TURN, BACK, BLOCKED }
@@ -262,7 +282,7 @@ public final class TourPlan {
         if (p == null) {
             return new Move(Kind.GO, s, null);
         }
-        if (Math.abs(turnToZero(h)) > TURN_DONE_RAD && sweptProblem(x, y, h, x, y, h1, walls) == null) {
+        if (Math.abs(turnToZero(h)) > TURN_DONE_RAD && sweptProblem(x, y, h, x, y, h1, walls, EXEC_SLACK_IN) == null) {
             return new Move(Kind.TURN, null, null);
         }
         if (i > 0) {

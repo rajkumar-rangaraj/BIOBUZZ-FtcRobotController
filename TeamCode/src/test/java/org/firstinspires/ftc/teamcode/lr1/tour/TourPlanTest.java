@@ -125,15 +125,52 @@ public class TourPlanTest {
 
     @Test
     public void aStopCountsOnlyWhenTheNextMoveIsClearFromWhereTheRobotReallyIs() {
-        // GPT review 9 Dec: 1.5 in off the wall is inside the departure window but not the 2 in gap for sliding sideways
+        // GPT review 9 Dec: too close to the wall to slide sideways is not "reached" (real-pose checks keep >= 1 in)
         List<TourPlan.Stop> plan = TourPlan.plan();
         TourPlan.Stop off = plan.get(0);
-        assertFalse(TourPlan.readyFor(plan, 1, TourPlan.startX() + 1.5, 0, 0));
+        assertFalse(TourPlan.readyFor(plan, 1, TourPlan.startX() + 0.5, 0, 0));
         assertTrue(TourPlan.readyFor(plan, 1, off.x, off.y, 0));
         // GPT round 4: a clear turn first does not hide a blocked move after it (HIVE leg in the way of C4 R4)
         int i = index(plan, "tile C4 R4");
         assertFalse(TourPlan.readyFor(plan, i, 13.20, 35.25, Math.toRadians(5)));
         assertFalse(TourPlan.readyFor(plan, i, 13.20, 35.25, 0));
+    }
+
+    @Test
+    public void aNormalStoppingErrorNextToTheHiveLegDoesNotBlockTheTour() {
+        // 9 Dec field run (tour_20261209_155016): ARRIVED at C2 R4 0.08 in off, (-36.5961, 11.6862) at 359.85 deg -
+        // 0.08 in inside the planned 2 in HIVE-leg gap, and every move from there was refused (BLOCKED)
+        List<TourPlan.Stop> plan = TourPlan.plan();
+        int i = index(plan, "tile C2 R4");
+        double x = -36.5961, y = 11.6862, h = Math.toRadians(359.8469);
+        assertTrue(TourPlan.readyFor(plan, i + 1, x, y, h));
+        assertEquals(TourPlan.Kind.GO, TourPlan.nextMove(plan, i + 1, x, y, h).kind);
+        // still never closer than 1 in to the leg: 1.2 in further toward it is refused
+        assertFalse(TourPlan.readyFor(plan, i + 1, x + 1.2, y, h));
+        // the plan itself still keeps the full 2 in gap everywhere
+        assertNull(TourPlan.pathProblem(plan));
+    }
+
+    @Test
+    public void smallStoppingErrorsAtAnyStopNeverBlockTheNextMove() {
+        // the 2 in plan gaps minus the 1 in real-pose slack: +-0.75 in / +-1 deg at EVERY stop must still be "ready"
+        List<TourPlan.Stop> plan = TourPlan.plan();
+        double[] d = {-0.75, 0, 0.75}, hd = {-1, 0, 1};
+        for (int i = 0; i < plan.size() - 1; i++) {
+            TourPlan.Stop s = plan.get(i);
+            for (double dx : d) {
+                for (double dy : d) {
+                    for (double hh : hd) {
+                        double h = Math.toRadians(hh < 0 ? 360 + hh : hh);
+                        if (i == 0 && dx < 0) {
+                            continue;                           // off the wall: short = back toward the wall
+                        }
+                        assertTrue(s + " + (" + dx + ", " + dy + ", " + hh + " deg) not ready for " + plan.get(i + 1),
+                                TourPlan.readyFor(plan, i + 1, s.x + dx, s.y + dy, h));
+                    }
+                }
+            }
+        }
     }
 
     @Test
