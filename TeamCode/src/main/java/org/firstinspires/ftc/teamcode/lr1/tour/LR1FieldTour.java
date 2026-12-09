@@ -36,6 +36,14 @@ public class LR1FieldTour extends LinearOpMode {
      */
     public static final double STUCK_S = 4.0, SHORT_S = 1.5, PROGRESS_IN = 1.0, NEAR_END_IN = 3.0;
 
+    /**
+     * 9 Dec: a stop counts as reached only within {@link LegWatch#arriveTolIn} of it (half the leg: >= ARRIVE_MIN_IN,
+     * <= NEAR_END_IN), so the short line-ups and HOME are really driven; a leg that ends further off is driven again up
+     * to {@link #LEG_RETRIES} times per route stop (the budget resets only when the tour moves on, or on A), then STUCK
+     */
+    public static final double ARRIVE_MIN_IN = 0.75;
+    public static final int LEG_RETRIES = 2;
+
     /** tries to get back onto the planned route before a stop counts as BLOCKED */
     public static final int MAX_RECOVERIES = 2;
 
@@ -59,6 +67,7 @@ public class LR1FieldTour extends LinearOpMode {
         String routeProblem = TourPlan.pathProblem(plan);
         while (opModeInInit()) {
             telemetry.addLine("LR1 FIELD TOUR - " + plan.size() + " stops, 36 tiles, under the HIVE too");
+            telemetry.addLine("Every move: tile MIDDLE to tile MIDDLE (round the FLOWERs, never along a seam)");
             telemetry.addLine("Robot BACK against the MIDDLE of our alliance wall, intake facing the HIVE");
             telemetry.addLine("Field clear except the HIVE + FLOWERs. B = STOP at once");
             telemetry.addLine("Scoop IN (stowed) - the tour drives under the HIVE");
@@ -96,7 +105,8 @@ public class LR1FieldTour extends LinearOpMode {
         double legX = TourPlan.startX(), legY = TourPlan.startY(), legFraction = SPEED, worstErr = 0;
         String worstAt = "", blockedWhy = "";
         TourPlan.Stop target = plan.get(0);
-        int targetIdx = 0, recoveries = 0;
+        int targetIdx = 0, recoveries = 0, legRetries = 0;
+        String stuckWhy = "";
         boolean recovering = false, aWas = gamepad1.a;
         double traceT = 0, traceX = TourPlan.startX(), traceY = TourPlan.startY();
         int loopN = 0;
@@ -136,7 +146,9 @@ public class LR1FieldTour extends LinearOpMode {
                                 break;
                             }
                             recovering = m.recovery();
-                            recoveries = recovering ? recoveries + 1 : 0;
+                            if (recovering) {
+                                recoveries++;                    // budget per route stop: reset only when i moves on / A
+                            }
                             if (m.kind == TourPlan.Kind.TURN) {
                                 follower.hold(pedro(x, y));       // turn in place to heading 0 (checked clear)
                                 state = State.TURNING;
@@ -165,6 +177,37 @@ public class LR1FieldTour extends LinearOpMode {
                         boolean arrived = legS > 0.3 && !follower.isBusy();
                         if (arrived || v == LegWatch.Verdict.SHORT) {
                             started = false;
+                            double tol = LegWatch.arriveTolIn(TourPlan.plannedLegIn(plan, targetIdx), ARRIVE_MIN_IN, NEAR_END_IN);
+                            LegWatch.Arrival a = LegWatch.judge(toTarget, tol, legRetries, LEG_RETRIES);
+                            if (a == LegWatch.Arrival.ACCEPT) {
+                                // 9 Dec review: reached = close enough AND the next move is clear from where it REALLY
+                                // is (e.g. the full 2 in off our wall before sliding sideways); else drive it again
+                                int nextIdx = recovering ? i : i + 1;
+                                if (nextIdx < plan.size() && !TourPlan.readyFor(plan, nextIdx, x, y, p.heading())) {
+                                    a = LegWatch.judge(Double.POSITIVE_INFINITY, tol, legRetries, LEG_RETRIES);
+                                }
+                            }
+                            if (a == LegWatch.Arrival.GIVE_UP && !recovering && i == plan.size() - 1) {
+                                a = LegWatch.Arrival.ACCEPT;     // HOME: finish and show the gap (that IS the drift check)
+                            }
+                            if (a != LegWatch.Arrival.ACCEPT) {
+                                stop(follower, hw);
+                                log.row(clock.seconds(), i, target.label, target.x, target.y, x, y, h, toTarget,
+                                        a == LegWatch.Arrival.RETRY ? "NOT THERE - AGAIN" : "NOT THERE - STUCK",
+                                        legS, legIn, legIn / legS, legFraction);
+                                if (a == LegWatch.Arrival.RETRY) {
+                                    legRetries++;
+                                    if (recovering) {
+                                        recoveries--;                // the same recovery leg again, not a new one
+                                    }
+                                    state = State.DRIVING;           // nextMove from here: the same stop again
+                                } else {
+                                    state = State.STUCK;
+                                    stuckWhy = String.format("%s: %.1f in away (or the next move is not clear) after %d tries",
+                                            target.label, toTarget, LEG_RETRIES + 1);
+                                }
+                                break;
+                            }
                             if (!arrived) {
                                 // Pedro was still braking: hold the stop only if that short (turning) move is clear
                                 if (TourPlan.moveProblem(x, y, p.heading(), target.x, target.y,
@@ -191,10 +234,13 @@ public class LR1FieldTour extends LinearOpMode {
                                     state = s.tile ? State.PAUSE : State.DRIVING;
                                     legT.reset();
                                     i++;
+                                    recoveries = 0;                  // a new route stop: a fresh retry budget
+                                    legRetries = 0;
                                 }
                             }
                         } else if (v == LegWatch.Verdict.STUCK) {
                             state = State.STUCK;
+                            stuckWhy = "";
                             stop(follower, hw);
                             log.row(clock.seconds(), i, target.label, target.x, target.y, x, y, h, toTarget, "STUCK",
                                     legS, legIn, legIn / legS, legFraction);
@@ -221,6 +267,8 @@ public class LR1FieldTour extends LinearOpMode {
                             state = State.DRIVING;
                             started = false;
                             recoveries = 0;
+                            legRetries = 0;
+                            stuckWhy = "";
                         }
                         break;
                     default:
@@ -233,7 +281,9 @@ public class LR1FieldTour extends LinearOpMode {
                 telemetry.addData("Pinpoint", pinpointOk ? "READY" : "NOT READY - stopped");
                 telemetry.addData("Worst tile error", "%.1f in (%s)", worstErr, worstAt);
                 if (state == State.STUCK) {
-                    telemetry.addLine("!! STUCK (not 1 in closer in " + STUCK_S + " s). Clear it, then A = go on");
+                    telemetry.addLine(stuckWhy.isEmpty()
+                            ? "!! STUCK (not 1 in closer in " + STUCK_S + " s). Clear it, then A = go on"
+                            : "!! NOT AT THE STOP: " + stuckWhy + ". Clear it, then A = go on");
                 } else if (state == State.BLOCKED) {
                     telemetry.addLine("!! NOT CLEAR from here " + blockedWhy);
                     telemetry.addLine("Push the robot onto the planned stop by hand, then A = go on");

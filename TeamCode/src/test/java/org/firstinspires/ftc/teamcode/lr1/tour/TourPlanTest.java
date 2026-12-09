@@ -58,8 +58,8 @@ public class TourPlanTest {
         int sideways = 0, forward = 0;
         for (TourPlan.Stop s : TourPlan.plan()) {
             double dx = s.x - px, dy = s.y - py;
-            assertTrue("diagonal move to " + s, Math.abs(dx) < 1e-9 || Math.abs(dy) < 1e-9);
-            if (Math.abs(dy) > 1e-9) {
+            assertTrue("diagonal move to " + s, Math.min(Math.abs(dx), Math.abs(dy)) <= TourPlan.SMALL_JOG_IN + 1e-9);
+            if (Math.abs(dy) > Math.abs(dx)) {
                 sideways++;
                 sidewaysIn += Math.abs(dy);
             } else if (Math.abs(dx) > 1e-9) {
@@ -68,10 +68,114 @@ public class TourPlanTest {
             px = s.x;
             py = s.y;
         }
-        // the column-by-column tour had 37 sideways moves (~820 in)
-        assertTrue("sideways moves: " + sideways, sideways <= 14);
-        assertTrue("sideways inches: " + sidewaysIn, sidewaysIn < 400);
+        // 9 Dec: centre-to-centre moves (coach) cost short sideways line-ups beside the FLOWERs and the detours round
+        // them; still mostly forward, and far fewer sideways inches than the old column-by-column tour (~820 in)
+        assertTrue("sideways moves: " + sideways, sideways <= 26);
+        assertTrue("sideways inches: " + sidewaysIn, sidewaysIn < 520);
         assertTrue("forward moves: " + forward, forward > sideways);
+    }
+
+    @Test
+    public void everyTileStopIsTheMiddleOfTheTileAndOnlyTilesBesideAFlowerAreShifted() {
+        // 9 Dec coach: "push to the middle of that block, then move; in all blocks move through the middle"
+        int flowerShifts = 0, hiveShifts = 0;
+        for (TourPlan.Stop s : TourPlan.plan()) {
+            if (!s.tile) {
+                continue;
+            }
+            int c = Integer.parseInt(s.label.substring(6, 7)), r = Integer.parseInt(s.label.substring(9, 10));
+            double dx = s.x + TourPlan.BODY_AHEAD_IN - FieldMap.tileCentreX(c), dy = s.y - FieldMap.tileCentreY(r);
+            assertTrue(s + " shifted on both axes", Math.abs(dx) < 1e-9 || Math.abs(dy) < 1e-9);
+            double off = Math.hypot(dx, dy);
+            if (off < 1e-9) {
+                continue;
+            }
+            boolean besideFlower = false;
+            for (FieldMap.Place p : FieldMap.Place.values()) {
+                if (p.name().startsWith("FLOWER")
+                        && Math.hypot(p.x - FieldMap.tileCentreX(c), p.y - FieldMap.tileCentreY(r)) < FieldMap.TILE_IN * 0.8) {
+                    besideFlower = true;
+                }
+            }
+            if (besideFlower) {
+                flowerShifts++;
+                assertTrue(s + " off the middle by " + off, off <= 2.5);
+                continue;
+            }
+            // the only other shifts: columns 2 and 5 nudged 0.45 in AWAY from the HIVE end leg (rows 3-4 need it; the
+            // whole column moves so the moves along it stay straight)
+            assertTrue(s + " shifted but not beside a FLOWER or a HIVE leg", c == 2 || c == 5);
+            assertEquals(s + " shift", 0.45, off, 0.06);
+            assertEquals(s + " away from the leg", c == 2 ? -1.0 : 1.0, Math.signum(dx), 0);
+            hiveShifts++;
+        }
+        assertEquals(8, flowerShifts);
+        assertEquals(10, hiveShifts);
+    }
+
+    @Test
+    public void noShortMovesExceptLeavingTheWallAndHome() {
+        // Opus review 9 Dec: Pedro on LR1 can't finish a 1.5 - 2.5 in move reliably - every other move is >= 6 in
+        List<TourPlan.Stop> plan = TourPlan.plan();
+        for (int i = 1; i < plan.size() - 1; i++) {
+            double len = TourPlan.plannedLegIn(plan, i);
+            assertTrue(plan.get(i) + " is a short move: " + len + " in", len >= 6.0);
+        }
+    }
+
+    @Test
+    public void aStopCountsOnlyWhenTheNextMoveIsClearFromWhereTheRobotReallyIs() {
+        // GPT review 9 Dec: 1.5 in off the wall is inside the departure window but not the 2 in gap for sliding sideways
+        List<TourPlan.Stop> plan = TourPlan.plan();
+        TourPlan.Stop off = plan.get(0);
+        assertFalse(TourPlan.readyFor(plan, 1, TourPlan.startX() + 1.5, 0, 0));
+        assertTrue(TourPlan.readyFor(plan, 1, off.x, off.y, 0));
+        // GPT round 4: a clear turn first does not hide a blocked move after it (HIVE leg in the way of C4 R4)
+        int i = index(plan, "tile C4 R4");
+        assertFalse(TourPlan.readyFor(plan, i, 13.20, 35.25, Math.toRadians(5)));
+        assertFalse(TourPlan.readyFor(plan, i, 13.20, 35.25, 0));
+    }
+
+    @Test
+    public void aLegCountsAsReachedOnlyCloseToItsStopOtherwiseAgainThenStuck() {
+        // reviews 9 Dec: half the leg, >= 0.75 in, <= the 3 in SHORT window (a full tile leg keeps 3 in)
+        assertEquals(3.0, LegWatch.arriveTolIn(23.5, 0.75, 3.0), 1e-9);
+        assertEquals(0.825, LegWatch.arriveTolIn(1.65, 0.75, 3.0), 1e-9);
+        assertEquals(0.75, LegWatch.arriveTolIn(1.0, 0.75, 3.0), 1e-9);
+        assertEquals(LegWatch.Arrival.ACCEPT, LegWatch.judge(2.9, 3.0, 0, 2));
+        assertEquals(LegWatch.Arrival.RETRY, LegWatch.judge(1.65, 0.825, 0, 2));
+        assertEquals(LegWatch.Arrival.RETRY, LegWatch.judge(1.65, 0.825, 1, 2));
+        assertEquals(LegWatch.Arrival.GIVE_UP, LegWatch.judge(1.65, 0.825, 2, 2));
+        // GPT review: with NO movement, no planned stop may count as reached (every line-up / HOME is really driven)
+        java.util.List<TourPlan.Stop> plan = TourPlan.plan();
+        for (int i = 0; i < plan.size(); i++) {
+            double len = TourPlan.plannedLegIn(plan, i);
+            double tol = LegWatch.arriveTolIn(len, LR1FieldTour.ARRIVE_MIN_IN, LR1FieldTour.NEAR_END_IN);
+            assertNotEquals(plan.get(i) + " (leg " + len + " in) skipped without moving",
+                    LegWatch.Arrival.ACCEPT, LegWatch.judge(len, tol, 0, LR1FieldTour.LEG_RETRIES));
+        }
+    }
+
+    @Test
+    public void theStartGoesStraightOutToTheMiddleOfTheStartTileFirst() {
+        List<TourPlan.Stop> plan = TourPlan.plan();
+        TourPlan.Stop off = plan.get(0), first = plan.get(1);
+        assertEquals("forward only, off the wall", TourPlan.startY(), off.y, 1e-9);
+        assertEquals("tile C1 R4", first.label);
+        assertEquals(FieldMap.tileCentreX(1), first.x + TourPlan.BODY_AHEAD_IN, 1e-9);
+        assertEquals(FieldMap.tileCentreY(4), first.y, 1e-9);
+        assertEquals(first.x, off.x, 1e-9);
+    }
+
+    @Test
+    public void neverDrivesAlongTheWallPastAFlowerOrAcrossAHiveLeg() {
+        // the straight centre-to-centre move is blocked there, so the plan goes round through the neighbouring tiles
+        assertNull(TourPlan.legs(TourPlan.tileStop(1, 3), TourPlan.tileStop(1, 2)));
+        assertNull(TourPlan.legs(TourPlan.tileStop(6, 4), TourPlan.tileStop(6, 5)));
+        assertNull(TourPlan.legs(TourPlan.tileStop(4, 1), TourPlan.tileStop(5, 1)));
+        assertNull(TourPlan.legs(TourPlan.tileStop(2, 6), TourPlan.tileStop(3, 6)));
+        assertNull(TourPlan.legs(TourPlan.tileStop(2, 3), TourPlan.tileStop(3, 3)));
+        assertTrue(TourPlan.tilePath(new int[]{1, 3}, new int[]{1, 2}).size() > 2);
     }
 
     @Test

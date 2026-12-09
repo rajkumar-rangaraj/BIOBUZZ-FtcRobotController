@@ -16,8 +16,9 @@ import java.util.List;
  * centre, back {@link #REAR_IN} behind, {@link #HALF_W_IN} each side. It visits every tile, row by row
  * ({@link #ROUTE}: mostly forward / back, sideways only between rows), including the 4 under the HIVE: it drives in
  * under it from the open sides, between the HIVE frame's end legs (x +-24.75). Every move is straight forward / back
- * or straight sideways. A tile's stop is moved off the tile centre only as far as the walls, a HIVE leg or a FLOWER need.
- * Then it goes home, {@link #HOME_GAP_IN} in front of the start.
+ * or straight sideways, from tile centre to tile centre (the robot BODY centre on the tile centre); only the 8 tiles
+ * beside a FLOWER have their stop moved (along one axis, as little as needed), and a blocked straight move goes round
+ * through the middle of the neighbouring tiles. Then it goes home, {@link #HOME_GAP_IN} in front of the start.
  */
 public final class TourPlan {
     private TourPlan() {
@@ -159,6 +160,12 @@ public final class TourPlan {
         return null;
     }
 
+    /** the planned length of the leg INTO stop idx (from the previous planned stop, or the start) */
+    public static double plannedLegIn(List<Stop> stops, int idx) {
+        double px = idx == 0 ? startX() : stops.get(idx - 1).x, py = idx == 0 ? startY() : stops.get(idx - 1).y;
+        return Math.hypot(stops.get(idx).x - px, stops.get(idx).y - py);
+    }
+
     /** the full 2 in wall gap counts for every leg except the first (off the start wall) and the last (home) */
     public static boolean wallsChecked(int index, int size) {
         return index != 0 && index != size - 1;
@@ -206,6 +213,19 @@ public final class TourPlan {
     }
 
     public enum Kind { GO, TURN, BACK, BLOCKED }
+
+    /**
+     * 9 Dec review: a stop counts as reached only if, from where the robot REALLY is, the move to stop {@code nextIdx}
+     * can be driven as planned (GO, or a clear TURN first) - not only a BACK / BLOCKED
+     */
+    public static boolean readyFor(List<Stop> plan, int nextIdx, double x, double y, double h) {
+        Move m = nextMove(plan, nextIdx, x, y, h);
+        if (m.kind == Kind.GO) {
+            return true;
+        }
+        // GPT review round 4: a clear TURN only counts if the move after it (at heading 0, from here) is clear too
+        return m.kind == Kind.TURN && nextMove(plan, nextIdx, x, y, 0).kind == Kind.GO;
+    }
 
     /** the next move: GO / BACK to {@code target}, TURN in place to heading 0, or BLOCKED ({@code blocked} = why) */
     public static final class Move {
@@ -255,10 +275,12 @@ public final class TourPlan {
                 Math.toDegrees(h), s, p));
     }
     /**
-     * The tile order {column, row} (1-based). Consecutive tiles share a row (a FORWARD / BACK move) or a column (a
-     * SIDEWAYS move). 6 Dec: LR1 strafes badly under Pedro at low speed, so the tour drives along the rows wherever it
-     * can: rows 1, 2, 5, 6 end to end; rows 3 and 4 are cut by the HIVE end legs (x +-24.75, |y| <= 19.5) into 2 x 2
-     * blocks (left, under the HIVE, right), each entered sideways. 14 sideways moves instead of 37.
+     * The tile order {column, row} (1-based), mostly along the rows (LR1 strafes badly under Pedro at low speed). 9 Dec
+     * (coach: "every block: move through the MIDDLE; the corners hit the wall or the HIVE"): the robot stops at the
+     * tile CENTRE (robot body centre, not the Pinpoint point) and moves centre to centre only. Where the straight
+     * centre-to-centre move is blocked - a FLOWER sits on the seam (column 1 R2/R3, column 6 R4/R5, row 1 C4/C5, row
+     * 6 C2/C3) or a HIVE end leg (C2/C3 and C4/C5 in rows 3 and 4) - {@link #plan()} goes round through the middle of
+     * the neighbouring tiles ("via" stops) instead of cutting along the wall or across a corner.
      */
     static final int[][] ROUTE = {
             {1, 4}, {2, 4}, {2, 3}, {1, 3}, {1, 2},
@@ -269,92 +291,176 @@ public final class TourPlan {
             {4, 4}, {3, 4}, {3, 3}, {4, 3},                                      // under the HIVE
             {4, 2}, {3, 2}, {2, 2}};
 
-    /** the tour: off the wall, 36 tiles row by row ({@link #ROUTE}), home */
-    public static List<Stop> plan() {
-        List<Stop> out = new ArrayList<>();
-        int n = FieldMap.TILES;
-        double[] col = new double[n];
-        for (int c = 0; c < n; c++) {
-            col[c] = columnX(FieldMap.tileCentreX(c + 1));
+    /** the robot body centre is this far AHEAD of the Pinpoint tracking centre (the box is longer in front) */
+    public static final double BODY_AHEAD_IN = (FRONT_IN - REAR_IN) / 2;
+    /** a tile's stop may move off the centre at most this far (only the tiles beside a FLOWER need it) */
+    public static final double MAX_SHIFT_IN = 6.0;
+
+    /** the column / row of the start tile: our alliance wall (column 1), the row on the +y side of the middle */
+    static final int START_COL = 1, START_ROW = 4;
+
+    /** where the tracking centre stops for tile (c, r): the body centre on the tile centre, or the nearest clear spot */
+    static double[] tileStop(int c, int r) {
+        int k = (c - 1) * FieldMap.TILES + r - 1;
+        if (STOPS[k] == null) {
+            double x = FieldMap.tileCentreX(c) - BODY_AHEAD_IN + columnNudge(c), y = FieldMap.tileCentreY(r);
+            STOPS[k] = nearestClear(x, y, c, r);
         }
-        out.add(new Stop(col[0], startY(), "off the wall", false));
-        double px = col[0], py = startY();
-        for (int i = 0; i < ROUTE.length; ) {
-            int r = ROUTE[i][1], j = i;
-            while (j + 1 < ROUTE.length && ROUTE[j + 1][1] == r) {
-                j++;
-            }
-            // one y for the whole run along the row, so every move in it is straight forward / back
-            double x0 = col[ROUTE[i][0] - 1], x1 = col[ROUTE[j][0] - 1];
-            double y = lineY(rowY(x0, FieldMap.tileCentreY(r)), x0, x1);
-            for (int k = i; k <= j; k++) {
-                int c = ROUTE[k][0];
-                out.add(new Stop(col[c - 1], y, "tile C" + c + " R" + r, true));
-            }
-            px = x1;
-            py = y;
-            i = j + 1;
-        }
-        // home: along the last row back to column 1 (clear of the HIVE and the FLOWERs), then to the start
-        double hy = lineY(py, px, col[0]);
-        if (Math.abs(hy - py) > 1e-9) {
-            out.add(new Stop(px, hy, "to the home row", false));
-        }
-        out.add(new Stop(col[0], hy, "back to column 1", false));
-        out.add(new Stop(col[0], startY(), "in front of the start", false));
-        out.add(new Stop(startX() + HOME_GAP_IN, startY(), "HOME", false));
-        return out;
+        return STOPS[k].clone();
     }
 
-    /** the column's x: the tile centre moved (nearest first) until the whole column is clear */
-    static double columnX(double cx) {
-        double x = Math.max(-WALL + WALL_GAP_IN + REAR_IN, Math.min(WALL - WALL_GAP_IN - FRONT_IN, cx));
-        for (int i = 0; i <= 400; i++) {
-            for (int dir = -1; dir <= 1; dir += 2) {
-                double tx = x + dir * i * 0.05;
-                if (columnClear(tx)) {
-                    return tx;
+    private static final double[][] STOPS = new double[FieldMap.TILES * FieldMap.TILES][];
+
+    /** the smallest one-axis shift of (x, y) that is clear (up to {@link #MAX_SHIFT_IN}) */
+    private static double[] nearestClear(double x, double y, int c, int r) {
+        if (problem(x, y, true) == null) {
+            return new double[]{x, y};
+        }
+        for (double d = 0.05; d <= MAX_SHIFT_IN + 1e-9; d += 0.05) {         // smallest shift, along one axis only
+            double[][] tries = {{x, y + d}, {x, y - d}, {x + d, y}, {x - d, y}};
+            for (double[] t : tries) {
+                if (problem(t[0], t[1], true) == null) {
+                    return t;
                 }
             }
         }
-        throw new IllegalStateException("no clear x near column " + cx);
+        throw new IllegalStateException("no clear stop on tile C" + c + " R" + r);
     }
 
-    /** the middle of the column (the FLOWERs on the side walls are handled at the column ends by rowY) */
-    private static boolean columnClear(double x) {
-        for (double y = -WALL + WALL_GAP_IN + HALF_W_IN + 6.0; y <= WALL - WALL_GAP_IN - HALF_W_IN - 6.0; y += 0.25) {
-            if (problem(x, y, true) != null) {
-                return false;
+    /**
+     * a sub-inch x nudge for a WHOLE column (C2 / C5: 0.45 in away from the HIVE end leg next to rows 3-4), so the
+     * moves along that column stay straight; 0 for the others
+     */
+    static double columnNudge(int c) {
+        double base = FieldMap.tileCentreX(c) - BODY_AHEAD_IN, nudge = 0;
+        for (int r = 1; r <= FieldMap.TILES; r++) {
+            double y = FieldMap.tileCentreY(r);
+            if (problem(base, y, true) == null) {
+                continue;
+            }
+            for (double d = 0.05; d <= 1.0 + 1e-9; d += 0.05) {
+                if (problem(base + d, y, true) == null) {
+                    nudge = Math.abs(d) > Math.abs(nudge) ? d : nudge;
+                    break;
+                }
+                if (problem(base - d, y, true) == null) {
+                    nudge = Math.abs(d) > Math.abs(nudge) ? -d : nudge;
+                    break;
+                }
             }
         }
-        return true;
+        return nudge;
     }
 
-    /** the stop's y on its column: the tile centre, moved toward the middle until clear */
-    static double rowY(double x, double cy) {
-        double y = Math.max(-WALL + WALL_GAP_IN + HALF_W_IN, Math.min(WALL - WALL_GAP_IN - HALF_W_IN, cy));
-        double step = y > 0 ? -0.05 : 0.05;
-        for (int i = 0; i <= 400; i++) {
-            if (problem(x, y + i * step, true) == null) {
-                return y + i * step;
+    /**
+     * an off-line offset up to this is driven as ONE slightly angled move (checked clear like every move) instead of a
+     * separate short sideways line-up: on LR1 Pedro's end-of-path control can't drive a 1.5 - 2.5 in move reliably
+     * (9 Dec review) - at most 2.5 in over a 23.5 in tile move, about 6 deg
+     */
+    public static final double SMALL_JOG_IN = 2.5;
+
+    /**
+     * the straight moves from a to b: [b] when a and b line up (or are off line by at most {@link #SMALL_JOG_IN} - a
+     * separate sub-inch sideways move can't be driven accurately) and the move is clear; [corner, b] (one forward /
+     * back move and one sideways move, forward first) when they don't; null when blocked
+     */
+    static List<double[]> legs(double[] a, double[] b) {
+        List<double[]> out = new ArrayList<>();
+        double ddx = Math.abs(a[0] - b[0]), ddy = Math.abs(a[1] - b[1]);
+        if (Math.min(ddx, ddy) <= SMALL_JOG_IN + 1e-9 && segmentProblem(a[0], a[1], b[0], b[1], true) == null) {
+            out.add(b);
+            return out;
+        }
+        double[][] corners = {{b[0], a[1]}, {a[0], b[1]}};
+        for (double[] k : corners) {
+            if (segmentProblem(a[0], a[1], k[0], k[1], true) == null && segmentProblem(k[0], k[1], b[0], b[1], true) == null) {
+                out.add(k);
+                out.add(b);
+                return out;
             }
         }
-        throw new IllegalStateException("no clear y near " + x + ", " + cy);
+        return null;
     }
 
-    /** a y near y0 (toward the middle) where the straight move x0 -> x1 is clear all the way */
-    static double lineY(double y0, double x0, double x1) {
-        double step = y0 > 0 ? -0.05 : 0.05;
-        for (int i = 0; i <= 600; i++) {
-            double y = y0 + i * step;
-            boolean ok = true;
-            for (double t = 0; t <= 1.0 + 1e-9 && ok; t += 0.005) {
-                ok = problem(x0 + (x1 - x0) * t, y, true) == null;
+    /** the tiles (c, r) from tile a to tile b, both ends included, moving only between neighbouring tile centres */
+    static List<int[]> tilePath(int[] a, int[] b) {
+        int n = FieldMap.TILES;
+        int[][] prev = new int[n * n][];
+        boolean[] seen = new boolean[n * n];
+        java.util.ArrayDeque<int[]> q = new java.util.ArrayDeque<>();
+        q.add(a);
+        seen[(a[0] - 1) * n + a[1] - 1] = true;
+        int[][] steps = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        while (!q.isEmpty()) {
+            int[] t = q.poll();
+            if (t[0] == b[0] && t[1] == b[1]) {
+                List<int[]> path = new ArrayList<>();
+                for (int[] k = t; k != null; k = prev[(k[0] - 1) * n + k[1] - 1]) {
+                    path.add(0, k);
+                }
+                return path;
             }
-            if (ok) {
-                return y;
+            for (int[] s : steps) {
+                int c = t[0] + s[0], r = t[1] + s[1];
+                if (c < 1 || c > n || r < 1 || r > n || seen[(c - 1) * n + r - 1]) {
+                    continue;
+                }
+                if (legs(tileStop(t[0], t[1]), tileStop(c, r)) == null) {
+                    continue;
+                }
+                seen[(c - 1) * n + r - 1] = true;
+                prev[(c - 1) * n + r - 1] = t;
+                q.add(new int[]{c, r});
             }
         }
-        throw new IllegalStateException("no clear row near " + y0);
+        throw new IllegalStateException("no way from tile C" + a[0] + " R" + a[1] + " to C" + b[0] + " R" + b[1]);
+    }
+
+    /** adds the moves from tile a to tile b: through the middle of any tile between them, straight legs only */
+    private static void addTileToTile(List<Stop> out, int[] a, int[] b, boolean bIsVisit) {
+        List<int[]> path = tilePath(a, b);
+        for (int k = 1; k < path.size(); k++) {
+            int[] from = path.get(k - 1), to = path.get(k);
+            double[] p = tileStop(from[0], from[1]), q = tileStop(to[0], to[1]);
+            List<double[]> l = legs(p, q);
+            for (int j = 0; j < l.size() - 1; j++) {
+                out.add(new Stop(l.get(j)[0], l.get(j)[1], "line up for C" + to[0] + " R" + to[1], false));
+            }
+            boolean last = k == path.size() - 1;
+            out.add(new Stop(q[0], q[1], (last && bIsVisit ? "tile" : "via") + " C" + to[0] + " R" + to[1], last && bIsVisit));
+        }
+    }
+
+    /**
+     * the tour: straight off our wall to the middle of the start column, sideways to the middle of the start tile,
+     * then the 36 tiles ({@link #ROUTE}) centre to centre, then back to the start column and home
+     */
+    public static List<Stop> plan() {
+        List<Stop> out = new ArrayList<>();
+        double[] first = tileStop(START_COL, START_ROW);
+        out.add(new Stop(first[0], startY(), "off the wall", false));
+        out.add(new Stop(first[0], first[1], "tile C" + START_COL + " R" + START_ROW, true));
+        if (ROUTE[0][0] != START_COL || ROUTE[0][1] != START_ROW) {
+            throw new IllegalStateException("the route must begin at the start tile");
+        }
+        for (int i = 1; i < ROUTE.length; i++) {
+            addTileToTile(out, ROUTE[i - 1], ROUTE[i], true);
+        }
+        // home: to whichever start-column tile beside the middle of our wall (R3 / R4) is fewer tiles away, then
+        // straight sideways to the middle of the wall and straight back to the start
+        int[] last = ROUTE[ROUTE.length - 1], r3 = {START_COL, START_ROW - 1}, r4 = {START_COL, START_ROW};
+        int[] homeTile = tilePath(last, r3).size() <= tilePath(last, r4).size() ? r3 : r4;
+        addTileToTile(out, last, homeTile, false);
+        double[] ht = tileStop(homeTile[0], homeTile[1]);
+        List<double[]> toMiddle = legs(ht, new double[]{first[0], startY()});
+        if (toMiddle == null) {
+            throw new IllegalStateException("no straight way from tile C" + homeTile[0] + " R" + homeTile[1] + " to the start");
+        }
+        for (int j = 0; j < toMiddle.size() - 1; j++) {
+            out.add(new Stop(toMiddle.get(j)[0], toMiddle.get(j)[1], "line up for the start", false));
+        }
+        out.add(new Stop(first[0], startY(), "in front of the start", false));
+        out.add(new Stop(startX() + HOME_GAP_IN, startY(), "HOME", false));
+        return out;
     }
 }
