@@ -76,6 +76,8 @@ public class ManualLogic {
     private boolean volley = false, rbStart = false, rbNoStore = false, kickOk = false, volleyEndPending = false;
     /** SHOOT ALL: the feed started at speed in this FEED phase - it now runs continuously (no pause per dip) */
     private boolean volleyFeeding = false, feedLow = false;
+    /** last loop: LB reversed the indexer while the gate was held open */
+    private boolean reversedLast = false;
     private double volleyDeadline = Double.POSITIVE_INFINITY, inBandSince = Double.NaN, bandTarget = 0;
     private double noDipFeedS = 0, emptyTicks = 0, emptyMax = Double.NaN, dipT = -1e9;
     private double lastKicker = 0, lastT = Double.NaN, lastFeedIdx = 0, feedOnSince = Double.NaN;
@@ -333,6 +335,9 @@ public class ManualLogic {
         // stays off in CLOSING); while it reverses the feed counts as moving, so the still check restarts on release
         boolean heldOpenReverse = lb && !rb && feed.state() == ManualFeed.State.CLOSING && feed.heldOpen();
         feedMoving |= heldOpenReverse;
+        if (reversedLast && !heldOpenReverse) {
+            feed.restartStill(t);                           // the still window starts at this loop's zero write
+        }
         // 10 Dec (driver): SHOOT ALL feeds CONTINUOUSLY - the at-speed check (kickOk) gates only the START of the feed
         // (the first FEED loop); from then on indexer + kicker keep running through every ball's flywheel dip until
         // the volley ends (STACK EMPTY / RB / B / flywheel off / fault / cap) or LB is held (LB re-arms the check)
@@ -346,7 +351,7 @@ public class ManualLogic {
             feedLow = frac < FEED_HOLD_FRACTION || (feedLow && frac < FEED_RESUME_FRACTION);
         }
         boolean nonStop = volleyFeeding && !feedLow;
-        feed.update(t, shootHeld, (kickOk || nonStop) && !lb, feedMoving);
+        feed.update(t, shootHeld, (kickOk || nonStop) && !lb, feedMoving, in.idxT);
         if (volley && !lb && feed.state() == ManualFeed.State.FEED && feed.indexer > 0) {
             volleyFeeding = true;
         }
@@ -376,6 +381,7 @@ public class ManualLogic {
         }
         idx = packRule(t, idx, in.idxVel, feed.state() == ManualFeed.State.IDLE && idx > 0);
         o.indexer = idx;
+        reversedLast = heldOpenReverse;
         o.readIndexerAmps = idx != 0;
         // the kicker stops for the whole CLOSING and the settle after it (the blocker never moves on a moving kicker),
         // and while LB pauses a volley (review 10 Dec: no launch from a paused volley)

@@ -159,6 +159,9 @@ public class LR1TeleOpManual extends LinearOpMode {
             in.indexerFault = indexer.jammed() ? "INDEXER JAM: " + indexer.guard.lastReason() : null;
             in.idxTicks = indexer.ticks();                  // SHOOT ALL: STACK EMPTY by forward travel
             in.idxVel = indexer.vel();
+            // review 10 Dec: the real acquisition time (the hub bulk read happens at the first encoder access of this
+            // loop, after the optional Pinpoint I2C read) - the close's still window and its stale-gap check use it
+            in.idxT = clock.seconds();
             in.idxSent = indexer.lastOut();                 // what the guard really sent last loop (0 while OFF)
             in.rollerFault = rollers.jammed() ? "ROLLER JAM: " + rollers.guard.lastReason() : null;
             double turretAmps = readTurretAmps ? LR1Hardware.amps(hw.turret) : Double.NaN;

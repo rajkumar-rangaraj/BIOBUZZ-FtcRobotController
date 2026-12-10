@@ -76,6 +76,8 @@ public class TeleOpLogic implements TeleOpBrain {
         public String shooterRearmNo;
         // indexer / rollers
         public double idxTicks = Double.NaN, idxVel = Double.NaN, idxAmps = Double.NaN, idxSent;
+        /** when idxTicks / idxVel were really acquired (same clock as t; NaN = at t) - MANUAL's still / stale checks */
+        public double idxT = Double.NaN;
         public String indexerFault, rollerFault;
         public double rollerAmps = Double.NaN, rollerVel = Double.NaN;
         /** the roller power really sent last loop (after its MotorGuard: 0 while OFF / retrying); NaN = unknown */

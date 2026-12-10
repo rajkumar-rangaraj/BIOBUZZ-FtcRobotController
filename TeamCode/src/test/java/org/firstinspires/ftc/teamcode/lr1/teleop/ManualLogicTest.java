@@ -326,6 +326,71 @@ public class ManualLogicTest {
         assertFalse(out.blockerRetract);
     }
 
+    /** one loop whose motor writes really go out {@code writeDelay} s after the loop start (as the OpMode reports) */
+    private void stepWritten(double writeDelay) {
+        double t0 = t;
+        step();
+        m.feedWritten(t0 + writeDelay);
+    }
+
+    /** volley stopped by B with a noisy encoder, gate HELD OPEN, LB reversing (every write 75 ms late) */
+    private void heldOpenAndReversing() {
+        atSpeed();
+        tapRb();
+        run(0.8);
+        in.idxVel = 300;
+        in.b = true;
+        stepWritten(0.075);
+        in.b = false;
+        for (int i = 0; i < 60; i++) {
+            stepWritten(0.075);
+        }
+        assertTrue(m.feed.heldOpen());
+        in.lb = true;
+        for (int i = 0; i < 10; i++) {
+            stepWritten(0.075);
+        }
+        assertEquals(-ManualLogic.UNJAM_POWER, out.indexer, EPS);
+    }
+
+    @Test
+    public void reviewAfterLbReleaseTheStillWindowStartsAtTheRealZeroWrite() {
+        heldOpenAndReversing();
+        in.idxVel = 0;                                       // reads still - under reverse power still applied
+        in.lb = false;
+        double release = t;
+        stepWritten(0.075);                                  // the zero power really goes out at release + 0.075
+        assertEquals(0, out.indexer, EPS);
+        double zeroWrite = release + 0.075;
+        while (t - zeroWrite < 0.29) {
+            stepWritten(0.075);
+            assertTrue("no LOCK " + (t - 0.02 - zeroWrite) + " s after the zero write", out.blockerRetract);
+        }
+        run(0.06);
+        assertFalse("closes 0.3 s after the zero write", out.blockerRetract);
+    }
+
+    @Test
+    public void reviewTheCloseUsesTheIndexerSampleTimeNotTheLoopStart() {
+        heldOpenAndReversing();
+        in.lb = false;
+        in.idxVel = 0;
+        double rel = t;
+        for (int i = 0; i < 18; i++) {                       // loops rel .. rel + 0.34
+            in.idxT = t + (i >= 5 ? 0.15 : 0.0);             // from loop 5 a slow read delays every sample 150 ms
+            step();
+        }
+        assertTrue("the 170 ms sample gap restarted the window (loop times would have closed at +0.30)",
+                out.blockerRetract);
+        for (int i = 0; i < 5; i++) {                        // .. rel + 0.44: 0.3 s of samples after the gap
+            in.idxT = t + 0.15;
+            step();
+        }
+        assertFalse(out.blockerRetract);
+        assertTrue(t - rel > 0.4);
+        in.idxT = Double.NaN;
+    }
+
     @Test
     public void reviewLbReversesTheIndexerWhileTheGateIsHeldOpenAndTheStillCheckRestarts() {
         atSpeed();

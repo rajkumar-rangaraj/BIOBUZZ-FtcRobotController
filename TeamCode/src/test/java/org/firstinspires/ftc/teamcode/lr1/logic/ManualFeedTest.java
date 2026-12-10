@@ -148,6 +148,39 @@ public class ManualFeedTest {
     }
 
     @Test
+    public void reviewTheStaleGapIsJudgedOnTheRealSampleTimes() {
+        ManualFeed f = feeding();
+        f.update(1.0, false, true, true, 1.0);               // CLOSING, moving
+        for (int i = 1; i <= 10; i++) {                      // loop starts every 20 ms ...
+            double t = 1.0 + i * DT;
+            double sample = i <= 5 ? t : t + 0.15;           // ... but from loop 6 a slow read delays the sample 150 ms
+            f.update(t, false, true, false, sample);
+        }
+        // still samples at 1.02 .. 1.10, then 1.27 .. 1.35: the 170 ms sample gap restarts the window at 1.27
+        assertEquals(ManualFeed.State.CLOSING, f.state());
+        for (int i = 11; i <= 19; i++) {                     // samples 1.37 .. 1.53 (0.26 s after 1.27)
+            f.update(1.0 + i * DT, false, true, false, 1.15 + i * DT);
+            assertEquals("loop-start times would hide the gap", ManualFeed.State.CLOSING, f.state());
+        }
+        f.update(1.0 + 21 * DT, false, true, false, 1.15 + 21 * DT);   // sample 1.57 = 0.30 s after 1.27
+        assertEquals(ManualFeed.State.IDLE, f.state());
+    }
+
+    @Test
+    public void reviewRestartStillCountsFromTheNextRealZeroWrite() {
+        ManualFeed f = feeding();
+        run(f, 1.0, 60, true);                               // held open, moving .. 2.18
+        assertTrue(f.heldOpen());
+        f.restartStill(2.20);                                // power taken off again in the 2.20 loop ...
+        f.update(2.20, false, true, false);
+        f.feedWritten(2.275);                                // ... and the zero write really went out 75 ms later
+        run(f, 2.22, 17, false);                             // still samples .. 2.54 (< 0.3 s after 2.275)
+        assertEquals(ManualFeed.State.CLOSING, f.state());
+        f.update(2.58, false, true, false);                  // 0.305 s after the write
+        assertEquals(ManualFeed.State.IDLE, f.state());
+    }
+
+    @Test
     public void aGateHeldOpenReopensOnANewShootRequest() {
         ManualFeed f = feeding();
         run(f, 1.0, 60, true);                               // .. 2.18

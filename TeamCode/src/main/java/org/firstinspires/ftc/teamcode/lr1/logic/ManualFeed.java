@@ -62,7 +62,26 @@ public class ManualFeed {
             since = Math.max(since, tWrite);
             closingT0 = Math.max(closingT0, tWrite);
         }
+        if (restartPending && state == State.CLOSING) {
+            since = Math.max(since, tWrite);                // the still window restarts at the real zero write
+        }
         stopPending = false;
+        restartPending = false;
+    }
+
+    private boolean restartPending = false;
+
+    /**
+     * CLOSING: power was just taken off the feed again (review 10 Dec: LB's held-open reverse released) - the still
+     * run starts again and counts no earlier than this loop's zero-power write ({@link #feedWritten}); call it before
+     * this loop's {@link #update}.
+     */
+    public void restartStill(double t) {
+        if (state == State.CLOSING) {
+            stillSince = Double.NaN;
+            since = Math.max(since, t);                     // provisional until feedWritten
+            restartPending = true;
+        }
     }
 
     /**
@@ -79,6 +98,16 @@ public class ManualFeed {
      *                   reads 0 = still; a feed that keeps moving holds it open and sets {@link #heldOpen()})
      */
     public void update(double t, boolean shootHeld, boolean flywheelOk, boolean feedMoving) {
+        update(t, shootHeld, flywheelOk, feedMoving, t);
+    }
+
+    /**
+     * @param sampleT when the feed motion sample ({@code feedMoving}) was really acquired (same clock; review 10 Dec:
+     *                a slow read between the loop start and the encoder read must not hide a stale gap); the still
+     *                window and its stale-gap check run on these times. NaN = t
+     */
+    public void update(double t, boolean shootHeld, boolean flywheelOk, boolean feedMoving, double sampleT) {
+        double ts = Double.isFinite(sampleT) ? sampleT : t;
         double in = t - since;
         switch (state) {
             case IDLE:
@@ -96,7 +125,7 @@ public class ManualFeed {
             case OPEN:
                 if (!shootHeld) {
                     go(State.CLOSING, t);
-                    trackStill(t, feedMoving);
+                    trackStill(ts, feedMoving);
                 } else if (in >= DWELL_S) {
                     go(State.FEED, t);
                 }
@@ -104,18 +133,18 @@ public class ManualFeed {
             case FEED:
                 if (!shootHeld) {
                     go(State.CLOSING, t);
-                    trackStill(t, feedMoving);
+                    trackStill(ts, feedMoving);
                 }
                 break;
             case CLOSING:
                 if (shootHeld) {
                     go(State.OPEN, t);
                 } else {
-                    trackStill(t, feedMoving);
+                    trackStill(ts, feedMoving);
                     // close only once still for CLOSE_S, counted from the first still sample (never from the last
-                    // moving one) and not before the real zero write; past closeMaxS the gate is HELD OPEN and
-                    // reported - the close is retried every loop, indexer + kicker stay 0
-                    if (!Double.isNaN(stillSince) && t - Math.max(stillSince, since) >= CLOSE_S - 1e-9) {
+                    // moving one) to the newest sample, and not before the real zero write; past closeMaxS the gate is
+                    // HELD OPEN and reported - the close is retried every loop, indexer + kicker stay 0
+                    if (!Double.isNaN(stillSince) && ts - Math.max(stillSince, since) >= CLOSE_S - 1e-9) {
                         go(State.IDLE, t);
                     } else if (t - closingT0 >= closeMaxS - 1e-9) {
                         heldOpen = true;
