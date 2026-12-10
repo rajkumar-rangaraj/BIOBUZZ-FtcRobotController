@@ -758,3 +758,24 @@ and `lr1.teleop`; `SimMatchTest` is a fast software sim of the TeleOp from intak
   diagnosis thresholds (`ShooterGuard.noCurrentA` 0.3 A, `jamA` 7.5 A): unplug E-SHO -> ENCODER CABLE, unplug M-SHO ->
   POWER CABLE, hold the flywheel -> JAMMED.
 * Scoop holding STOW after the component test (servo warm?), and limp after an abort.
+
+## Web shooting tests (10 Dec, branch shoot-web)
+
+Laptop on the robot's Wi-Fi, http://192.168.43.1:8080/dash. INIT / START / STOP from the **Driver Hub** (without it
+the robot stops the OpMode after about 30 s, and its STOP is the emergency stop). Dashboard "buttons" are integers:
+raise by 1 and save (💾).
+
+**LR1 Shoot Test (web)** (group ShootTestWeb, `bench/LR1BenchShootWeb.java`): after START the flywheel (RPM),
+collector, kicker and indexer run; the drop gate stays LOCKED (65). The indexer pushes the stack onto the gate at
+INDEXER_HOLD_POWER and stops once packed. FIRE +1 or gamepad RB = one volley: wait for speed, indexer backs off,
+gate unlocks (0), feed OPEN_S, feed stops, kicker stops, gate locks. ABORT / LB stops it, CLEAR / X clears a JAM,
+RUN false = all off. GATE_SPEED_DEG_S 0 = jump; try 60 if the gate does not move at full speed.
+
+**LR1 Shot Table Builder (web)** (group ShotTableWeb, `bench/LR1BenchShotTableWeb.java`): robot on the AUTO start
+mark. INIT: HOLD X = turret zero (if none), HOLD A (still) = start pose (an earlier OpMode's pose is not trusted).
+START, push the robot (wheels loose), aim, FIRE, change RPM until it scores; set MADE / SHOTS / NOTE and SAVE (+1
+or A). UNDO = HOLD B, pose reset on the start mark = HOLD Y. USE_TABLE_RPM starts from today's table (+ RPM_TRIM);
+AIM_TURRET turns the turret to the CELL (needs the zero). Files on the hub: `/sdcard/lr1/shot_points.csv`
+(every spot, Pedro pose + table distance, kept between runs) and `shot_table_built.txt` (worked spots, BIN_IN groups,
+ready for ShotTableData). Get them with
+`adb pull /sdcard/lr1/shot_points.csv` / `adb pull /sdcard/lr1/shot_table_built.txt`.

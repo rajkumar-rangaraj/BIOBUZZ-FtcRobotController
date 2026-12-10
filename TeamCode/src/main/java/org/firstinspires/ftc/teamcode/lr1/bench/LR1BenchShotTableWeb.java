@@ -1,0 +1,332 @@
+package org.firstinspires.ftc.teamcode.lr1.bench;
+
+import com.acmerobotics.dashboard.FtcDashboard;
+import com.acmerobotics.dashboard.config.Config;
+import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+import org.firstinspires.ftc.teamcode.lr1.localization.LR1Localizer;
+import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
+import org.firstinspires.ftc.teamcode.lr1.logic.HoldToConfirm;
+import org.firstinspires.ftc.teamcode.lr1.logic.ShotBook;
+import org.firstinspires.ftc.teamcode.lr1.logic.ShotTable;
+import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
+import org.firstinspires.ftc.teamcode.lr1.teleop.FieldConstants;
+import org.firstinspires.ftc.teamcode.lr1.teleop.LocalizerProvider;
+import org.firstinspires.ftc.teamcode.lr1.teleop.ShotSolver;
+import org.firstinspires.ftc.teamcode.lr1.teleop.TeleOpConfig;
+
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * SHOT TABLE BUILDER from a BROWSER (10 Dec): http://192.168.43.1:8080/dash -> Configuration -> ShotTableWeb. Run it
+ * from the DRIVER HUB (its STOP is the emergency stop). The drive wheels are loose (FLOAT): push the robot by hand.
+ * <p>
+ * Start: robot on the AUTO start mark (intake against the audience wall, turret camera toward the HIVE). INIT: HOLD X
+ * = turret zero on the mark (if it has none), HOLD A with the robot still = Pinpoint recalibration + start pose. Then
+ * START, push the robot to a spot, aim (turn the robot, or AIM_TURRET), FIRE (RB / FIRE +1) and change RPM until it
+ * scores. SAVE (A / SAVE +1) writes the spot: Pedro pose, table distance to the CELL, RPM, MADE / SHOTS, NOTE.
+ * UNDO (HOLD B / UNDO +1) removes the last one, RESET_POSE (HOLD Y / +1) = back on the start mark, CLEAR (X / +1) =
+ * clear an indexer / collector JAM. The pose of an earlier OpMode is never trusted: HOLD A here (or HOLD Y later).
+ * <p>
+ * Files on the Control Hub ({@code /sdcard/lr1/}): {@code shot_points.csv} (every saved spot, kept between runs)
+ * and {@code shot_table_built.txt} (the worked spots binned into DISTANCE_IN / RPM lines for ShotTableData).
+ */
+@Config("ShotTableWeb")
+@TeleOp(name = "LR1 Shot Table Builder (web)", group = "LR1 Bench")
+public class LR1BenchShotTableWeb extends LinearOpMode {
+    /** RED / BLUE - read at INIT (re-INIT to change) */
+    public static String ALLIANCE = "RED";
+    /** AUDIENCE / REAR CELL */
+    public static String CELL = "AUDIENCE";
+    /** flywheel target, used when USE_TABLE_RPM is false */
+    public static double RPM = 2600;
+    /** true = RPM from today's shot table at the measured distance (+ RPM_TRIM) */
+    public static boolean USE_TABLE_RPM = false;
+    public static double RPM_TRIM = 0;
+    /** turret follows the CELL (only with a turret zero) */
+    public static boolean AIM_TURRET = false;
+    public static double COLLECTOR_POWER = 0.8;
+    public static double INDEXER_HOLD_POWER = 0.4;
+    public static double INDEXER_FEED_POWER = 0.8;
+    public static double KICKER_POWER = 1.0;
+    public static double OPEN_S = 2.0;
+    /** 0 = jump (as MANUAL); try 60 if the gate does not move */
+    public static double GATE_SPEED_DEG_S = 0;
+    public static boolean RUN = true;
+    /** what to write with the next SAVE: balls in / balls shot (SHOTS 0 = "this RPM worked") and a note */
+    public static int MADE = 0;
+    public static int SHOTS = 0;
+    public static String NOTE = "";
+    /** table: spots closer than this are averaged into one row (in); a spot "worked" at MADE / SHOTS >= this */
+    public static double BIN_IN = 3.0;
+    public static double MIN_MADE_FRACTION = 0.75;
+    /** +1 and save = the button */
+    public static int FIRE = 0;
+    public static int ABORT = 0;
+    public static int CLEAR = 0;
+    public static int SAVE = 0;
+    public static int UNDO = 0;
+    public static int RESET_POSE = 0;
+
+    static final String POINTS_FILE = "shot_points.csv", TABLE_FILE = "shot_table_built.txt";
+
+    private ShotBook book;
+    private File pointsFile, tableFile;
+    private String lastSaved = "-", fileStatus = "";
+    /** the dashboard's BIN_IN / MIN_MADE_FRACTION, read each loop (the static fields never change here) */
+    private double binIn = BIN_IN, minFraction = MIN_MADE_FRACTION;
+    /** false after a failed / partial load: a rewrite would drop the spots it could not read */
+    private boolean writeAllowed = true;
+
+    @Override
+    public void runOpMode() {
+        Telemetry tm = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
+        tm.setMsTransmissionInterval(100);
+        LR1Hardware hw = new LR1Hardware(hardwareMap);
+        WebCfg cfg = new WebCfg("ShotTableWeb");
+        FieldConstants.Alliance alliance = "BLUE".equalsIgnoreCase(cfg.str("ALLIANCE", ALLIANCE).trim())
+                ? FieldConstants.Alliance.BLUE : FieldConstants.Alliance.RED;
+        Turret turret = new Turret(hw.turret);
+        LR1Localizer loc = null;
+        ShootRig rig = null;
+        book = new ShotBook();
+        pointsFile = new File(CsvLog.dir(), POINTS_FILE);
+        tableFile = new File(CsvLog.dir(), TABLE_FILE);
+        boolean loadOk = true;
+        try {
+            int n = book.load(pointsFile);
+            fileStatus = "loaded " + n + " spots from " + pointsFile
+                    + (book.skipped() > 0 ? "  !! " + book.skipped() + " unreadable lines - SAVE / UNDO disabled" : "");
+            loadOk = book.skipped() == 0;
+        } catch (IOException | RuntimeException e) {
+            fileStatus = "!! cannot read " + pointsFile + " (" + e.getMessage() + ") - SAVE / UNDO disabled";
+            loadOk = false;
+        }
+        writeAllowed = loadOk;
+        // review: PoseSession is per app process - a pose set in an earlier OpMode (robot since carried) is not trusted
+        PoseSession.invalidate("Shot Table Builder INIT: HOLD A on the start mark");
+        try {
+            loc = LocalizerProvider.create(hw, turret, alliance);
+            HoldToConfirm zeroHold = new HoldToConfirm(1.0), poseHold = new HoldToConfirm(1.0);
+            while (opModeInInit()) {
+                hw.refresh();
+                loc.update();
+                double now = getRuntime();
+                if (zeroHold.update(now, gamepad1.x || gamepad2.x, !turret.zeroed() && Math.abs(turret.velDegS()) < 2)) {
+                    turret.zeroOnMark(hw::refresh);
+                }
+                double v = Math.hypot(loc.vxInPerS(), loc.vyInPerS());
+                if (poseHold.update(now, gamepad1.a || gamepad2.a, !Double.isFinite(v) || v < 1.0)) {
+                    loc.calibrateAtStart();
+                    PoseSession.markValid("start mark confirmed in the Shot Table Builder INIT");
+                }
+                tm.addLine("SHOT TABLE BUILDER " + alliance + " - robot on the start mark (intake on the audience wall)");
+                tm.addLine("HOLD X 1 s = turret zero on the mark.  HOLD A 1 s (robot still) = start pose.  Then START.");
+                tm.addData("Turret", turret.zeroed() ? "zeroed" : "NOT ZEROED (AIM_TURRET will not move it)");
+                tm.addData("Pose", "%.1f, %.1f in  %.0f deg  %s  %s", loc.xIn(), loc.yIn(),
+                        Math.toDegrees(loc.headingRad()), loc.isHealthy() ? "healthy" : "UNHEALTHY",
+                        PoseSession.valid() ? "set" : "NOT SET - HOLD A");
+                tm.addData("Localizer", loc.status());
+                tm.addData("File", fileStatus);
+                tm.addData("Not configured", hw.missingText());
+                tm.update();
+            }
+            if (isStopRequested()) {
+                return;
+            }
+            for (DcMotorEx m : new DcMotorEx[]{hw.fl, hw.fr, hw.bl, hw.br}) {
+                if (m != null) {
+                    m.setPower(0);
+                    m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);   // pushed by hand
+                }
+            }
+            rig = new ShootRig(hw, cfg);
+            run(hw, cfg, alliance, turret, loc, rig, tm);
+        } finally {
+            if (rig != null) {
+                rig.shutdown();
+            } else {
+                hw.stopAll(false);
+            }
+            if (turret.zeroed() && turret.present()) {   // keep the turret zero for the next OpMode (as the TeleOp)
+                boolean interrupted = Thread.interrupted();
+                interrupted |= turret.settleAndRemember(hw::refresh, 0.3);
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            if (loc != null) {
+                loc.close();
+            }
+        }
+    }
+
+    private void run(LR1Hardware hw, WebCfg cfg, FieldConstants.Alliance alliance, Turret turret, LR1Localizer loc,
+                     ShootRig rig, Telemetry tm) {
+        TeleOpConfig tcfg = new TeleOpConfig();
+        ShotTable table = ShotTable.lr1();
+        ShotSolver solver = new ShotSolver();
+        WebCfg.Counter save = new WebCfg.Counter(cfg, "SAVE", 0), undo = new WebCfg.Counter(cfg, "UNDO", 0),
+                reset = new WebCfg.Counter(cfg, "RESET_POSE", 0);
+        HoldToConfirm undoHold = new HoldToConfirm(1.0), resetHold = new HoldToConfirm(1.0);
+        ElapsedTime clock = new ElapsedTime();
+        rig.start(clock.seconds());
+        double volts = hw.volts(), heldRpm = Double.NaN;
+        boolean lastA = gamepad1.a || gamepad2.a;      // A still held from INIT's HOLD A is not a SAVE
+        int loop = 0;
+        while (opModeIsActive()) {
+            boolean readOk = hw.refreshBulk() || hw.bulkOk(hw.indexer);
+            double t = clock.seconds();
+            if (loop++ % 10 == 0) {
+                volts = hw.volts();
+            }
+            loc.update();
+            binIn = cfg.num("BIN_IN", BIN_IN);
+            minFraction = cfg.num("MIN_MADE_FRACTION", MIN_MADE_FRACTION);
+            FieldConstants.Cell cellSel = "REAR".equalsIgnoreCase(cfg.str("CELL", CELL).trim())
+                    ? FieldConstants.Cell.REAR : FieldConstants.Cell.AUDIENCE;
+            FieldConstants.Pose cell = FieldConstants.cell(alliance, cellSel);
+            boolean poseOk = loc.isHealthy() && PoseSession.valid();
+            solver.solve(loc.xIn(), loc.yIn(), loc.headingRad(), 0, 0, 0, cell, table, tcfg, 0);
+            double dist = solver.valid ? solver.realDistanceIn : Double.NaN;
+            double tableRpm = Double.isFinite(dist) ? table.rpmAt(dist) : Double.NaN;
+
+            // table RPM: rounded to 25 (pose noise would change the target every loop, and a new target resets "at
+            // speed"), and frozen during a volley
+            double rpm;
+            if (!cfg.bool("USE_TABLE_RPM", USE_TABLE_RPM)) {
+                rpm = cfg.num("RPM", RPM);
+                heldRpm = Double.NaN;
+            } else if (rig.window.busy() && Double.isFinite(heldRpm)) {
+                rpm = heldRpm;
+            } else {
+                rpm = poseOk && Double.isFinite(tableRpm)
+                        ? Math.round((tableRpm + cfg.num("RPM_TRIM", RPM_TRIM)) / 25.0) * 25.0 : 0;
+                heldRpm = rpm;
+            }
+            rig.update(t, volts, rpm, readOk, gamepad1.right_bumper || gamepad2.right_bumper,
+                    gamepad1.left_bumper || gamepad2.left_bumper, gamepad1.x || gamepad2.x);
+
+            if (cfg.bool("AIM_TURRET", AIM_TURRET) && turret.zeroed() && poseOk && solver.valid) {
+                turret.seek(t, solver.turretLegalDeg, tcfg.turretKp, loop % 5 == 0);
+            } else if (turret.present()) {
+                turret.drive(t, 0, false);
+            }
+
+            // ---- buttons ----
+            boolean a = gamepad1.a || gamepad2.a;
+            if (save.changed() | (a && !lastA)) {
+                saveSpot(cfg, alliance, cellSel, loc, dist, rig.rpmTarget, tableRpm, poseOk);
+            }
+            lastA = a;
+            if ((undo.changed() | undoHold.update(t, gamepad1.b || gamepad2.b, true)) && writeAllowed) {
+                ShotBook.Point p = book.removeLast();
+                lastSaved = p == null ? "UNDO: nothing to remove" : "UNDO removed " + describe(p);
+                write();
+            }
+            if (reset.changed() | resetHold.update(t, gamepad1.y || gamepad2.y, true)) {
+                loc.resetToStart();
+                PoseSession.markValid("start mark (Shot Table Builder RESET_POSE)");
+                lastSaved = "pose reset to the start mark";
+            }
+
+            if (loop % 4 == 0) {
+                tm.addLine("RB / FIRE = volley  LB / ABORT = stop  A / SAVE = save spot  HOLD B = undo  HOLD Y = pose reset  X = clear JAM");
+                tm.addData("Pose", "%.1f, %.1f in  %.0f deg  %s", loc.xIn(), loc.yIn(), Math.toDegrees(loc.headingRad()),
+                        poseOk ? "ok" : "!! NOT TRUSTED - SAVE refused");
+                tm.addData("CELL " + cellSel, "distance %.1f in  (table %s)  table RPM %.0f", dist,
+                        solver.valid && table.inRange(dist) ? "in range" : "OUTSIDE", tableRpm);
+                tm.addData("Aim", "turret wants %.0f deg, turret now %s", solver.turretWantedDeg,
+                        turret.zeroed() ? String.format(Locale.US, "%.0f deg", turret.deg()) : "? (no zero)");
+                rig.telemetry(tm);
+                tm.addData("Next SAVE", "RPM %.0f  MADE %d / SHOTS %d  note '%s'", rig.rpmTarget,
+                        cfg.integer("MADE", MADE), cfg.integer("SHOTS", SHOTS), cfg.str("NOTE", NOTE));
+                tm.addData("Last", lastSaved);
+                tm.addData("Spots", "%d saved  %s", book.size(), fileStatus);
+                List<ShotBook.Row> rows = book.table(binIn, minFraction, alliance.name(), cellSel.name());
+                tm.addData("Table", ShotBook.javaArrays(rows).replace('\n', ' '));
+                tm.addData("Battery", "%.1f V", volts);
+                tm.update();
+            }
+        }
+    }
+
+    private void saveSpot(WebCfg cfg, FieldConstants.Alliance alliance, FieldConstants.Cell cell, LR1Localizer loc,
+                          double dist, double rpm, double tableRpm, boolean poseOk) {
+        if (!writeAllowed) {
+            lastSaved = "!! SAVE refused: the points file was not read completely (fix it on the hub, re-INIT)";
+            return;
+        }
+        if (!poseOk || !Double.isFinite(dist)) {
+            lastSaved = "!! SAVE refused: the pose is not trusted (HOLD Y on the start mark)";
+            return;
+        }
+        if (rpm <= 0) {
+            lastSaved = "!! SAVE refused: flywheel RPM is 0";
+            return;
+        }
+        ShotBook.Point p = new ShotBook.Point();
+        p.time = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
+        p.alliance = alliance.name();
+        p.cell = cell.name();
+        p.x = loc.xIn();
+        p.y = loc.yIn();
+        p.headingDeg = Math.toDegrees(loc.headingRad());
+        p.distIn = dist;
+        p.rpm = rpm;
+        p.made = cfg.integer("MADE", MADE);
+        p.shots = cfg.integer("SHOTS", SHOTS);
+        p.tableRpm = tableRpm;
+        p.pose = loc.status();
+        p.note = cfg.str("NOTE", NOTE);
+        book.add(p);
+        lastSaved = "SAVED " + describe(p);
+        write();
+    }
+
+    private static String describe(ShotBook.Point p) {
+        return String.format(Locale.US, "%.1f in @ %.0f RPM (%d/%d)", p.distIn, p.rpm, p.made, p.shots);
+    }
+
+    /** the whole points file and the table file, after every SAVE / UNDO */
+    private void write() {
+        try {
+            book.save(pointsFile);
+            StringBuilder sb = new StringBuilder("// LR1 Shot Table Builder ")
+                    .append(new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date()))
+                    .append(" - worked spots (MADE / SHOTS >= ").append(minFraction).append("), ")
+                    .append(binIn).append(" in bins. Paste into ShotTableData.\n");
+            for (String a : new String[]{"RED", "BLUE"}) {
+                for (String c : new String[]{"AUDIENCE", "REAR"}) {
+                    List<ShotBook.Row> rows = book.table(binIn, minFraction, a, c);
+                    if (!rows.isEmpty()) {
+                        sb.append("\n// ").append(a).append(' ').append(c).append('\n')
+                                .append(ShotBook.javaArrays(rows)).append('\n');
+                    }
+                }
+            }
+            sb.append("\n// all alliances / CELLs together\n")
+                    .append(ShotBook.javaArrays(book.table(binIn, minFraction, null, null))).append('\n');
+            try (FileWriter w = new FileWriter(tableFile)) {
+                w.write(sb.toString());
+            }
+            fileStatus = "written " + pointsFile.getName() + " + " + tableFile.getName();
+        } catch (IOException | RuntimeException e) {
+            fileStatus = "!! cannot write: " + e.getMessage();
+        }
+    }
+}
