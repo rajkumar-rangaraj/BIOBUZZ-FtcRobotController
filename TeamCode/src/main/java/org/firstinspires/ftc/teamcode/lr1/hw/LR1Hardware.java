@@ -385,8 +385,9 @@ public class LR1Hardware {
         if (s == null) {
             return;
         }
-        pwm(s, true);
+        // position FIRST: enabling a never-positioned Lynx servo NACKs (SERVO_NOT_CONFIG_BEFORE_ENABLED, 10 Dec)
         s.setPosition(pos);
+        pwm(s, true);
         if (s == scoop) {
             scoopCmdPos = pos;
             scoopCmdNs = System.nanoTime();
