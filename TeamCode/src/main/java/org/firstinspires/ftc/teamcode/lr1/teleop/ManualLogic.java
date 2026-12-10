@@ -18,13 +18,15 @@ import java.util.Locale;
  *                               over 0.3 s (the left stick takes over at once); B / BACK / START = 0 at once
  * RT / LT (hold)                intake IN / OUT
  * RB (hold, flywheel OFF)       indexer IN (store, blocker closed)
- * RB TAP (flywheel ON)          7 Dec: SHOOT ALL - back-off, blocker opens, the indexer feeds by itself (pausing while
- *                               the flywheel is out of its band) until the stack is empty (dips + forward travel; no
+ * RB TAP (flywheel ON)          7 Dec: SHOOT ALL - back-off, blocker opens, the indexer feeds by itself (10 Dec: it
+ *                               starts only at speed, then runs NON-STOP with the kicker through the per-ball dips)
+ *                               until the stack is empty (dips + forward travel; no
  *                               encoder travel: no ball for {@value #NO_DIP_FEED_S} s of feeding) or {@value #VOLLEY_MAX_S}
  *                               s after the tap, then the blocker closes. RB again or B = stop. A press made with the
  *                               flywheel off stays a store until released
  * KICKER                        7 Dec: runs BY ITSELF whenever the flywheel is at speed (>= 95 %, settled, not
- *                               recovering from a dip) - no button; a ball resting on it (held ball 1) launches then
+ *                               recovering from a dip) - no button; a ball resting on it (held ball 1) launches then.
+ *                               10 Dec: during a SHOOT ALL feed it keeps running with the indexer through the dips
  * LB (hold)                     indexer OUT
  * X                             flywheel ON at the selected preset (the turret stays where it is)
  * B                             flywheel OFF + turret stop + clear faults (and stops SHOOT ALL)
@@ -50,6 +52,11 @@ public class ManualLogic {
     /** encoder watchdog (8 Dec bug bash BB04 #1): powered this long with less than this much motion = trip */
     public static final double TURRET_ENC_S = 0.3, TURRET_ENC_DEG = 3.0;
     public static final double FLYWHEEL_OK_FRACTION = 0.95;
+    /**
+     * 10 Dec: a SHOOT ALL feed that started at speed pauses only below this fraction of the target (two stacked ball
+     * dips are about 13 %) and goes on at {@link #FEED_RESUME_FRACTION} - no settle, no dip re-arm
+     */
+    public static final double FEED_HOLD_FRACTION = 0.85, FEED_RESUME_FRACTION = 0.90;
     /** the flywheel counts as "not turning" (shooter not connected?) after this long below 10 % of its target */
     public static final double FLYWHEEL_DEAD_S = 2.0;
     /** SHOOT ALL: a volley ends at most this long after its RB tap (absolute: waiting for speed / paused counts too) */
@@ -65,6 +72,8 @@ public class ManualLogic {
     public final ManualFeed feed = new ManualFeed();
     private final DipDetector dips = new DipDetector();
     private boolean volley = false, rbStart = false, rbNoStore = false, kickOk = false, volleyEndPending = false;
+    /** SHOOT ALL: the feed started at speed in this FEED phase - it now runs continuously (no pause per dip) */
+    private boolean volleyFeeding = false, feedLow = false;
     private double volleyDeadline = Double.POSITIVE_INFINITY, inBandSince = Double.NaN, bandTarget = 0;
     private double noDipFeedS = 0, emptyTicks = 0, emptyMax = Double.NaN, dipT = -1e9;
     private double lastKicker = 0, lastT = Double.NaN, lastFeedIdx = 0, feedOnSince = Double.NaN;
@@ -318,7 +327,23 @@ public class ManualLogic {
         boolean shootHeld = volley
                 && (feed.state() != ManualFeed.State.IDLE || (kickOk && !scoopBusy && !settlingBefore));
         boolean feedMoving = dip || (Double.isFinite(in.idxVel) && Math.abs(in.idxVel) >= cfg.packStallTicksPerS);
-        feed.update(t, shootHeld, kickOk && !lb, feedMoving);
+        // 10 Dec (driver): SHOOT ALL feeds CONTINUOUSLY - the at-speed check (kickOk) gates only the START of the feed
+        // (the first FEED loop); from then on indexer + kicker keep running through every ball's flywheel dip until
+        // the volley ends (STACK EMPTY / RB / B / flywheel off / fault / cap) or LB is held (LB re-arms the check)
+        if (!volley || lb || feed.state() != ManualFeed.State.FEED) {
+            volleyFeeding = false;
+            feedLow = false;
+        }
+        if (volleyFeeding) {
+            // the one pause left: a flywheel far below its target (sag / overload) - not a ball's dip (about 7 %)
+            double frac = target > 0 && Double.isFinite(in.shooterRpm) ? in.shooterRpm / target : 0;
+            feedLow = frac < FEED_HOLD_FRACTION || (feedLow && frac < FEED_RESUME_FRACTION);
+        }
+        boolean nonStop = volleyFeeding && !feedLow;
+        feed.update(t, shootHeld, (kickOk || nonStop) && !lb, feedMoving);
+        if (volley && !lb && feed.state() == ManualFeed.State.FEED && feed.indexer > 0) {
+            volleyFeeding = true;
+        }
         // the blocker was just commanded closed: no indexer either way until it has had CLOSE_S to get down
         if (lastRetract && !feed.blockerRetract) {
             closedT = t;                                    // provisional: blockerWritten() moves it to the real write
@@ -338,8 +363,8 @@ public class ManualLogic {
         o.indexer = idx;
         o.readIndexerAmps = idx != 0;
         // the kicker stops for the whole CLOSING and the settle after it (the blocker never moves on a moving kicker)
-        o.kicker = kickOk && !scoopBusy && feed.state() != ManualFeed.State.CLOSING && !blockerSettling
-                ? feed.kickerPower : 0;
+        o.kicker = (kickOk || nonStop) && !scoopBusy && feed.state() != ManualFeed.State.CLOSING
+                && !blockerSettling ? feed.kickerPower : 0;
         o.blockerRetract = feed.blockerRetract;
         lastFeedIdx = volley && feed.state() == ManualFeed.State.FEED ? idx : 0;   // applies until the next loop
         lastKicker = o.kicker;
@@ -589,8 +614,8 @@ public class ManualLogic {
                     s = "SHOOT ALL: blocker opening";
                     break;
                 case FEED:
-                    s = idx > 0 ? "SHOOT ALL: feeding (" + shots + " shots)" : scoopBusy ? "SHOOT ALL paused: scoop moving"
-                            : "SHOOT ALL paused: flywheel " + speed;
+                    s = idx > 0 ? "SHOOT ALL: feeding non-stop (" + shots + " dips seen)" : scoopBusy
+                            ? "SHOOT ALL paused: scoop moving" : "SHOOT ALL paused: flywheel " + speed;
                     break;
                 case CLOSING:
                     s = "SHOOT ALL: blocker closing";
@@ -644,6 +669,11 @@ public class ManualLogic {
     /** SHOOT ALL (RB tap) is running */
     public boolean volley() {
         return volley;
+    }
+
+    /** SHOOT ALL is feeding non-stop (started at speed; dips no longer pause indexer + kicker) */
+    public boolean volleyFeeding() {
+        return volleyFeeding;
     }
 
     /** why the last SHOOT ALL ended (null = none since the last RB press) */

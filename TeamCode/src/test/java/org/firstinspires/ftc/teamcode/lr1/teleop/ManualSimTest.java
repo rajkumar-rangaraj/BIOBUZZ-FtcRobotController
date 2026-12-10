@@ -26,6 +26,7 @@ public class ManualSimTest {
         sim.coast = true;
         sim.realism = true;
         sim.ball1OnKicker = true;
+        sim.kickFloorFrac = ManualLogic.FEED_HOLD_FRACTION;
         step();
     }
 
@@ -36,10 +37,12 @@ public class ManualSimTest {
         m.feedWritten(in.t);
         m.blockerWritten(in.t);
         double target = m.targetRpm();
-        if (out.kicker != 0 && !(target > 0 && rpmIn >= ManualLogic.FLYWHEEL_OK_FRACTION * target)) {
+        // 10 Dec: a SHOOT ALL feed that started at speed runs non-stop through the dips (by design)
+        boolean nonStop = m.volleyFeeding();
+        if (!nonStop && out.kicker != 0 && !(target > 0 && rpmIn >= ManualLogic.FLYWHEEL_OK_FRACTION * target)) {
             kickBelowSpeed++;
         }
-        if (out.indexer > 0 && m.feed.state() == ManualFeed.State.FEED
+        if (!nonStop && out.indexer > 0 && m.feed.state() == ManualFeed.State.FEED
                 && !(rpmIn >= ManualLogic.FLYWHEEL_OK_FRACTION * target)) {
             feedBelowSpeed++;
         }
@@ -141,24 +144,62 @@ public class ManualSimTest {
     }
 
     @Test
-    public void rbTapBeforeTheFlywheelIsUpWaitsThenShootsAllAndPausesInEveryDip() {
+    public void rbTapBeforeTheFlywheelIsUpWaitsThenFeedsNonStopUntilTheVolleyEnds() {
         preload(4);
         tapX();
         tap(true);                                           // tapped at once: the feed waits for the speed
         assertTrue(m.volley());
         assertEquals(ManualFeed.State.IDLE, m.feed.state());
-        int[] pauses = {0};
-        boolean[] wasFeeding = {false};
+        double t0 = sim.t;
+        double[] feedStart = {Double.NaN}, lastBall = {Double.NaN};
+        int[] fired = {0}, off = {0};
         assertTrue(runUntil(10, () -> {
-            boolean feeding = out.indexer > 0 && m.feed.state() == ManualFeed.State.FEED;
-            if (wasFeeding[0] && !feeding && m.feed.state() == ManualFeed.State.FEED) {
-                pauses[0]++;
+            if (Double.isNaN(feedStart[0]) && out.indexer > 0 && m.feed.state() == ManualFeed.State.FEED) {
+                feedStart[0] = sim.t;
+                assertTrue("the feed STARTS only at speed", m.atSpeed());
             }
-            wasFeeding[0] = feeding;
+            if (!Double.isNaN(feedStart[0]) && m.volley() && m.feed.state() == ManualFeed.State.FEED) {
+                // every loop until the volley ends: indexer at the feed power, kicker on - no pause per ball
+                if (out.indexer != m.feed.feedPower || out.kicker != m.feed.kickerPower) {
+                    off[0]++;
+                }
+            }
+            if (sim.fired != fired[0]) {
+                fired[0] = sim.fired;
+                lastBall[0] = sim.t;
+            }
             return !m.volley() && m.feed.state() == ManualFeed.State.IDLE;
         }));
         assertEquals(4, sim.fired);
-        assertTrue("the feed paused in the dips (" + pauses[0] + ")", pauses[0] >= 3);
+        assertEquals("loops without indexer / kicker during the volley feed", 0, off[0]);
+        System.out.printf(java.util.Locale.US, "MANUAL SHOOT ALL 4 balls: tap -> feed start %.2f s, feed start -> "
+                + "ball 4 out %.2f s, tap -> ball 4 %.2f s%n", feedStart[0] - t0, lastBall[0] - feedStart[0],
+                lastBall[0] - t0);
+        clean();
+    }
+
+    @Test
+    public void atSpeedTheVolleyFiresFourBallsInAboutOneSecondOfFeeding() {
+        preload(4);
+        tapX();
+        assertTrue(runUntil(4, () -> sim.fired == 1));       // held ball 1 launches by itself at speed
+        assertTrue(runUntil(4, m::atSpeed));
+        run(0.3);
+        double tap = sim.t;
+        tap(true);
+        double[] feedStart = {Double.NaN};
+        assertTrue(runUntil(6, () -> {
+            if (Double.isNaN(feedStart[0]) && out.indexer > 0 && m.feed.state() == ManualFeed.State.FEED) {
+                feedStart[0] = sim.t;
+            }
+            return sim.fired == 4;
+        }));
+        double tapToFeed = feedStart[0] - tap, feedToLast = sim.t - feedStart[0];
+        System.out.printf(java.util.Locale.US, "MANUAL SHOOT ALL at speed: tap -> feed %.2f s (back-off %.2f + "
+                + "dwell %.2f), balls 2-4 out %.2f s after the feed started%n", tapToFeed, ManualFeed.BACKOFF_S,
+                ManualFeed.DWELL_S, feedToLast);
+        assertEquals(ManualFeed.BACKOFF_S + ManualFeed.DWELL_S, tapToFeed, 0.1);
+        assertTrue("balls 2-4 within 1.2 s of feeding: " + feedToLast, feedToLast <= 1.2);
         clean();
     }
 

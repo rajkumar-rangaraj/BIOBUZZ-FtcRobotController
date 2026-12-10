@@ -239,7 +239,7 @@ public class ManualLogicTest {
         tapRb();
         run(0.8);
         assertEquals(ManualFeed.State.FEED, m.feed.state());
-        in.shooterRpm = 0.9 * target;                        // a weak flywheel: the feed pauses, nothing counts
+        in.shooterRpm = 0.8 * target;                        // below the non-stop hold floor: the feed pauses
         run(1.0);
         assertEquals(0, out.indexer, EPS);
         assertEquals(0, out.kicker, EPS);

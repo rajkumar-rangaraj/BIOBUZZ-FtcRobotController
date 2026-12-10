@@ -275,15 +275,24 @@ MANUAL details (7 Dec, coach: every button stays, only shooting changed):
 
 * **Kicker = automatic.** It runs whenever the flywheel is ON and at speed (>= 95 % of the preset continuously for 0.15 s -
   restarted by any low / invalid reading, a dip or a new preset - not recovering from a dip - `DipDetector` re-armed, max 1.0 s), with shooter / kicker / blocker /
-  indexer configured and no indexer JAM; it stops when the flywheel is off / below speed / in a dip, during a scoop
+  indexer configured and no indexer JAM; it stops when the flywheel is off / below speed / in a dip (except inside a
+  SHOOT ALL feed, see below), during a scoop
   swing, while the blocker is closing and for 0.3 s after the close. It never runs before speed. **In MANUAL the held
   ball 1 (resting on the stopped kicker under the flywheel) WILL LAUNCH as soon as the flywheel reaches speed - with no
   button and the blocker closed (the coach accepts this; aim before pressing X).**
 * **RB TAP = SHOOT ALL** (a PRESS made with the flywheel ON; a press made with it off stays a store until released - X does not turn it into a volley): the existing safe sequence
-  (`ManualFeed`): indexer back-off 0.15 s -> blocker RETRACT, 0.4 s dwell -> indexer at the feed power 0.8 - only while
-  the flywheel is at speed (it pauses in every dip and resumes). It feeds by itself, nothing held, until STACK EMPTY:
+  (`ManualFeed`): indexer back-off 0.15 s -> blocker RETRACT, 0.4 s dwell -> indexer at the feed power 0.8. **10 Dec
+  (driver: "the indexer goes OFF"): the feed STARTS only with the flywheel at speed, then indexer 0.8 + kicker run
+  NON-STOP through every ball's dip** (before, both stopped in each dip and waited for 0.15 s back in the band + the
+  dip detector re-armed: ~0.35 s lost per ball). The one pause left: the flywheel below 85 % of its preset (sag /
+  overload - one ball's dip is ~7 %, two stacked ~13 %); it goes on at 90 % with no settle. It feeds by itself, nothing held, until STACK EMPTY:
   the indexer moved (nipToKicker + 1) ball pitches (~970 ticks, as RED / BLUE) beyond its highest position since the
-  last dip, or - only while the encoder shows no forward travel (none / dead) - 1.5 s of powered feeding without a dip since the last confirmed advance, or 8 s after the tap (absolute: waiting for speed / paused counts).
+  last dip (with a non-stop feed several balls can share one dip - all of a 4-ball stack still fits inside that travel), or - only while the encoder shows no forward travel (none / dead) - 1.5 s of powered feeding without a dip since the last confirmed advance, or 8 s after the tap (absolute: waiting for speed / paused counts).
+  Volley time (sim, flywheel already at speed): tap -> feed 0.58 s (back-off 0.15 + dwell 0.40 + a loop), then about
+  0.16 s per ball (3 balls in 0.48 s, was 1.08 s) - 4 balls behind the gate ~1.2 s, limited by the back-off + dwell
+  (0.55 s) and the indexer feed speed; tapped before speed, the spin-up comes first. RED / BLUE are NOT changed: their
+  SHOOT ALL still pauses in each dip (`DriverMapLogic` feedOk needs the ready band, a settled dip baseline and no dip -
+  it also guards the aim gates); decide after MANUAL is tried on the robot.
   Then the feed stops first and the blocker closes once the feed has been still 0.3 s (timed from the real zero-power write of kicker + indexer) (a dip or indexer motion
   restarts that wait), or 1.0 s after the close started at the latest, then 0.3 s settle. **RB again or B = stop** (same safe close; B also turns the
   flywheel off). LB held during a volley pauses the feed. Any fault (shooter / indexer / roller JAM, turret trip, a device missing) ENDS the volley; clearing it never resumes it (a fresh RB tap does). No shot starts while the scoop swings or within 0.3 s of a

@@ -32,7 +32,7 @@ class SimRobot {
     boolean turretZeroTrusted = true;
 
     // flywheel
-    double rpm = 0, rpmTarget = 0;
+    double rpm = 0, rpmTarget = 0, rpmSeen = 0;
     final ReadyGate gate = new ReadyGate();
     boolean ready = false;
 
@@ -92,6 +92,7 @@ class SimRobot {
                 : "TURRET " + turretFault;
         in.turretZeroTrusted = turretZeroed && turretZeroTrusted;
         in.shooterRpm = rpm;
+        rpmSeen = rpm;
         in.shooterTargetRpm = rpmTarget;
         in.shooterReady = ready;
         // realism: the hub reading is one loop old (bulk read before the last loop's command took effect)
@@ -166,7 +167,8 @@ class SimRobot {
         if (o.kicker != 0 && !ball1OnKicker && (!retracted || t - retractSince < LR1Config.BLOCKER_DWELL_S - 1e-9)) {
             violations.add(String.format("t=%.2f kicker before the blocker dwell", t));
         }
-        if (o.kicker != 0 && !ready && rpm < rpmTarget * 0.9) {
+        // judged on the speed the logic SAW (a ball fired in this very step lowers rpm after the decision)
+        if (o.kicker != 0 && !ready && rpmSeen < rpmTarget * kickFloorFrac) {
             violations.add(String.format("t=%.2f kicker with the flywheel far from ready", t));
         }
         if (o.indexer > 0 && !TurretMath.inLoadRange(turretDeg)) {
@@ -371,6 +373,8 @@ class SimRobot {
     static final double BLOCK_STILL_S = 0.30, KICKER_COAST_S = 0.15;
     /** indexer coast time constant (s); small = a hard BRAKE (the encoder shows no motion while the kicker coasts) */
     double idxCoastTauS = 0.04;
+    /** the kicker must never run below this fraction of the target (MANUAL's non-stop SHOOT ALL: its hold floor) */
+    double kickFloorFrac = 0.9;
     /**
      * realism (DriverMapHarness: on): the indexer encoder is read one loop late and the indexer motor accelerates
      * with a first-order lag ({@link #idxAccelTauS}); the old map's tests run without it
