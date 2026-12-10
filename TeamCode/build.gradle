@@ -37,3 +37,13 @@ dependencies {
     implementation 'com.pedropathing:revhub:3.0.2'
     implementation 'com.pedropathing:tuning:1.0.3'
 }
+
+// FTC Dashboard (9 Dec): browser control without a Driver Hub at http://192.168.43.1:8080/dash
+repositories {
+    maven { url 'https://maven.brott.dev/' }
+}
+dependencies {
+    implementation('com.acmerobotics.dashboard:dashboard:0.6.0') {
+        exclude group: 'org.firstinspires.ftc'
+    }
+}
