@@ -280,7 +280,7 @@ MANUAL details (7 Dec, coach: every button stays, only shooting changed):
   swing, while the blocker is closing and for 0.3 s after the close. It never runs before speed. **In MANUAL the held
   ball 1 (resting on the stopped kicker under the flywheel) WILL LAUNCH as soon as the flywheel reaches speed - with no
   button and the blocker closed (the coach accepts this; aim before pressing X).**
-* **RB TAP = SHOOT ALL** (a PRESS made with the flywheel ON; a press made with it off stays a store until released - X does not turn it into a volley): the existing safe sequence
+* **RB TAP = SHOOT ALL** (a PRESS made with the flywheel ON; a press made with it off never becomes a volley - X does not turn it into one; review 10 Dec: it stops storing once the flywheel is ON): the existing safe sequence
   (`ManualFeed`): indexer back-off 0.15 s -> blocker RETRACT, 0.4 s dwell -> indexer at the feed power 0.8. **10 Dec
   (driver: "the indexer goes OFF"): the feed STARTS only with the flywheel at speed, then indexer 0.8 + kicker run
   NON-STOP through every ball's dip** (before, both stopped in each dip and waited for 0.15 s back in the band + the
@@ -294,10 +294,10 @@ MANUAL details (7 Dec, coach: every button stays, only shooting changed):
   SHOOT ALL still pauses in each dip (`DriverMapLogic` feedOk needs the ready band, a settled dip baseline and no dip -
   it also guards the aim gates); decide after MANUAL is tried on the robot.
   Then the feed stops first and the blocker closes once the feed has been still 0.3 s (timed from the real zero-power write of kicker + indexer) (a dip or indexer motion
-  restarts that wait), or 1.0 s after the close started at the latest, then 0.3 s settle. **RB again or B = stop** (same safe close; B also turns the
-  flywheel off). LB held during a volley pauses the feed. Any fault (shooter / indexer / roller JAM, turret trip, a device missing) ENDS the volley; clearing it never resumes it (a fresh RB tap does). No shot starts while the scoop swings or within 0.3 s of a
+  restarts that wait), then 0.3 s settle. Review 10 Dec: it NEVER closes on a moving feed - still moving 1.0 s after the close started = "GATE HELD OPEN: feed still moving" on the warning line (indexer + kicker stay 0, the close is retried every loop and happens by itself once the feed is still 0.3 s; RB again reopens the volley). **RB again or B = stop** (same safe close; B also turns the
+  flywheel off). LB held during a volley pauses the feed AND the kicker (review 10 Dec: no launch from a paused volley). Any fault (shooter / indexer / roller JAM, turret trip, a device missing) ENDS the volley; clearing it never resumes it (a fresh RB tap does). No shot starts while the scoop swings or within 0.3 s of a
   close.
-* **RB hold with the flywheel OFF** (or with no shooter / kicker / blocker) = store exactly as before (indexer IN 0.4,
+* **RB hold with the flywheel OFF** (or with no shooter: the flywheel is not commanded) = store. Review 10 Dec: NEVER with the flywheel ON - the indexer then stays 0 behind the locked gate until a volley opens it (e.g. RB pressed under LB, LB released: no store) exactly as before (indexer IN 0.4,
   blocker closed, it never opens). A SHOOT press (or the press that stops a volley) stores nothing until RB is released - also while the volley waits for speed or after it ended.
 
 Turret by hand: 0.25 power. 8 Dec bug bash (BB03 #2/#5, BB04 #1): with a turret zero CARRIED from AUTO / an earlier

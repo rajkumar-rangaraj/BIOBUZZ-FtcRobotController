@@ -23,7 +23,7 @@ import java.util.Locale;
  *                               until the stack is empty (dips + forward travel; no
  *                               encoder travel: no ball for {@value #NO_DIP_FEED_S} s of feeding) or {@value #VOLLEY_MAX_S}
  *                               s after the tap, then the blocker closes. RB again or B = stop. A press made with the
- *                               flywheel off stays a store until released
+ *                               flywheel off never becomes a volley; no store at all with the flywheel ON (review)
  * KICKER                        7 Dec: runs BY ITSELF whenever the flywheel is at speed (>= 95 %, settled, not
  *                               recovering from a dip) - no button; a ball resting on it (held ball 1) launches then.
  *                               10 Dec: during a SHOOT ALL feed it keeps running with the indexer through the dips
@@ -353,7 +353,10 @@ public class ManualLogic {
         boolean blockerSettling = t - closedT < ManualFeed.CLOSE_S;
         double idx = feed.indexer;
         if (feed.state() == ManualFeed.State.IDLE) {
-            idx = blockerSettling ? 0 : rb && !lb && !rbNoStore ? PACK_POWER : lb && !rb ? -UNJAM_POWER : 0;
+            // store (0.4 into the CLOSED gate) only with the flywheel OFF (review 10 Dec): with it on, RB shoots or
+            // holds - never pushes the stack against the locked gate at speed
+            boolean store = rb && !lb && !rbNoStore && target <= 0;
+            idx = blockerSettling ? 0 : store ? PACK_POWER : lb && !rb ? -UNJAM_POWER : 0;
         }
         boolean idxOk = in.hasIndexer && in.indexerFault == null;
         if (!idxOk || scoopBusy) {
@@ -362,9 +365,10 @@ public class ManualLogic {
         idx = packRule(t, idx, in.idxVel, feed.state() == ManualFeed.State.IDLE && idx > 0);
         o.indexer = idx;
         o.readIndexerAmps = idx != 0;
-        // the kicker stops for the whole CLOSING and the settle after it (the blocker never moves on a moving kicker)
+        // the kicker stops for the whole CLOSING and the settle after it (the blocker never moves on a moving kicker),
+        // and while LB pauses a volley (review 10 Dec: no launch from a paused volley)
         o.kicker = (kickOk || nonStop) && !scoopBusy && feed.state() != ManualFeed.State.CLOSING
-                && !blockerSettling ? feed.kickerPower : 0;
+                && !blockerSettling && !(volley && lb) ? feed.kickerPower : 0;
         o.blockerRetract = feed.blockerRetract;
         lastFeedIdx = volley && feed.state() == ManualFeed.State.FEED ? idx : 0;   // applies until the next loop
         lastKicker = o.kicker;
@@ -455,6 +459,9 @@ public class ManualLogic {
         }
 
         // ---------- warnings ----------
+        if (feed.heldOpen()) {
+            o.warnings.add("GATE HELD OPEN: feed still moving - closes by itself once still (indexer + kicker off)");
+        }
         if (in.shooterFault != null) {
             o.warnings.add(in.shooterFault + " (Y / B clears)");
         }
@@ -635,7 +642,10 @@ public class ManualLogic {
             return "waits: scoop moving";
         }
         if (feed.state() == ManualFeed.State.CLOSING) {
-            return "waits: blocker closing";
+            return feed.heldOpen() ? "waits: GATE HELD OPEN, feed still moving" : "waits: blocker closing";
+        }
+        if (target > 0 && !rbNoStore && !blockerSettling) {
+            return "indexer holds: no store with the flywheel ON - release RB, tap it = SHOOT ALL (B = flywheel OFF)";
         }
         return (blockerSettling ? "waits: blocker just closed" : rbNoStore ? "indexer holds: release RB first"
                 : packed ? "stack packed (full) - indexer rests, retries" : "indexer IN (store)") + (!flywheelOn ? " - X = flywheel ON, then tap RB = SHOOT ALL"

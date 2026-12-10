@@ -13,7 +13,10 @@ public class ManualFeed {
     public static final double BACKOFF_S = 0.15, DWELL_S = 0.40, CLOSE_S = 0.30;
 
     public double feedPower = 0.8, backoffPower = 0.2, kickerPower = 1.0;
-    /** CLOSING: the blocker closes once the feed is still CLOSE_S, or this long after the close started at the latest */
+    /**
+     * CLOSING: the blocker closes only once the feed has been still CLOSE_S; still moving this long after the close
+     * started = {@link #heldOpen()} (gate held open, reported; the close is retried every loop)
+     */
     public double closeMaxS = 1.0;
 
     private State state = State.IDLE;
@@ -28,11 +31,19 @@ public class ManualFeed {
             closingT0 = t;
             stopPending = true;
         }
+        if (s != State.CLOSING) {
+            heldOpen = false;
+        }
         state = s;
         since = t;
     }
 
-    private boolean stopPending = false;
+    private boolean stopPending = false, heldOpen = false;
+
+    /** CLOSING longer than closeMaxS with the feed still moving: the gate is held OPEN (a fault to show) */
+    public boolean heldOpen() {
+        return heldOpen;
+    }
 
     /**
      * The OpMode wrote the (zero) kicker + indexer power for the loop that started CLOSING at {@code tWrite} (same
@@ -57,8 +68,8 @@ public class ManualFeed {
 
     /**
      * @param feedMoving the feed is still seen moving (a ball just left / the indexer encoder turns): CLOSING keeps the
-     *                   blocker out until it has been still for CLOSE_S (at most closeMaxS after the close started -
-     *                   a dead encoder cannot hold it open)
+     *                   blocker out until it has been still for CLOSE_S - never closed on a moving feed (a dead encoder
+     *                   reads 0 = still; a feed that keeps moving holds it open and sets {@link #heldOpen()})
      */
     public void update(double t, boolean shootHeld, boolean flywheelOk, boolean feedMoving) {
         double in = t - since;
@@ -94,9 +105,12 @@ public class ManualFeed {
                     if (feedMoving) {
                         since = t;                          // still moving: the still clock starts again
                     }
-                    // still for CLOSE_S, or closeMaxS after the close started at the latest (a dead encoder)
-                    if (t - since >= CLOSE_S - 1e-9 || t - closingT0 >= closeMaxS - 1e-9) {
+                    // close only once still for CLOSE_S (review 10 Dec: never on a moving feed); past closeMaxS the
+                    // gate is HELD OPEN and reported - the close is retried every loop, indexer + kicker stay 0
+                    if (t - since >= CLOSE_S - 1e-9) {
                         go(State.IDLE, t);
+                    } else if (t - closingT0 >= closeMaxS - 1e-9) {
+                        heldOpen = true;
                     }
                 }
                 break;

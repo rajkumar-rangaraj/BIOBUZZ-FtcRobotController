@@ -273,9 +273,10 @@ public class ManualLogicTest {
     }
 
     @Test
-    public void anRbPressMadeWithTheFlywheelOffStaysAStoreThroughX() {
+    public void anRbPressMadeWithTheFlywheelOffNeverBecomesAVolleyAndStopsStoringAtX() {
         in.rb = true;                                        // pressed with the flywheel off: store
         step();
+        assertEquals(ManualLogic.PACK_POWER, out.indexer, EPS);
         in.x = true;
         step();
         in.x = false;
@@ -284,7 +285,7 @@ public class ManualLogicTest {
             step();
             assertFalse("no volley from the held store press", m.volley());
             assertFalse(out.blockerRetract);
-            assertEquals(ManualLogic.PACK_POWER, out.indexer, EPS);
+            assertEquals("review 10 Dec: no store with the flywheel ON", 0, out.indexer, EPS);
         }
         in.rb = false;
         step();
@@ -292,6 +293,80 @@ public class ManualLogicTest {
         assertFalse(m.volley());
         tapRb();                                             // a fresh press with the flywheel on = SHOOT ALL
         assertTrue(m.volley());
+    }
+
+    /** flywheel ON and at speed, settled */
+    private void atSpeed() {
+        in.x = true;
+        step();
+        in.x = false;
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        run(0.3);
+    }
+
+    @Test
+    public void reviewRbPressedUnderLbThenLbReleasedNeverStoresIntoTheLockedGate() {
+        atSpeed();
+        in.lb = true;
+        step();
+        in.rb = true;                                        // RB pressed while LB is held: no volley starts
+        step();
+        assertFalse(m.volley());
+        in.lb = false;                                       // LB released, RB still held
+        for (int i = 0; i < 50; i++) {
+            step();
+            assertFalse(out.blockerRetract);
+            assertEquals("no 0.4 store into the locked gate at speed", 0, out.indexer, EPS);
+        }
+        assertTrue(m.lastButton(), m.lastButton().contains("no store with the flywheel ON"));
+        tapRb();                                             // a real tap: the volley opens the gate first
+        assertTrue(m.volley());
+        for (int i = 0; i < 40 && !out.blockerRetract; i++) {
+            assertTrue("no forward feed before the gate opens", out.indexer <= 0);
+            step();
+        }
+        assertTrue(out.blockerRetract);
+    }
+
+    @Test
+    public void reviewLbPausesTheVolleysKickerToo() {
+        atSpeed();
+        tapRb();
+        run(0.8);
+        assertEquals(ManualFeed.State.FEED, m.feed.state());
+        assertTrue(out.kicker > 0 && out.indexer > 0);
+        in.lb = true;
+        for (int i = 0; i < 20; i++) {
+            step();
+            assertEquals("indexer paused", 0, out.indexer, EPS);
+            assertEquals("kicker paused: no launch", 0, out.kicker, EPS);
+        }
+        in.lb = false;
+        run(0.3);
+        assertTrue("resumes at speed", out.kicker > 0 && out.indexer > 0);
+    }
+
+    @Test
+    public void reviewRbStopWithAFeedThatKeepsMovingHoldsTheGateOpenUntilStill() {
+        atSpeed();
+        tapRb();
+        run(0.8);
+        assertEquals(ManualFeed.State.FEED, m.feed.state());
+        in.idxVel = 300;                                     // the feed keeps moving (coasting stack / noisy encoder)
+        tapRb();                                             // RB again = stop
+        assertFalse(m.volley());
+        for (int i = 0; i < 100; i++) {                      // 2 s, well past the 1 s close limit
+            step();
+            assertTrue("never LOCK on a moving feed", out.blockerRetract);
+            assertEquals(0, out.indexer, EPS);
+            assertEquals(0, out.kicker, EPS);
+        }
+        assertTrue(out.warnings.toString(), out.warnings.toString().contains("GATE HELD OPEN: feed still moving"));
+        in.idxVel = 0;                                       // still: the close is retried and happens
+        run(0.4);
+        assertFalse(out.blockerRetract);
+        assertEquals(ManualFeed.State.IDLE, m.feed.state());
+        assertFalse(out.warnings.toString().contains("GATE HELD OPEN"));
     }
 
     @Test

@@ -43,7 +43,7 @@ public class ManualFeedTest {
     }
 
     @Test
-    public void closingWaitsUntilTheFeedIsStillButNotForever() {
+    public void closingWaitsUntilTheFeedIsStillAndNeverClosesOnAMovingFeed() {
         ManualFeed f = new ManualFeed();
         f.update(0.0, true, true);
         f.update(0.2, true, true);
@@ -58,9 +58,20 @@ public class ManualFeedTest {
         f.update(2.2, true, true);
         f.update(2.7, true, true);
         for (double t = 3.0; t < 4.5; t += 0.05) {
-            f.update(t, false, true, true);                  // a dead / noisy encoder: closes after closeMaxS + CLOSE_S
+            f.update(t, false, true, true);                  // review 10 Dec: still moving = the gate stays OPEN
+            assertEquals(ManualFeed.State.CLOSING, f.state());
+            assertTrue(f.blockerRetract);
+            assertEquals(0.0, f.indexer + f.kicker, E);
         }
+        f.update(4.5, false, true, true);                    // the last movement
+        assertTrue("reported", f.heldOpen());
+        f.update(4.6, false, true, false);                   // still from 4.5: the close is retried ...
+        f.update(4.79, false, true, false);
+        assertEquals(ManualFeed.State.CLOSING, f.state());
+        f.update(4.8, false, true, false);                   // ... and happens after CLOSE_S of stillness
         assertEquals(ManualFeed.State.IDLE, f.state());
+        assertFalse(f.blockerRetract);
+        assertFalse(f.heldOpen());
     }
 
     @Test
@@ -82,8 +93,11 @@ public class ManualFeedTest {
             f.update(t, false, true, true);
             assertEquals(ManualFeed.State.CLOSING, f.state());
         }
+        assertFalse(f.heldOpen());
         f.update(4.0, false, true, true);
-        assertEquals("closeMaxS after the close started", ManualFeed.State.IDLE, f.state());
+        assertEquals("never closed on a moving feed", ManualFeed.State.CLOSING, f.state());
+        assertTrue("held open from closeMaxS after the close started", f.heldOpen());
+        assertTrue(f.blockerRetract);
     }
 
     @Test
@@ -107,8 +121,26 @@ public class ManualFeedTest {
             f.update(t, false, true, true);
             assertEquals(ManualFeed.State.CLOSING, f.state());
         }
+        assertFalse(f.heldOpen());
         f.update(4.1, false, true, true);
-        assertEquals("closeMaxS after the real write", ManualFeed.State.IDLE, f.state());
+        assertTrue("closeMaxS after the real write", f.heldOpen());
+        assertEquals(ManualFeed.State.CLOSING, f.state());
+    }
+
+    @Test
+    public void aGateHeldOpenReopensOnANewShootRequest() {
+        ManualFeed f = new ManualFeed();
+        f.update(0.0, true, true);
+        f.update(0.2, true, true);
+        f.update(0.7, true, true);
+        for (double t = 1.0; t < 2.2; t += 0.05) {
+            f.update(t, false, true, true);
+        }
+        assertTrue(f.heldOpen());
+        f.update(2.25, true, true, true);                    // RB again: back to OPEN, the fault clears
+        assertEquals(ManualFeed.State.OPEN, f.state());
+        assertFalse(f.heldOpen());
+        assertTrue(f.blockerRetract);
     }
 
     @Test
