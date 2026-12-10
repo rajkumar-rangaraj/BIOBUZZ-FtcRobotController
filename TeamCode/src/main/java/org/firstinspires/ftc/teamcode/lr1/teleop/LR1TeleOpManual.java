@@ -121,8 +121,11 @@ public class LR1TeleOpManual extends LinearOpMode {
         int loop = 0;
 
         while (opModeIsActive()) {
-            hw.refresh();
+            // review 10 Dec: the hubs' bulk reads happen HERE (once per hub), before the optional Pinpoint I2C read;
+            // a failed read (zero-filled placeholder) is marked so its zeros never count as readings
+            boolean bulkOk = hw.refreshBulk();
             double t = clock.seconds();
+            double bulkT = t;                               // when the encoders / velocities were really acquired
             boolean slowRead = loop++ % 10 == 0;
             if (slowRead) {
                 volts = hw.volts();
@@ -159,9 +162,11 @@ public class LR1TeleOpManual extends LinearOpMode {
             in.indexerFault = indexer.jammed() ? "INDEXER JAM: " + indexer.guard.lastReason() : null;
             in.idxTicks = indexer.ticks();                  // SHOOT ALL: STACK EMPTY by forward travel
             in.idxVel = indexer.vel();
-            // review 10 Dec: the real acquisition time (the hub bulk read happens at the first encoder access of this
-            // loop, after the optional Pinpoint I2C read) - the close's still window and its stale-gap check use it
-            in.idxT = clock.seconds();
+            in.idxT = bulkT;                                // the close's still window and stale-gap check use it
+            in.idxValid = bulkOk;
+            if (!bulkOk) {
+                in.bulkReadFailed();                        // not still, not spun down, no travel
+            }
             in.idxSent = indexer.lastOut();                 // what the guard really sent last loop (0 while OFF)
             in.rollerFault = rollers.jammed() ? "ROLLER JAM: " + rollers.guard.lastReason() : null;
             double turretAmps = readTurretAmps ? LR1Hardware.amps(hw.turret) : Double.NaN;

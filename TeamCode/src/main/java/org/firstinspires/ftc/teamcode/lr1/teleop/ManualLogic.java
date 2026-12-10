@@ -335,6 +335,9 @@ public class ManualLogic {
         // stays off in CLOSING); while it reverses the feed counts as moving, so the still check restarts on release
         boolean heldOpenReverse = lb && !rb && feed.state() == ManualFeed.State.CLOSING && feed.heldOpen();
         feedMoving |= heldOpenReverse;
+        if (!in.idxValid) {
+            feedMoving = true;                              // a failed bulk read is no still sample: the window restarts
+        }
         if (reversedLast && !heldOpenReverse) {
             feed.restartStill(t);                           // the still window starts at this loop's zero write
         }

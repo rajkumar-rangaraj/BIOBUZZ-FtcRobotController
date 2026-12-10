@@ -392,6 +392,56 @@ public class ManualLogicTest {
     }
 
     @Test
+    public void reviewAFailedBulkReadsZerosAreNoSpinDownForTheStore() {
+        atSpeed();                                           // 2600 RPM
+        in.b = true;                                         // B + RB in one loop ...
+        in.rb = true;
+        in.shooterRpm = 0;                                   // ... whose bulk read FAILED: the SDK placeholder reads 0
+        in.bulkReadFailed();
+        step();
+        in.b = false;
+        assertEquals("a placeholder 0 RPM is not a spun-down wheel", 0, out.indexer, EPS);
+        for (int i = 0; i < 10; i++) {                       // real readings again: still 2600, then a failed one
+            in.idxValid = true;
+            in.shooterRpm = i == 5 ? 0 : ManualLogic.RPM_PRESETS[0];
+            if (i == 5) {
+                in.bulkReadFailed();
+            }
+            step();
+            assertEquals(0, out.indexer, EPS);
+        }
+        in.idxValid = true;
+        in.shooterRpm = 100;                                 // a REAL reading below STORE_MAX_RPM: store
+        step();
+        assertEquals(ManualLogic.PACK_POWER, out.indexer, EPS);
+    }
+
+    @Test
+    public void reviewAFailedBulkReadRestartsTheGateStillWindow() {
+        atSpeed();
+        tapRb();
+        run(0.8);
+        assertEquals(ManualFeed.State.FEED, m.feed.state());
+        in.idxVel = 300;
+        tapRb();                                             // RB again: stop, the feed still moving
+        run(0.1);
+        in.idxVel = 0;                                       // still ...
+        run(0.2);
+        in.bulkReadFailed();                                 // ... one failed read (placeholder zeros) ...
+        step();
+        in.idxValid = true;
+        in.idxVel = 0;
+        in.idxTicks = Double.NaN;
+        double firstValid = t;                               // ... the window restarts at the next valid sample
+        while (t - firstValid < 0.29) {
+            step();
+            assertTrue("no LOCK before 0.3 s of VALID still samples", out.blockerRetract);
+        }
+        run(0.04);
+        assertFalse(out.blockerRetract);
+    }
+
+    @Test
     public void reviewLbReversesTheIndexerWhileTheGateIsHeldOpenAndTheStillCheckRestarts() {
         atSpeed();
         tapRb();

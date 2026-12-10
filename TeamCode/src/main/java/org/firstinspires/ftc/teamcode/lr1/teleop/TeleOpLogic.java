@@ -78,6 +78,19 @@ public class TeleOpLogic implements TeleOpBrain {
         public double idxTicks = Double.NaN, idxVel = Double.NaN, idxAmps = Double.NaN, idxSent;
         /** when idxTicks / idxVel were really acquired (same clock as t; NaN = at t) - MANUAL's still / stale checks */
         public double idxT = Double.NaN;
+        /** false = this loop's hub bulk read failed (SDK zero-filled placeholder, BulkData.isFake) - see bulkReadFailed */
+        public boolean idxValid = true;
+
+        /**
+         * Review 10 Dec: a failed bulk read gives a zero-filled placeholder - its encoder / speed values are NOT
+         * readings: not still, not spun down, no travel.
+         */
+        public void bulkReadFailed() {
+            idxValid = false;
+            idxTicks = Double.NaN;
+            idxVel = Double.NaN;
+            shooterRpm = Double.NaN;
+        }
         public String indexerFault, rollerFault;
         public double rollerAmps = Double.NaN, rollerVel = Double.NaN;
         /** the roller power really sent last loop (after its MotorGuard: 0 while OFF / retrying); NaN = unknown */

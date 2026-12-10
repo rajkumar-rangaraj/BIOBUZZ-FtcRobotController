@@ -160,6 +160,23 @@ public class LR1Hardware {
         }
     }
 
+    /**
+     * MANUAL bulk caching: read every hub's bulk data NOW (the one read per hub per loop - the cached motor getters then
+     * use it). false = a hub returned the SDK's zero-filled placeholder (LynxModule.BulkData.isFake: the read failed)
+     * or threw - its encoder / velocity values are not readings this loop.
+     */
+    public boolean refreshBulk() {
+        boolean ok = true;
+        for (LynxModule hub : hubs) {
+            try {
+                ok &= !hub.getBulkData().isFake();
+            } catch (RuntimeException e) {
+                ok = false;
+            }
+        }
+        return ok;
+    }
+
     public boolean has(Object device) {
         return device != null;
     }
