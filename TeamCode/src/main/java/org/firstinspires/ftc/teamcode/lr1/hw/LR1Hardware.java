@@ -308,6 +308,11 @@ public class LR1Hardware {
      *              {@link #blockWhenFeedStill}); everything else stops at once as in {@link #stopAll()}
      */
     public void stopAll(boolean block) {
+        stopAll(block, LR1Config.BLOCKER_BLOCK_POS);
+    }
+
+    /** {@link #stopAll(boolean)} with the BLOCK position to write (MANUAL: {@link LR1Config#MANUAL_BLOCKER_BLOCK_POS}) */
+    public void stopAll(boolean block, double blockPos) {
         if (kicker != null) {
             safely(() -> kicker.setPower(0));
         }
@@ -316,7 +321,7 @@ public class LR1Hardware {
             safely(() -> power(m, 0));
         }
         if (blocker != null && block) {
-            safely(() -> blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS));
+            safely(() -> blocker.setPosition(blockPos));
         }
         if (scoop != null && !scoopRestingAtStow()) {
             safely(() -> servoOff(scoop));
@@ -350,12 +355,17 @@ public class LR1Hardware {
      * @return true = an interrupt arrived meanwhile (restore it when done)
      */
     public boolean blockWhenFeedStill(double stillS, double maxS) {
+        return blockWhenFeedStill(stillS, maxS, LR1Config.BLOCKER_BLOCK_POS);
+    }
+
+    /** {@link #blockWhenFeedStill(double, double)} with the BLOCK position to write */
+    public boolean blockWhenFeedStill(double stillS, double maxS, double blockPos) {
         if (blocker == null) {
             return Thread.interrupted();
         }
         StillWait.Result r = StillWait.blockWhenStill(StillWait.SYSTEM, StillWait.PARK, this::refresh,
                 () -> indexer == null ? 0 : indexer.getVelocity(), 20, stillS, maxS, LR1Hardware::dangerousWritesBlocked,
-                () -> blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS));
+                () -> blocker.setPosition(blockPos));
         return r.interrupted | Thread.interrupted();
     }
 

@@ -51,9 +51,9 @@ public class LR1TeleOpManual extends LinearOpMode {
             // seen still (a crash mid-volley must not close on a coasting ball); the log is closed even on a crash
             boolean interrupted = Thread.interrupted();
             boolean canCommand = !LR1Hardware.dangerousWritesBlocked();
-            hw.stopAll(!blockerOpen);
+            hw.stopAll(!blockerOpen, LR1Config.MANUAL_BLOCKER_BLOCK_POS);
             if (blockerOpen && canCommand) {
-                interrupted |= hw.blockWhenFeedStill(0.30, 0.35);
+                interrupted |= hw.blockWhenFeedStill(0.30, 0.35, LR1Config.MANUAL_BLOCKER_BLOCK_POS);
             }
             if (log != null) {
                 log.close();
@@ -101,7 +101,7 @@ public class LR1TeleOpManual extends LinearOpMode {
         // 8 Dec bug bash (BB02 #9, G403): never move the blocker during INIT (AUTO may have left it limp anywhere) -
         // BLOCK is written right after PLAY
         if (hw.blocker != null) {
-            hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
+            hw.blocker.setPosition(LR1Config.MANUAL_BLOCKER_BLOCK_POS);
         }
         logic.blockerClosedAt(0);                          // review: the close settle counts from this BLOCK write
         PoseSession.consumeAutoCarry();                    // the AUTO pose is this TeleOp's now (as RED / BLUE)
@@ -216,7 +216,7 @@ public class LR1TeleOpManual extends LinearOpMode {
             logic.feedWritten(clock.seconds());              // a close's still timers count from the real zero write
             rollers.set(t, out.rollers, out.readRollerAmps);
             if (hw.blocker != null) {
-                hw.blocker.setPosition(LR1Config.blockerPos(out.blockerRetract));
+                hw.blocker.setPosition(LR1Config.manualBlockerPos(out.blockerRetract));
             }
             blockerOpen = hw.blocker != null && out.blockerRetract;
             logic.blockerWritten(clock.seconds());           // the close settle counts from the real write
