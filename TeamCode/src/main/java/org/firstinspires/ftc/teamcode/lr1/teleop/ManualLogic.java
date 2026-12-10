@@ -57,6 +57,8 @@ public class ManualLogic {
      * dips are about 13 %) and goes on at {@link #FEED_RESUME_FRACTION} - no settle, no dip re-arm
      */
     public static final double FEED_HOLD_FRACTION = 0.85, FEED_RESUME_FRACTION = 0.90;
+    /** RB store needs the flywheel measured below this (RPM) as well as commanded off (review 10 Dec) */
+    public static final double STORE_MAX_RPM = 300;
     /** the flywheel counts as "not turning" (shooter not connected?) after this long below 10 % of its target */
     public static final double FLYWHEEL_DEAD_S = 2.0;
     /** SHOOT ALL: a volley ends at most this long after its RB tap (absolute: waiting for speed / paused counts too) */
@@ -327,6 +329,10 @@ public class ManualLogic {
         boolean shootHeld = volley
                 && (feed.state() != ManualFeed.State.IDLE || (kickOk && !scoopBusy && !settlingBefore));
         boolean feedMoving = dip || (Double.isFinite(in.idxVel) && Math.abs(in.idxVel) >= cfg.packStallTicksPerS);
+        // review 10 Dec: gate HELD OPEN (feed seen moving, e.g. a noisy encoder) - LB may reverse the indexer (kicker
+        // stays off in CLOSING); while it reverses the feed counts as moving, so the still check restarts on release
+        boolean heldOpenReverse = lb && !rb && feed.state() == ManualFeed.State.CLOSING && feed.heldOpen();
+        feedMoving |= heldOpenReverse;
         // 10 Dec (driver): SHOOT ALL feeds CONTINUOUSLY - the at-speed check (kickOk) gates only the START of the feed
         // (the first FEED loop); from then on indexer + kicker keep running through every ball's flywheel dip until
         // the volley ends (STACK EMPTY / RB / B / flywheel off / fault / cap) or LB is held (LB re-arms the check)
@@ -352,10 +358,16 @@ public class ManualLogic {
         lastRetract = feed.blockerRetract;
         boolean blockerSettling = t - closedT < ManualFeed.CLOSE_S;
         double idx = feed.indexer;
+        if (heldOpenReverse && feed.state() == ManualFeed.State.CLOSING) {
+            idx = -UNJAM_POWER;
+        }
         if (feed.state() == ManualFeed.State.IDLE) {
-            // store (0.4 into the CLOSED gate) only with the flywheel OFF (review 10 Dec): with it on, RB shoots or
-            // holds - never pushes the stack against the locked gate at speed
-            boolean store = rb && !lb && !rbNoStore && target <= 0;
+            // store (0.4 into the CLOSED gate) only with the flywheel commanded OFF AND measured below STORE_MAX_RPM
+            // (review 10 Dec: B zeroes the target, not the wheel); an invalid speed reading = no store. No shooter
+            // configured = no flywheel to fear
+            boolean spunDown = !in.hasShooter
+                    || (Double.isFinite(in.shooterRpm) && Math.abs(in.shooterRpm) < STORE_MAX_RPM);
+            boolean store = rb && !lb && !rbNoStore && target <= 0 && spunDown;
             idx = blockerSettling ? 0 : store ? PACK_POWER : lb && !rb ? -UNJAM_POWER : 0;
         }
         boolean idxOk = in.hasIndexer && in.indexerFault == null;
@@ -646,6 +658,11 @@ public class ManualLogic {
         }
         if (target > 0 && !rbNoStore && !blockerSettling) {
             return "indexer holds: no store with the flywheel ON - release RB, tap it = SHOOT ALL (B = flywheel OFF)";
+        }
+        if (in.hasShooter && !rbNoStore && !blockerSettling
+                && !(Double.isFinite(in.shooterRpm) && Math.abs(in.shooterRpm) < STORE_MAX_RPM)) {
+            return "indexer holds: flywheel still turning (" + speed + ") - stores below "
+                    + (int) STORE_MAX_RPM + " RPM";
         }
         return (blockerSettling ? "waits: blocker just closed" : rbNoStore ? "indexer holds: release RB first"
                 : packed ? "stack packed (full) - indexer rests, retries" : "indexer IN (store)") + (!flywheelOn ? " - X = flywheel ON, then tap RB = SHOOT ALL"

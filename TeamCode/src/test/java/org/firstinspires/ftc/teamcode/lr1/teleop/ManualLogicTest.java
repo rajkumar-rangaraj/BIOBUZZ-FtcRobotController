@@ -305,6 +305,59 @@ public class ManualLogicTest {
     }
 
     @Test
+    public void reviewBPlusRbAtSpeedStoresOnlyOnceTheWheelIsMeasuredSpunDown() {
+        atSpeed();                                           // 2600 RPM
+        in.b = true;                                         // B and RB in the same loop: target 0, wheel still at 2600
+        in.rb = true;
+        step();
+        in.b = false;
+        assertEquals(0, out.shooterRpm, EPS);
+        assertEquals("no store at 2600 RPM measured", 0, out.indexer, EPS);
+        in.shooterRpm = 1000;
+        run(0.2);
+        assertEquals("still spinning down: no store", 0, out.indexer, EPS);
+        assertTrue(m.lastButton(), m.lastButton().contains("flywheel still turning"));
+        in.shooterRpm = Double.NaN;                          // invalid reading: no store
+        run(0.2);
+        assertEquals(0, out.indexer, EPS);
+        in.shooterRpm = ManualLogic.STORE_MAX_RPM - 50;      // measured below the store limit: store
+        run(0.1);
+        assertEquals(ManualLogic.PACK_POWER, out.indexer, EPS);
+        assertFalse(out.blockerRetract);
+    }
+
+    @Test
+    public void reviewLbReversesTheIndexerWhileTheGateIsHeldOpenAndTheStillCheckRestarts() {
+        atSpeed();
+        tapRb();
+        run(0.8);
+        assertEquals(ManualFeed.State.FEED, m.feed.state());
+        in.idxVel = 300;                                     // a noisy encoder: always "moving"
+        in.b = true;                                         // B stops the volley (flywheel off)
+        step();
+        in.b = false;
+        run(1.2);
+        assertTrue(m.feed.heldOpen());
+        in.lb = true;
+        for (int i = 0; i < 10; i++) {
+            step();
+            assertEquals("LB reverses while held open", -ManualLogic.UNJAM_POWER, out.indexer, EPS);
+            assertEquals("kicker off", 0, out.kicker, EPS);
+            assertTrue(out.blockerRetract);
+        }
+        in.idxVel = 0;                                       // the encoder now reads still - LB still held
+        run(0.5);
+        assertTrue("no close while LB reverses", out.blockerRetract);
+        in.lb = false;                                       // released: the still check starts again from here
+        run(0.26);
+        assertTrue("0.3 s still after the release not yet over", out.blockerRetract);
+        assertEquals(0, out.indexer, EPS);
+        run(0.1);
+        assertFalse("closes after 0.3 s still", out.blockerRetract);
+        assertEquals(ManualFeed.State.IDLE, m.feed.state());
+    }
+
+    @Test
     public void reviewRbPressedUnderLbThenLbReleasedNeverStoresIntoTheLockedGate() {
         atSpeed();
         in.lb = true;
@@ -458,6 +511,7 @@ public class ManualLogicTest {
         step();
         in.b = false;
         step();
+        in.shooterRpm = 0;                                   // spun down (review: store needs < STORE_MAX_RPM)
         in.rb = true;                                        // a fresh press with the flywheel off = store
         step();
         assertEquals(ManualLogic.PACK_POWER, out.indexer, EPS);
