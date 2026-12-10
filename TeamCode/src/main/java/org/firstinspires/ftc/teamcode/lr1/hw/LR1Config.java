@@ -282,15 +282,16 @@ public final class LR1Config {
             : 0.30;      // START values: set both on the robot (BL1 OpMode)
     public static final double BLOCKER_RETRACT_POS = BLOCKER_V17 ? BLOCKER_V17_RETRACT_POS : 0.75;
     /**
-     * 9 Dec (coach): in MANUAL the drop gate's first half of travel (gate 0..90 deg = servo 0.30..0.525) is
-     * blocked, so MANUAL starts it halfway: BLOCK = 0.30 + (135 / 2) / 300 = 0.525, RETRACT unchanged 0.75.
-     * The other OpModes keep 0.30 / 0.75. v17 fitted: the v17 positions everywhere.
+     * 10 Dec (coach, measured with "LR1 Gate Angle Test (web)"): in MANUAL the drop gate LOCKS at servo 60 deg
+     * (0.20, axle half way in) and UNLOCKS at servo 0 deg (0.0, axle fully out); 157.5 and 225 drive the axle
+     * fully in. The other OpModes keep 0.30 / 0.75. v17 fitted: the v17 positions everywhere.
      */
-    public static final double MANUAL_BLOCKER_BLOCK_POS = BLOCKER_V17 ? BLOCKER_BLOCK_POS : 0.525;
+    public static final double MANUAL_BLOCKER_BLOCK_POS = BLOCKER_V17 ? BLOCKER_BLOCK_POS : 0.20;
+    public static final double MANUAL_BLOCKER_RETRACT_POS = BLOCKER_V17 ? BLOCKER_RETRACT_POS : 0.0;
 
     /** MANUAL's blocker position to write (see MANUAL_BLOCKER_BLOCK_POS) */
     public static double manualBlockerPos(boolean retract) {
-        return BLOCKER_V17 || retract ? blockerPos(retract) : MANUAL_BLOCKER_BLOCK_POS;
+        return BLOCKER_V17 ? blockerPos(retract) : retract ? MANUAL_BLOCKER_RETRACT_POS : MANUAL_BLOCKER_BLOCK_POS;
     }
     public static final double BLOCKER_DWELL_S = 0.71;        // kick only >= 0.71 s after RETRACT
     // TODO(robot tuning, review 4 #8): dwell 0.71 -> ~0.30 s (1 Dec sim) - change only after BL1 shows the crank is out by then

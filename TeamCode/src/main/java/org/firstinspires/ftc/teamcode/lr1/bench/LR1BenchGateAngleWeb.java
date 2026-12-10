@@ -25,9 +25,9 @@ import java.util.Locale;
 @TeleOp(name = "LR1 Gate Angle Test (web)", group = "LR1 Bench")
 public class LR1BenchGateAngleWeb extends LinearOpMode {
     /** where the servo goes at START */
-    public static double START_SERVO_DEG = 225;
+    public static double START_SERVO_DEG = 60;
     /** where it then turns to, slowly */
-    public static double TARGET_SERVO_DEG = 225;
+    public static double TARGET_SERVO_DEG = 60;
     /** slow-turn speed, servo degrees per second */
     public static double SPEED_DEG_S = 15;
     /** true = PWM off (gate limp) */
@@ -98,7 +98,7 @@ public class LR1BenchGateAngleWeb extends LinearOpMode {
                 tm.addData("Servo now", limp ? "LIMP (PWM off)" : String.format(Locale.US, "%.1f deg (position %.3f)%s",
                         now, now / LR1Config.SERVO_RANGE_DEG, Math.abs(target - now) < 0.05 ? "" : "  turning..."));
                 tm.addData("Target", "%.1f deg at %.0f deg/s", target, speed);
-                tm.addData("Code today", "MANUAL BLOCK 157.5 | others BLOCK 90 | RETRACT 225");
+                tm.addData("Code today", "MANUAL LOCK 60 | UNLOCK 0 (others BLOCK 90 | RETRACT 225)");
                 tm.addData("PWM", LR1Hardware.pwmState(hw.blocker));
                 tm.update();
                 sleep(20);

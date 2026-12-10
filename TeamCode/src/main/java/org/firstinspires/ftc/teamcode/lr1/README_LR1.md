@@ -34,7 +34,7 @@ Configure exactly these names (Driver Station -> Configure Robot). Expansion Hub
 | `rollers` | Expansion Hub motor 3 | goBILDA 5202/3/4 series motor | 1150 RPM |
 | `kicker` | Control Hub servo **4** (6 Dec, as wired) | **Continuous Rotation Servo** | goBILDA Super Speed servo (3 Dec, was 25-4) - must be programmed to CONTINUOUS mode (Servo Programmer). 6 Dec: shares the 4-5 pair (one 2 A fuse) with the blocker - if either drops out while shooting, move the blocker to a free Expansion Hub pair |
 | `scoop` | Expansion Hub servo **3** (6 Dec, as wired) | Servo | 25-2; servo port 2 stays EMPTY |
-| `blocker` | Control Hub servo **5** (6 Dec, as wired) | Servo | 25-2 + springs. BLOCK 0.30 / RETRACT 0.75; **MANUAL only (9 Dec): BLOCK 0.525** (the gate's first half of travel is blocked, so it starts halfway) |
+| `blocker` | Control Hub servo **5** (6 Dec, as wired) | Servo | 25-2 + springs. BLOCK 0.30 / RETRACT 0.75; **MANUAL only (10 Dec): LOCK 0.20 (servo 60°), UNLOCK 0.0 (servo 0°)**, measured with "LR1 Gate Angle Test (web)" at http://192.168.43.1:8080/dash |
 | `pinpoint` | Control Hub I2C bus 0 | goBILDA Pinpoint Odometry Computer | 2 x 4-bar pods |
 | `Webcam 1` | Control Hub USB 2.0 | Webcam | C270 on the turret |
 
