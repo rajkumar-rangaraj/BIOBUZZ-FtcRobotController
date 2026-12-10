@@ -9,11 +9,11 @@ import org.junit.Test;
 /** v17 blocker item 7 (per-spacer RETRACT, BLOCK 19 deg, servo conversion, clamp) and the flag-off default */
 public class BlockerV17ConfigTest {
     @Test
-    public void theFlagIsOffByDefaultAndTheV12PositionsAreUnchanged() {
+    public void theFlagIsOffByDefaultAndTheV12PositionsAreTheDropGates() {
         assertFalse("v17 is not on the robot yet", LR1Config.BLOCKER_V17);
-        assertEquals(0.30, LR1Config.BLOCKER_BLOCK_POS, 0);
-        assertEquals(0.75, LR1Config.BLOCKER_RETRACT_POS, 0);
-        assertEquals("v12.1", LR1Config.blockerLine());
+        assertEquals(65.0 / 300.0, LR1Config.BLOCKER_BLOCK_POS, 1e-12);
+        assertEquals(0.0, LR1Config.BLOCKER_RETRACT_POS, 0);
+        assertEquals("v12.1 drop gate: LOCK 65 deg (pos 0.217), UNLOCK 0 deg (pos 0.000)", LR1Config.blockerLine());
     }
 
     @Test

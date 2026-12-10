@@ -78,8 +78,9 @@ public class LR1BenchBlockerJog extends LinearOpMode {
                 telemetry.addData("PWM", LR1Hardware.pwmState(hw.blocker));
                 telemetry.addData("Marked BLOCK", Double.isNaN(markBlock) ? "-" : String.format(java.util.Locale.US, "%.3f", markBlock));
                 telemetry.addData("Marked RETRACT", Double.isNaN(markRetract) ? "-" : String.format(java.util.Locale.US, "%.3f", markRetract));
-                telemetry.addData("Code today", "BLOCK %.3f   RETRACT %.3f", LR1Config.BLOCKER_BLOCK_POS,
-                        LR1Config.BLOCKER_RETRACT_POS);
+                telemetry.addData("Code today", "BLOCK (LOCK) %.3f = %.0f deg   RETRACT (UNLOCK) %.3f = %.0f deg",
+                        LR1Config.BLOCKER_BLOCK_POS, LR1Config.BLOCKER_BLOCK_POS * LR1Config.SERVO_RANGE_DEG,
+                        LR1Config.BLOCKER_RETRACT_POS, LR1Config.BLOCKER_RETRACT_POS * LR1Config.SERVO_RANGE_DEG);
                 telemetry.addLine("D-pad +-0.01 | RB/LB +-0.001 | A mark BLOCK | Y mark RETRACT | B LIMP");
                 telemetry.update();
             }

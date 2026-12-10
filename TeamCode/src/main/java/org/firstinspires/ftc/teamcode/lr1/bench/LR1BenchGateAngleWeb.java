@@ -19,22 +19,24 @@ import java.util.Locale;
  * <p>
  * Plain SERVO degrees (0..300 = position 0..1). At START the servo goes to START_SERVO_DEG (the servo has no
  * feedback, so this first move is at full speed), then every new TARGET_SERVO_DEG is reached SLOWLY at
- * SPEED_DEG_S. Today's code: 0.30 = 90, 0.525 = 157.5 (MANUAL BLOCK), 0.75 = 225 (RETRACT).
+ * SPEED_DEG_S. Today's code (10 Dec, every OpMode): LOCK = 65 deg (0.217), UNLOCK = 0 deg (0.0). Measured: 0 = axle
+ * fully out, 60 = half way in, 157.5 / 225 = fully in.
  */
 @Config("GateAngleWeb")
 @TeleOp(name = "LR1 Gate Angle Test (web)", group = "LR1 Bench")
 public class LR1BenchGateAngleWeb extends LinearOpMode {
     /** where the servo goes at START */
-    public static double START_SERVO_DEG = 60;
+    public static double START_SERVO_DEG = 65;
     /** where it then turns to, slowly */
-    public static double TARGET_SERVO_DEG = 60;
+    public static double TARGET_SERVO_DEG = 65;
     /** slow-turn speed, servo degrees per second */
     public static double SPEED_DEG_S = 15;
     /** true = PWM off (gate limp) */
     public static boolean LIMP = false;
 
     static double clampDeg(double d) {
-        return Double.isFinite(d) ? Math.max(0, Math.min(LR1Config.SERVO_RANGE_DEG, d)) : 157.5;
+        return Double.isFinite(d) ? Math.max(0, Math.min(LR1Config.SERVO_RANGE_DEG, d))
+                : LR1Config.BLOCKER_BLOCK_POS * LR1Config.SERVO_RANGE_DEG;
     }
 
     /**
@@ -98,7 +100,9 @@ public class LR1BenchGateAngleWeb extends LinearOpMode {
                 tm.addData("Servo now", limp ? "LIMP (PWM off)" : String.format(Locale.US, "%.1f deg (position %.3f)%s",
                         now, now / LR1Config.SERVO_RANGE_DEG, Math.abs(target - now) < 0.05 ? "" : "  turning..."));
                 tm.addData("Target", "%.1f deg at %.0f deg/s", target, speed);
-                tm.addData("Code today", "MANUAL LOCK 60 | UNLOCK 0 (others BLOCK 90 | RETRACT 225)");
+                tm.addData("Code today", "LOCK %.0f | UNLOCK %.0f servo deg (every OpMode)",
+                        LR1Config.BLOCKER_BLOCK_POS * LR1Config.SERVO_RANGE_DEG,
+                        LR1Config.BLOCKER_RETRACT_POS * LR1Config.SERVO_RANGE_DEG);
                 tm.addData("PWM", LR1Hardware.pwmState(hw.blocker));
                 tm.update();
                 sleep(20);

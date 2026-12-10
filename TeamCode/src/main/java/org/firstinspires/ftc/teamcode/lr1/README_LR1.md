@@ -34,7 +34,7 @@ Configure exactly these names (Driver Station -> Configure Robot). Expansion Hub
 | `rollers` | Expansion Hub motor 3 | goBILDA 5202/3/4 series motor | 1150 RPM |
 | `kicker` | Control Hub servo **4** (6 Dec, as wired) | **Continuous Rotation Servo** | goBILDA Super Speed servo (3 Dec, was 25-4) - must be programmed to CONTINUOUS mode (Servo Programmer). 6 Dec: shares the 4-5 pair (one 2 A fuse) with the blocker - if either drops out while shooting, move the blocker to a free Expansion Hub pair |
 | `scoop` | Expansion Hub servo **3** (6 Dec, as wired) | Servo | 25-2; servo port 2 stays EMPTY |
-| `blocker` | Control Hub servo **5** (6 Dec, as wired) | Servo | 25-2 + springs. BLOCK 0.30 / RETRACT 0.75; **MANUAL only (10 Dec): LOCK 0.20 (servo 60°), UNLOCK 0.0 (servo 0°)**, measured with "LR1 Gate Angle Test (web)" at http://192.168.43.1:8080/dash |
+| `blocker` | Control Hub servo **5** (6 Dec, as wired) | Servo | 25-2 drop gate (300° = position 0..1). **Every OpMode (10 Dec): BLOCK / LOCK = servo 65° (65/300 = 0.217, axle about half way in), RETRACT / UNLOCK = servo 0° (0.0, axle fully out)** - `LR1Config.BLOCKER_BLOCK_POS` / `BLOCKER_RETRACT_POS`, so BLOCK > RETRACT now (the old crank was 0.30 / 0.75). Measured with "LR1 Gate Angle Test (web)" at http://192.168.43.1:8080/dash: 0° = fully out, 60° = half way in, 157.5° / 225° = fully in |
 | `pinpoint` | Control Hub I2C bus 0 | goBILDA Pinpoint Odometry Computer | 2 x 4-bar pods |
 | `Webcam 1` | Control Hub USB 2.0 | Webcam | C270 on the turret |
 
@@ -554,6 +554,13 @@ stores while the blocker is closed):
   loses PWM and goes limp - does the crank fall toward BLOCK or stay open, can a ball in flight / the stack push it,
   does anything pinch or jam? Repeat with the blocker at BLOCK and a packed stack (does the stack push the limp pin
   open?). Decide from that whether the driver must press B (blocker closed) before STOP at the end of a match.
+* **OPEN BENCH CHECK (drop gate speed, 10 Dec):** on "LR1 Gate Angle Test (web)" a FULL-SPEED jump 60° -> 0° seemed
+  not to move the gate, while slow turns (15 and about 100 °/s) did. In earlier matches the old crank worked with instant
+  135° jumps (0.30 -> 0.75), so NO slew limiter was added: every OpMode still writes LOCK / UNLOCK in one step. Check
+  on the bench: START 65, then TARGET 0 with SPEED_DEG_S 1000 (= one jump), 10 times, with and without the kicker
+  running - the kicker shares the Control Hub 4-5 servo pair (one 2 A fuse) with the blocker, so a stall / brown-out of
+  that pair is the first suspect. If the jump really fails: move the blocker to a free Expansion Hub pair, then
+  consider a rate limit in `LR1Config.blockerPos` writers.
 * After the back-off the top ball is out of the kicker's reach: nothing leaves until RB pushes the stack forward.
 * "Balls may be inside" (6 Dec: only SHOWN when the scoop goes OUT, it no longer blocks it): set at the start (unknown), by RB storage and by RT; cleared only
   by STACK EMPTY (RB moved the whole path with the blocker open and no ball came) - and only with a pit roller
@@ -666,7 +673,7 @@ TeleOp VERIFY on the robot / field:
 ## v17 blocker (REX stop) - behind `LR1Config.BLOCKER_V17` (default **false**)
 
 The v17 blocker (BioBuzzBot2 `docs/BLOCKER_V17_PROPOSAL.md`, `docs/SOFTWARE_PLAN.md` items 1-7) is designed but NOT
-on the robot yet. With `BLOCKER_V17 = false` every OpMode behaves exactly as v12.1 (positions 0.30 / 0.75, no
+on the robot yet. With `BLOCKER_V17 = false` every OpMode behaves exactly as v12.1 (drop gate LOCK 65° = 0.217 / UNLOCK 0° = 0.0, no
 supervisor; the whole lr1 suite runs unchanged). **To switch it on** (only once the v17 blocker is printed, fitted and
 calibrated):
 

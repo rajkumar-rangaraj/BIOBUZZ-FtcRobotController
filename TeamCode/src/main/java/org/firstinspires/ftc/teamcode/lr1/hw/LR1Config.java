@@ -192,7 +192,8 @@ public final class LR1Config {
     public static final double GOBILDA_PWM_MAX_US = 2500;
     public static final double SERVO_RANGE_DEG = 300.0;
 
-    // ---- blocker (v12.1): crank 15 deg = BLOCK, 150 deg = RETRACT; 135 deg of crank = 0.45 of the servo range ----
+    // ---- blocker (v12.1 drop gate, 10 Dec): servo 65 deg = BLOCK (LOCK), servo 0 deg = RETRACT (UNLOCK); a 65 deg
+    //      swing toward position 0 (the old crank swung 135 deg the other way, 0.30 -> 0.75) ----
     // ---- v17 blocker (8 Dec; BioBuzzBot2 docs/SOFTWARE_PLAN.md 1-7, BLOCKER_V17_PROPOSAL.md): REX stop, no springs.
     //      NOT ON THE ROBOT YET - switch BLOCKER_V17 to true only once the v17 blocker is fitted and calibrated
     //      ("LR1 Blocker v17 Cal"). false = exactly the v12.1 behaviour below. ----
@@ -275,24 +276,25 @@ public final class LR1Config {
                         + " BLOCK %.0f deg (pos %.3f)%s", BLOCKER_V17_SPACER, BLOCKER_V17_SPACER.part,
                 BLOCKER_V17_SPACER.retractDeg, BLOCKER_V17_RETRACT_POS, BLOCKER_V17_BLOCK_DEG, BLOCKER_V17_BLOCK_POS,
                 blockerV17Placeholder() ? " - CALIBRATION PLACEHOLDER!" : "")
-                : "v12.1";
+                : String.format(java.util.Locale.US, "v12.1 drop gate: LOCK %.0f deg (pos %.3f), UNLOCK %.0f deg (pos %.3f)",
+                BLOCKER_BLOCK_POS * SERVO_RANGE_DEG, BLOCKER_BLOCK_POS, BLOCKER_RETRACT_POS * SERVO_RANGE_DEG,
+                BLOCKER_RETRACT_POS);
     }
 
-    public static final double BLOCKER_BLOCK_POS = BLOCKER_V17 ? BLOCKER_V17_BLOCK_POS
-            : 0.30;      // START values: set both on the robot (BL1 OpMode)
-    public static final double BLOCKER_RETRACT_POS = BLOCKER_V17 ? BLOCKER_V17_RETRACT_POS : 0.75;
+    /** v12.1 drop gate LOCK = servo 65 deg (axle about half way in; the coach measured 60 and chose 65) */
+    public static final double BLOCKER_V12_LOCK_DEG = 65.0;
+    /** v12.1 drop gate UNLOCK = servo 0 deg (axle fully out) */
+    public static final double BLOCKER_V12_UNLOCK_DEG = 0.0;
+
     /**
-     * 10 Dec (coach, measured with "LR1 Gate Angle Test (web)"): in MANUAL the drop gate LOCKS at servo 60 deg
-     * (0.20, axle half way in) and UNLOCKS at servo 0 deg (0.0, axle fully out); 157.5 and 225 drive the axle
-     * fully in. The other OpModes keep 0.30 / 0.75. v17 fitted: the v17 positions everywhere.
+     * 10 Dec (coach, measured with "LR1 Gate Angle Test (web)"): servo 0 deg = axle fully OUT (unlocked), 60 = half
+     * way in, 157.5 / 225 = fully in. So BLOCK (LOCK) = 65/300 = 0.217 and RETRACT (UNLOCK) = 0.0 in EVERY OpMode -
+     * note BLOCK > RETRACT now (the old 0.30 / 0.75 had BLOCK < RETRACT). v17 fitted: the v17 positions everywhere.
      */
-    public static final double MANUAL_BLOCKER_BLOCK_POS = BLOCKER_V17 ? BLOCKER_BLOCK_POS : 0.20;
-    public static final double MANUAL_BLOCKER_RETRACT_POS = BLOCKER_V17 ? BLOCKER_RETRACT_POS : 0.0;
-
-    /** MANUAL's blocker position to write (see MANUAL_BLOCKER_BLOCK_POS) */
-    public static double manualBlockerPos(boolean retract) {
-        return BLOCKER_V17 ? blockerPos(retract) : retract ? MANUAL_BLOCKER_RETRACT_POS : MANUAL_BLOCKER_BLOCK_POS;
-    }
+    public static final double BLOCKER_BLOCK_POS = BLOCKER_V17 ? BLOCKER_V17_BLOCK_POS
+            : BLOCKER_V12_LOCK_DEG / SERVO_RANGE_DEG;
+    public static final double BLOCKER_RETRACT_POS = BLOCKER_V17 ? BLOCKER_V17_RETRACT_POS
+            : BLOCKER_V12_UNLOCK_DEG / SERVO_RANGE_DEG;
     public static final double BLOCKER_DWELL_S = 0.71;        // kick only >= 0.71 s after RETRACT
     // TODO(robot tuning, review 4 #8): dwell 0.71 -> ~0.30 s (1 Dec sim) - change only after BL1 shows the crank is out by then
     public static final double BLOCKER_CRANK_R_M = 0.0273;    // crank pin radius = BL0 string radius
