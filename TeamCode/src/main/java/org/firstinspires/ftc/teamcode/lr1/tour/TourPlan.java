@@ -11,7 +11,7 @@ import java.util.List;
  * -x, the HIVE at the centre, heading 0 = facing the HIVE (the field is the same turned 180 deg for BLUE, so one plan
  * works for both alliances).
  *
- * Start: robot BACK against the middle of our alliance wall (y 0), intake facing the HIVE. The robot never turns
+ * Start: robot BACK against our alliance wall, CENTRED on tile C1 R4 (9 Dec), intake facing the HIVE. The robot never turns
  * (heading 0 all the way), so its footprint is a fixed box: intake {@link #FRONT_IN} ahead of the Pinpoint tracking
  * centre, back {@link #REAR_IN} behind, {@link #HALF_W_IN} each side. It visits every tile, row by row
  * ({@link #ROUTE}: mostly forward / back, sideways only between rows), including the 4 under the HIVE: it drives in
@@ -61,7 +61,7 @@ public final class TourPlan {
     }
 
     public static double startY() {
-        return 0.0;
+        return FieldMap.tileCentreY(START_ROW);         // 9 Dec: centred on tile C1 R4, not on the R3/R4 seam
     }
 
     /**
@@ -452,34 +452,25 @@ public final class TourPlan {
     }
 
     /**
-     * the tour: straight off our wall to the middle of the start column, sideways to the middle of the start tile,
-     * then the 36 tiles ({@link #ROUTE}) centre to centre, then back to the start column and home
+     * the tour (9 Dec field run): from the start - back against our wall, CENTRED on tile C1 R4 - straight out to the
+     * middle of that tile, then the 36 tiles ({@link #ROUTE}) centre to centre, then back to the middle of C1 R4 and
+     * straight back to the wall (HOME)
      */
     public static List<Stop> plan() {
         List<Stop> out = new ArrayList<>();
         double[] first = tileStop(START_COL, START_ROW);
-        out.add(new Stop(first[0], startY(), "off the wall", false));
-        out.add(new Stop(first[0], first[1], "tile C" + START_COL + " R" + START_ROW, true));
         if (ROUTE[0][0] != START_COL || ROUTE[0][1] != START_ROW) {
             throw new IllegalStateException("the route must begin at the start tile");
         }
+        if (Math.abs(first[1] - startY()) > 1e-9) {
+            throw new IllegalStateException("the start tile's stop must be straight out from the start");
+        }
+        out.add(new Stop(first[0], first[1], "tile C" + START_COL + " R" + START_ROW, true));
         for (int i = 1; i < ROUTE.length; i++) {
             addTileToTile(out, ROUTE[i - 1], ROUTE[i], true);
         }
-        // home: to whichever start-column tile beside the middle of our wall (R3 / R4) is fewer tiles away, then
-        // straight sideways to the middle of the wall and straight back to the start
-        int[] last = ROUTE[ROUTE.length - 1], r3 = {START_COL, START_ROW - 1}, r4 = {START_COL, START_ROW};
-        int[] homeTile = tilePath(last, r3).size() <= tilePath(last, r4).size() ? r3 : r4;
-        addTileToTile(out, last, homeTile, false);
-        double[] ht = tileStop(homeTile[0], homeTile[1]);
-        List<double[]> toMiddle = legs(ht, new double[]{first[0], startY()});
-        if (toMiddle == null) {
-            throw new IllegalStateException("no straight way from tile C" + homeTile[0] + " R" + homeTile[1] + " to the start");
-        }
-        for (int j = 0; j < toMiddle.size() - 1; j++) {
-            out.add(new Stop(toMiddle.get(j)[0], toMiddle.get(j)[1], "line up for the start", false));
-        }
-        out.add(new Stop(first[0], startY(), "in front of the start", false));
+        // home: back to the middle of the start tile, then straight back to the wall
+        addTileToTile(out, ROUTE[ROUTE.length - 1], new int[]{START_COL, START_ROW}, false);
         out.add(new Stop(startX() + HOME_GAP_IN, startY(), "HOME", false));
         return out;
     }

@@ -23,7 +23,7 @@ import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
  * LR1 Field Tour (test only, {@link TourPlan}): Pedro drives LR1 over every tile, under the HIVE too, and back home.
  * Shows how well Pedro knows where the robot is: at HOME compare the robot with the start mark.
  *
- * Set-up: field clear except the HIVE and the FLOWERs. Robot BACK against the MIDDLE of our alliance wall, intake
+ * Set-up: field clear except the HIVE and the FLOWERs. Robot BACK against our alliance wall, CENTRED on the tile just LEFT of the middle seam (seen from the driver station), intake
  * facing the HIVE (works on either alliance side). INIT, PLAY. B = STOP at once. A = go on after a stop / pause.
  */
 @TeleOp(name = "LR1 Field Tour (every tile)", group = "LR1 Test")
@@ -68,7 +68,7 @@ public class LR1FieldTour extends LinearOpMode {
         while (opModeInInit()) {
             telemetry.addLine("LR1 FIELD TOUR - " + plan.size() + " stops, 36 tiles, under the HIVE too");
             telemetry.addLine("Every move: tile MIDDLE to tile MIDDLE (round the FLOWERs, never along a seam)");
-            telemetry.addLine("Robot BACK against the MIDDLE of our alliance wall, intake facing the HIVE");
+            telemetry.addLine("Robot BACK against our alliance wall, CENTRED on the tile just LEFT of the middle seam (seen from the driver station), intake facing the HIVE");
             telemetry.addLine("Field clear except the HIVE + FLOWERs. B = STOP at once");
             telemetry.addLine("Scoop IN (stowed) - the tour drives under the HIVE");
             if (err != null) {
@@ -293,7 +293,7 @@ public class LR1FieldTour extends LinearOpMode {
                     telemetry.addLine("HOME. The back should be " + TourPlan.HOME_GAP_IN + " in off the wall,");
                     telemetry.addLine("centred on the start mark, square to the wall.");
                     telemetry.addData("Pedro thinks", "back %.1f in off the wall, %.1f in sideways, %.1f deg",
-                            x - TourPlan.REAR_IN + TourPlan.WALL, y, h);
+                            x - TourPlan.REAR_IN + TourPlan.WALL, y - TourPlan.startY(), h);
                     telemetry.addLine("Measure the real gap + offset: the difference = Pedro's drift");
                 }
                 telemetry.update();

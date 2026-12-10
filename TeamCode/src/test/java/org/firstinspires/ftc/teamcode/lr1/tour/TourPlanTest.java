@@ -195,13 +195,13 @@ public class TourPlanTest {
 
     @Test
     public void theStartGoesStraightOutToTheMiddleOfTheStartTileFirst() {
+        // 9 Dec: the start is CENTRED on tile C1 R4 (not on the R3/R4 seam) - the first move is straight forward only
         List<TourPlan.Stop> plan = TourPlan.plan();
-        TourPlan.Stop off = plan.get(0), first = plan.get(1);
-        assertEquals("forward only, off the wall", TourPlan.startY(), off.y, 1e-9);
+        TourPlan.Stop first = plan.get(0);
         assertEquals("tile C1 R4", first.label);
         assertEquals(FieldMap.tileCentreX(1), first.x + TourPlan.BODY_AHEAD_IN, 1e-9);
         assertEquals(FieldMap.tileCentreY(4), first.y, 1e-9);
-        assertEquals(first.x, off.x, 1e-9);
+        assertEquals("forward only, off the wall", TourPlan.startY(), first.y, 1e-9);
     }
 
     @Test
@@ -338,8 +338,8 @@ public class TourPlanTest {
         List<TourPlan.Stop> plan = TourPlan.plan();
         TourPlan.Stop home = plan.get(plan.size() - 1);
         assertEquals(TourPlan.startX() + TourPlan.HOME_GAP_IN, home.x, 1e-9);
-        assertEquals(0.0, home.y, 1e-9);
+        assertEquals(FieldMap.tileCentreY(4), home.y, 1e-9);                 // back where it started (C1 R4 centre)
         assertEquals(-FieldMap.FIELD_HALF_IN, TourPlan.startX() - TourPlan.REAR_IN, 1e-9);
-        assertEquals(0.0, plan.get(0).y, 1e-9);
+        assertEquals(TourPlan.startY(), plan.get(0).y, 1e-9);
     }
 }
