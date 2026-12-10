@@ -392,6 +392,38 @@ public class ManualLogicTest {
     }
 
     @Test
+    public void reviewOnlyTheFailedHubsSamplesAreInvalid() {
+        // the shooter's hub read fails every loop, the indexer's hub is healthy: the gate still closes on time
+        atSpeed();
+        tapRb();
+        run(0.8);
+        assertEquals(ManualFeed.State.FEED, m.feed.state());
+        in.idxVel = 0;
+        tapRb();                                             // stop, the feed is still
+        double stop = t;
+        while (out.blockerRetract && t - stop < 0.6) {
+            in.idxValid = true;
+            in.shooterReadFailed();
+            step();
+        }
+        assertFalse("the healthy indexer hub's still samples close the gate", out.blockerRetract);
+        assertTrue(t - stop < 0.45);
+        // the indexer's hub fails, the shooter's is healthy and reads 100 RPM after B: the RB store goes on
+        in.b = true;
+        step();
+        in.b = false;
+        run(0.4);
+        in.rb = true;
+        for (int i = 0; i < 5; i++) {
+            in.shooterRpm = 100;
+            in.indexerReadFailed();
+            step();
+        }
+        assertEquals(ManualLogic.PACK_POWER, out.indexer, EPS);
+        in.idxValid = true;
+    }
+
+    @Test
     public void reviewAFailedBulkReadsZerosAreNoSpinDownForTheStore() {
         atSpeed();                                           // 2600 RPM
         in.b = true;                                         // B + RB in one loop ...

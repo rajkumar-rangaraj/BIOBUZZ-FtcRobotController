@@ -86,9 +86,19 @@ public class TeleOpLogic implements TeleOpBrain {
          * readings: not still, not spun down, no travel.
          */
         public void bulkReadFailed() {
+            indexerReadFailed();
+            shooterReadFailed();
+        }
+
+        /** the indexer's hub read failed: its ticks / velocity are no readings (not still, no travel) */
+        public void indexerReadFailed() {
             idxValid = false;
             idxTicks = Double.NaN;
             idxVel = Double.NaN;
+        }
+
+        /** the shooter's hub read failed: its RPM is no reading (never "spun down") */
+        public void shooterReadFailed() {
             shooterRpm = Double.NaN;
         }
         public String indexerFault, rollerFault;

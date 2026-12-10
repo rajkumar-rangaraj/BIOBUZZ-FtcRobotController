@@ -113,6 +113,7 @@ public class LR1TeleOpManual extends LinearOpMode {
         final boolean turretZero = hw.turret != null && TurretZeroMemory.carryOver(turretInit);
         boolean rememberZero = turretZero;
         ElapsedTime clock = new ElapsedTime();
+        logic.feed.now = clock::seconds;                    // the close re-checks the still sample's age at the decision
         log = new CsvLog("manual", "t", "lx", "ly", "rx", "LT", "RT", "LB", "RB", "A", "B", "X", "Y",
                 "dUp", "dDown", "dLeft", "dRight", "L3", "R3", "start", "back", "flywheel", "rpm", "targetRpm",
                 "feed", "indexer", "rollers", "turret", "scoop", "faults", "lastButton", "shooterAmps", "shooterDiag", "headingDeg", "FL", "FR", "BL", "BR");
@@ -163,9 +164,13 @@ public class LR1TeleOpManual extends LinearOpMode {
             in.idxTicks = indexer.ticks();                  // SHOOT ALL: STACK EMPTY by forward travel
             in.idxVel = indexer.vel();
             in.idxT = bulkT;                                // the close's still window and stale-gap check use it
-            in.idxValid = bulkOk;
-            if (!bulkOk) {
-                in.bulkReadFailed();                        // not still, not spun down, no travel
+            // review 10 Dec: only the samples of a hub whose read FAILED are invalid (shooter / indexer: their own hub)
+            in.idxValid = true;
+            if (!bulkOk && !hw.bulkOk(hw.indexer)) {
+                in.indexerReadFailed();                     // not still, no travel
+            }
+            if (!bulkOk && !hw.bulkOk(hw.shooter)) {
+                in.shooterReadFailed();                     // never "spun down"
             }
             in.idxSent = indexer.lastOut();                 // what the guard really sent last loop (0 while OFF)
             in.rollerFault = rollers.jammed() ? "ROLLER JAM: " + rollers.guard.lastReason() : null;

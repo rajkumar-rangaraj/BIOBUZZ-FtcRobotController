@@ -167,14 +167,67 @@ public class LR1Hardware {
      */
     public boolean refreshBulk() {
         boolean ok = true;
+        bulkOkByHub.clear();
         for (LynxModule hub : hubs) {
+            boolean hubOk;
             try {
-                ok &= !hub.getBulkData().isFake();
+                hubOk = !hub.getBulkData().isFake();
             } catch (RuntimeException e) {
-                ok = false;
+                hubOk = false;
+            }
+            bulkOkByHub.put(hub, hubOk);
+            ok &= hubOk;
+        }
+        bulkAllOk = ok;
+        return ok;
+    }
+
+    private final java.util.Map<LynxModule, Boolean> bulkOkByHub = new java.util.IdentityHashMap<>();
+    private final java.util.Map<DcMotor, LynxModule> hubOfMotor = new java.util.IdentityHashMap<>();
+    private boolean bulkAllOk = true;
+
+    /** the ONE hub whose connection info equals the motor controller's (-1 = none or ambiguous: unknown hub) */
+    static int matchHub(String motorInfo, String[] hubInfos) {
+        int found = -1;
+        for (int i = 0; motorInfo != null && i < hubInfos.length; i++) {
+            if (motorInfo.equals(hubInfos[i])) {
+                if (found >= 0) {
+                    return -1;
+                }
+                found = i;
             }
         }
-        return ok;
+        return found;
+    }
+
+    /**
+     * The last {@link #refreshBulk} of THIS motor's hub was real (review 10 Dec: a failed Expansion Hub read must not
+     * void the Control Hub's readings). The hub is found by its connection info (LynxController.getConnectionInfo is
+     * its module's); a motor whose hub cannot be found falls back to "every hub read OK".
+     */
+    public boolean bulkOk(DcMotor m) {
+        if (m == null) {
+            return bulkAllOk;
+        }
+        LynxModule hub = hubOfMotor.get(m);
+        if (hub == null) {
+            try {
+                String info = m.getController().getConnectionInfo();
+                String[] infos = new String[hubs.size()];
+                for (int i = 0; i < infos.length; i++) {
+                    infos[i] = hubs.get(i).getConnectionInfo();
+                }
+                int k = matchHub(info, infos);
+                if (k >= 0) {
+                    hub = hubs.get(k);
+                    hubOfMotor.put(m, hub);
+                }
+            } catch (RuntimeException e) {
+                hub = null;
+            }
+        }
+        Boolean ok = hub == null ? null : bulkOkByHub.get(hub);
+        return ok == null ? bulkAllOk : ok;
     }
 
     public boolean has(Object device) {

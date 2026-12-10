@@ -181,6 +181,25 @@ public class ManualFeedTest {
     }
 
     @Test
+    public void reviewNoLockOnASampleThatIsStaleByTheFreshClock() {
+        ManualFeed f = feeding();
+        double[] now = {0};
+        f.now = () -> now[0];
+        for (int i = 0; i <= 14; i++) {                      // still samples 1.00 .. 1.28, fresh
+            now[0] = 1.0 + i * DT;
+            f.update(1.0 + i * DT, false, true, false, 1.0 + i * DT);
+        }
+        assertEquals(ManualFeed.State.CLOSING, f.state());
+        now[0] = 1.30 + 0.12;                                // the 1.30 sample completes the window, but a slow read
+        f.update(1.30, false, true, false, 1.30);            // after it makes it 120 ms old at the decision
+        assertEquals("no LOCK on a 120 ms old sample", ManualFeed.State.CLOSING, f.state());
+        assertFalse(f.heldOpen());
+        now[0] = 1.33;                                       // the next sample is fresh: it decides
+        f.update(1.32, false, true, false, 1.32);
+        assertEquals(ManualFeed.State.IDLE, f.state());
+    }
+
+    @Test
     public void aGateHeldOpenReopensOnANewShootRequest() {
         ManualFeed f = feeding();
         run(f, 1.0, 60, true);                               // .. 2.18

@@ -21,6 +21,12 @@ public class ManualFeed {
 
     /** CLOSING: two samples further apart than this = a stale reading, the still clock starts again (review 10 Dec) */
     public double stillMaxGapS = 0.10;
+    /**
+     * A FRESH clock (same clock as the sample times; null = none): the close re-checks the newest still sample's age
+     * against it right at the decision - older than stillMaxGapS (a slow read after the bulk read) = no LOCK this
+     * loop, the next fresh sample decides (review 10 Dec)
+     */
+    public java.util.function.DoubleSupplier now = null;
 
     private State state = State.IDLE;
     private double since = 0, closingT0 = 0;
@@ -144,9 +150,11 @@ public class ManualFeed {
                     // close only once still for CLOSE_S, counted from the first still sample (never from the last
                     // moving one) to the newest sample, and not before the real zero write; past closeMaxS the gate is
                     // HELD OPEN and reported - the close is retried every loop, indexer + kicker stay 0
-                    if (!Double.isNaN(stillSince) && ts - Math.max(stillSince, since) >= CLOSE_S - 1e-9) {
+                    boolean stillEnough = !Double.isNaN(stillSince)
+                            && ts - Math.max(stillSince, since) >= CLOSE_S - 1e-9;
+                    if (stillEnough && sampleFresh(ts)) {
                         go(State.IDLE, t);
-                    } else if (t - closingT0 >= closeMaxS - 1e-9) {
+                    } else if (!stillEnough && t - closingT0 >= closeMaxS - 1e-9) {
                         heldOpen = true;
                     }
                 }
@@ -155,6 +163,15 @@ public class ManualFeed {
         indexer = state == State.BACKOFF ? -backoffPower : state == State.FEED && flywheelOk ? feedPower : 0;
         kicker = state == State.FEED && flywheelOk ? kickerPower : 0;
         blockerRetract = state == State.OPEN || state == State.FEED || state == State.CLOSING;
+    }
+
+    /** the sample taken at {@code ts} is not older than stillMaxGapS by the fresh clock (no clock = fresh) */
+    private boolean sampleFresh(double ts) {
+        if (now == null) {
+            return true;
+        }
+        double age = now.getAsDouble() - ts;
+        return Double.isFinite(age) && age <= stillMaxGapS + 1e-9;
     }
 
     /** CLOSING: a moving sample ends the still run; a still sample starts one (or restarts it after a stale gap) */
