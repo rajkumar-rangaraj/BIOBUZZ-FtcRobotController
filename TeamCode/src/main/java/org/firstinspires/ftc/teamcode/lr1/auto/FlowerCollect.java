@@ -45,7 +45,7 @@ import java.util.Locale;
  * The robot is held still (drive 0) whenever the scoop swings.
  */
 public final class FlowerCollect {
-    public enum State { IDLE, SETTLE, DEPLOY, IN, WIGGLE_BACK, WIGGLE_IN, DWELL, HOLD, BACK_OFF, CLEAR_WAIT, STOW, DONE }
+    public enum State { IDLE, SETTLE, DEPLOY, IN, WIGGLE_BACK, WIGGLE_IN, DWELL, HOLD, BACK_OFF, CLEAR_WAIT, STOW_SETTLE, STOW, DONE }
 
     // ---------------- tuning: every value TODO(robot tune) on a practice FLOWER ----------------
 
@@ -210,8 +210,8 @@ public final class FlowerCollect {
      * the FLOWER (or still on the station swinging down): scoop UP; near it: CLEAR_WAIT with the scoop limp.
      */
     public void cancel(double t, String why) {
-        if (!active() || state == State.STOW || state == State.CLEAR_WAIT) {
-            if (state == State.CLEAR_WAIT) {
+        if (!active() || state == State.STOW || state == State.CLEAR_WAIT || state == State.STOW_SETTLE) {
+            if (state == State.CLEAR_WAIT || state == State.STOW_SETTLE) {
                 external = true;                             // e.g. an AUTO fault after a pose loss: no more back-off
             }
             return;
@@ -221,8 +221,10 @@ public final class FlowerCollect {
         external = true;
         if (state == State.SETTLE) {
             go(State.DONE, t);                               // the scoop never went down
-        } else if (state == State.DEPLOY || clear(lastPose)) {
-            go(State.STOW, t);
+        } else if (state == State.DEPLOY) {
+            go(State.STOW, t);                               // held still on the station: swing back up
+        } else if (clear(lastPose)) {
+            go(State.STOW_SETTLE, t);
         } else {
             limp(t);
         }
@@ -238,7 +240,7 @@ public final class FlowerCollect {
 
     private void limp(double t) {
         feedOff = true;
-        stopPose = lastPose;
+        stopPose = stopPose == null ? lastPose : stopPose;   // "backed away" counts from the FIRST stop
         limpNotSent = true;
         go(State.CLEAR_WAIT, t);
     }
@@ -297,12 +299,7 @@ public final class FlowerCollect {
         if (wiggle && collecting && !Double.isNaN(poseLostSince) && t - poseLostSince >= POSE_LOST_S) {
             fault = "pose lost";
             endReason = fault;
-            if (clear(lastPose)) {
-                feedOff = true;
-                go(State.STOW, t);
-            } else {
-                limp(t);
-            }
+            limp(t);                                         // no pose = no "still" / "clear": never stow blind
         }
         if (state == State.IN || state == State.WIGGLE_BACK || state == State.WIGGLE_IN || state == State.DWELL
                 || state == State.HOLD) {
@@ -365,7 +362,7 @@ public final class FlowerCollect {
                 if (move(o, t, in, targets().length - 1, BACK_OFF_TIMEOUT_S)) {
                     feedOff = true;
                     if (clear(in.pose)) {
-                        go(State.STOW, t);
+                        go(State.STOW_SETTLE, t);
                     } else {
                         limp(t);
                     }
@@ -380,13 +377,23 @@ public final class FlowerCollect {
                 // AUTO collect: drive 0; a TeleOp takeover / manual: the driver drives
                 o.drive = wiggle && !external ? zero() : null;
                 if (clear(in.pose) && in.still) {
-                    go(State.STOW, t);
+                    go(State.STOW_SETTLE, t);
                     o.drive = zero();
-                    o.scoop = ScoopControl.Cmd.STOW;
-                    stowNotSent = false;
                 } else if (wiggle && !external && in.pose != null && backOffRetries < 1) {
                     backOffRetries++;                        // the pose is back: one more controlled back-off
                     go(State.BACK_OFF, t);
+                }
+                break;
+            case STOW_SETTLE:
+                // review 2: lift only with the wheels commanded 0 (from the previous loop on), measured still and clear
+                o.drive = zero();
+                if (t > stateT && in.still && clear(in.pose)) {
+                    go(State.STOW, t);
+                    o.scoop = ScoopControl.Cmd.STOW;
+                    stowNotSent = false;
+                    deployT = Double.NaN;
+                } else if (in.pose == null || !clear(in.pose) || t - stateT >= STILL_WAIT_S) {
+                    limp(t);
                 }
                 break;
             case STOW:

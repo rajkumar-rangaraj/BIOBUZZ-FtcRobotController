@@ -32,7 +32,8 @@ public class FlowerCollectTest {
         int deploys, stows, pwmOffs;
         double t = 0, deployT = Double.NaN, pwmOffT = Double.NaN, collectOnS = 0;
         double speedScale = 1.0;
-        boolean allowForced = false;
+        boolean allowForced = false, prevDriveZero = true;
+        double coastUntil = -1, coast = 0;
         final AutoField.Pose start;
 
         Run(AutoField.Pose start, double blockAt) {
@@ -52,12 +53,22 @@ public class FlowerCollectTest {
             FlowerCollect.State before = fc.state();
             FlowerCollect.Out o = fc.update(t, in);
             check(before, o);
+            if (o.scoop == ScoopControl.Cmd.STOW && !allowForced) {
+                // review 2: lift only with the wheels commanded 0 on the loop before, measured still, and clear
+                if (!(prevDriveZero && in.still)) {
+                    problems.add(t + ": STOW while moving / not commanded still");
+                }
+            }
+            prevDriveZero = o.drive == null || maxAbs(o.drive) == 0;
             if (o.drive != null) {
                 double[] p = o.drive.clone();
                 for (int i = 0; i < 4; i++) {
                     p[i] *= speedScale;
                 }
                 sim.drive(p, DT);
+            }
+            if (coastUntil > t) {
+                sim.drive(new double[]{-coast, -coast, -coast, -coast}, DT);   // e.g. still reversing after a jam
             }
             if (states.isEmpty() || states.get(states.size() - 1) != fc.state()) {
                 states.add(fc.state());
@@ -141,6 +152,7 @@ public class FlowerCollectTest {
         }
         want.add(FlowerCollect.State.DWELL);
         want.add(FlowerCollect.State.BACK_OFF);
+        want.add(FlowerCollect.State.STOW_SETTLE);
         want.add(FlowerCollect.State.STOW);
         want.add(FlowerCollect.State.DONE);
         assertEquals(want, r.states);
@@ -341,6 +353,32 @@ public class FlowerCollectTest {
             assertEquals(1, r.stows);
             assertTrue(r.sim.pose().distanceTo(station()) < 1.0);
         }
+    }
+
+    /** review 2 (GPT): a robot still coasting backwards when the back-off ends is never lifted until it is still */
+    @Test
+    public void afterAJamTheScoopLiftsOnlyOnceTheRobotIsStill() {
+        Run r = new Run(station(), Double.NaN);
+        r.fc.startAuto(0);
+        while (r.fc.state() != FlowerCollect.State.WIGGLE_BACK && r.t < 10) {
+            r.step();
+        }
+        r.in.rollerJam = true;
+        r.coast = 0.05;                                      // ~4 in/s backwards, until 0.4 s after the back-off
+        while (r.fc.state() == FlowerCollect.State.BACK_OFF || r.fc.state() == FlowerCollect.State.WIGGLE_BACK) {
+            r.coastUntil = r.t + 0.4;
+            r.step();
+        }
+        double stowAt = Double.NaN;
+        while (r.t < 10 && r.fc.state() != FlowerCollect.State.DONE) {
+            r.step();
+            if (Double.isNaN(stowAt) && r.fc.state() == FlowerCollect.State.STOW) {
+                stowAt = r.t;
+            }
+        }
+        assertTrue("lifted at " + stowAt + " while coasting until " + r.coastUntil, stowAt > r.coastUntil);
+        assertEquals(1, r.stows);
+        assertTrue(r.problems.toString(), r.problems.isEmpty());
     }
 
     @Test
