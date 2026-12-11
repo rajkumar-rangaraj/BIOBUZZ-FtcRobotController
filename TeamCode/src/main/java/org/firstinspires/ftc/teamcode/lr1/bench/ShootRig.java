@@ -185,7 +185,8 @@ final class ShootRig {
         // ---- feed FIRST, then the rollers, the blocker LAST ----
         double kick = run && (noGate || window.kickerOn()) ? cfg.num("KICKER_POWER", LR1Config.KICKER_FEED_POWER) : 0;
         double idx = !run ? 0 : window.feeding() ? cfg.num("INDEXER_FEED_POWER", 0.8)
-                : noGate ? 0                                  // no gate: the stack waits on the stopped indexer
+                : noGate ? (cfg.bool("FEED", false) && atSpeed ? cfg.num("INDEXER_FEED_POWER", 0.8) : 0)   // no gate:
+                                                              // FEED true = feed non-stop at speed, else wait for FIRE
                 : window.backingOff() ? -LR1Config.INDEXER_BACKOFF_POWER
                 : holding && !packed ? holdPower : 0;
         boolean readAmps = loop++ % 5 == 0;
@@ -211,7 +212,8 @@ final class ShootRig {
 
     void telemetry(Telemetry tm) {
         if (noGate) {
-            tm.addLine("NO_GATE: gate servo OFF, kicker always on, indexer feeds only on FIRE (at speed)");
+            tm.addLine("NO_GATE: gate servo OFF, kicker always on. Indexer: FEED true = non-stop at speed, or FIRE / RB = OPEN_S");
+            tm.addData("FEED", cfg.bool("FEED", false) ? "ON (indexer feeds whenever the flywheel is at speed)" : "off");
         }
         tm.addData("Gate", "%s  %.0f deg (lock %.0f / unlock %.0f)  %s", window.state(), gateDeg, lockDeg, unlockDeg,
                 window.message());

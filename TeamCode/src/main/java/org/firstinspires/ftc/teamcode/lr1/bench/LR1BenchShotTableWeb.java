@@ -71,6 +71,8 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
     public static boolean RUN = true;
     /** true = no drop gate (10 Dec: LR83 broke): gate servo off, kicker always on, indexer only on FIRE. Read at START */
     public static boolean NO_GATE = true;
+    /** NO_GATE only: true = the indexer feeds non-stop whenever the flywheel is at speed (false = only on FIRE / RB) */
+    public static boolean FEED = false;
     /** what to write with the next SAVE: balls in / balls shot (SHOTS 0 = "this RPM worked") and a note */
     public static int MADE = 0;
     public static int SHOTS = 0;
