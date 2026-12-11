@@ -254,9 +254,9 @@ kinematic sim of all 16 combinations (DONE before 28 s, parked within 1 in, ever
 
 **Review round 1 (11 Dec):**
 
-* **Scoop UP at PLAY** (AUTO and Scoop Flower; nothing moves in INIT, as MANUAL's blocker): the first loop commands
-  STOW and nothing drives (no Pedro, no sticks, A / X refused) for the swing (0.62 s) - a STOP mid-collect may have
-  left it down.
+* **AUTO: scoop UP at PLAY** (nothing moves in INIT, as MANUAL's blocker; the AUTO starts on a wall start, never at a
+  FLOWER): the first loop commands STOW and nothing drives for the swing (0.62 s) - a STOP mid-collect may have left
+  it down. (Scoop Flower: see round 2.)
 * **Contact**: the creep and every "in" stroke aim 0.5 in PAST the planned contact (`CONTACT_OVERREACH_IN`) and end
   only on contact (no progress for 0.3 s = the stop face on the FLOWER), past the planned contact (tolerance 0.15 in
   - "no stop face", counted), or the 1.5 s timeout - never 0.5 in short. The end reason shows "stop face n/4". DWELL
@@ -272,10 +272,27 @@ kinematic sim of all 16 combinations (DONE before 28 s, parked within 1 in, ever
   5th, so a 4.5 A load never tripped there; MANUAL / RED / BLUE read every powered loop (unchanged: their timer was
   never reset by NaN while powered; a zero command resets it as before).
 
+**Review round 2 (11 Dec):**
+
+* **Scoop Flower at PLAY: scoop state UNKNOWN** (a STOP at a FLOWER may have left it down AT the ring): nothing is
+  commanded (it stays limp), the screen says "SCOOP STATE UNKNOWN: drive clear of any FLOWER, then press B to lift",
+  no wheel above 0.35, A / X refused; **B** = lift (robot held still for the swing).
+* The scoop lifts only from **STOW_SETTLE**: the wheels commanded 0 from the loop before, measured still (< 2 in/s,
+  < 10 deg/s) and clear - a robot still reversing after a jam / back-off is never lifted (else limp after 1 s).
+  A pose loss always goes limp (no pose = no "still" / "clear").
+* Scoop Flower: **one button action per loop** (B > X > A > Y); B / X lift a limp scoop only if it was already
+  waiting before that loop (B + X in one sample = one stop, not stop + lift).
+* AUTO: a Pinpoint dropout during the COLLECT is recoverable (drive 0 while missing; limp after 0.25 s; the pose back
+  = one controlled back-off, then it parks); only a loss of 2 s (`COLLECT_LOSS_S`) there is a hard FAULT. On the Pedro
+  legs a 0.1 s loss still latches as before. Any dropout = the pose is not published for the TeleOp.
+* `MotorGuard`: a zero command resets the over-current timer BEFORE the current sample is judged (a high sample on
+  the loop the command goes to 0 belongs to the previous output: no trip).
+
 **LR1 Scoop Flower** (TeleOp, group LR1, `ScoopFlowerLogic`) - one driver, gamepad 1 or 2:
 
 | Button | Job |
 |---|---|
+| **START of the OpMode** | scoop state UNKNOWN: drive clear of any FLOWER (no wheel above 0.35), then **B** = lift; A / X only after that |
 | left stick / right stick X, D-pad, HOLD L3 | drive exactly as MANUAL (robot-centric); while the scoop is down no wheel above 0.35 (any input) |
 | **A** | **AUTO COLLECT here**: square to the FLOWER, intake bumper ~6 in from its ring, hands off - the whole sequence above at the current pose (needs the Pinpoint; it is read, never reset). **Any stick / D-pad = stop, you drive**; near the FLOWER the scoop stays DOWN limp until you back away 3 in and stop (or B) |
 | **X** | **MANUAL COLLECT**: scoop DOWN + collector + indexer ON, YOU drive in slowly and back and forth; **X again** = stop (scoop limp: back away 3 in and stop, it lifts), **X / B once more** = lift now (ends by itself after 20 s / a JAM) |
@@ -300,8 +317,10 @@ Robot test checklist (practice FLOWER with 4 POLLEN, robot EMPTY, then on the fi
    FLOWER (G418: light contact only), 3 wiggles, backs off, scoop UP. Count the POLLEN taken; tune `WIGGLE_*`,
    `DWELL_S`, `CONTACT_IN` / `DEPLOY_STATION_IN` (log x / y / heading), `CREEP_POWER`.
 4. A, then a stick at the FLOWER: it stops, the scoop goes limp (screen "SCOOP DOWN (limp)"), back away 3 in and
-   stop: it lifts. A with the Pinpoint unplugged: refused, X still works. STOP mid-collect, re-INIT, PLAY: the scoop
-   goes UP before anything drives.
+   stop: it lifts. A with the Pinpoint unplugged: refused, X still works. Scoop Flower STOP at the FLOWER, re-INIT,
+   PLAY: nothing moves by itself; drive clear, B lifts it. AUTO STOP mid-collect, re-INIT on the start, PLAY: the
+   scoop goes UP before anything drives. AUTO with the Pinpoint unplugged for ~0.5 s at the FLOWER: limp, then
+   backs off, lifts, parks.
 5. Hold a POLLEN in the rollers until the guard trips: feed off at once, back off, scoop UP, "COLLECTOR JAM".
 6. 4 POLLEN collected: the stack packs on the gate, the indexer rests / retries, no INDEXER JAM.
 7. AUTO COLLECT FLOWER + PARK on an empty field, both starts, both slots, wait 0 and max: parked < 28 s (log `t`),
