@@ -97,23 +97,24 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
         HoldToConfirm zeroHold = new HoldToConfirm(1.0);
         while (opModeInInit()) {
             hw.refresh();
-            if (gamepad1.a) {
+            if (gamepad1.a || gamepad2.a) {
                 slot = AutoField.Slot.A;
-            } else if (gamepad1.b) {
+            } else if (gamepad1.b || gamepad2.b) {
                 slot = AutoField.Slot.B;
             }
-            start = ParkPlan.chooseStart(start, gamepad1.dpad_left, gamepad1.dpad_right);
-            if (gamepad1.dpad_up && !lastUp) {
+            start = ParkPlan.chooseStart(start, (gamepad1.dpad_left || gamepad2.dpad_left), (gamepad1.dpad_right || gamepad2.dpad_right));
+            if ((gamepad1.dpad_up || gamepad2.dpad_up) && !lastUp) {
                 wait = ParkPlan.clampWait(wait + 1);
             }
-            if (gamepad1.dpad_down && !lastDown) {
+            if ((gamepad1.dpad_down || gamepad2.dpad_down) && !lastDown) {
                 wait = ParkPlan.clampWait(wait - 1);
             }
-            lastUp = gamepad1.dpad_up;
-            lastDown = gamepad1.dpad_down;
-            if (zeroHold.update(getRuntime(), gamepad1.x, Math.abs(turret.velDegS()) < 5.0)) {
+            lastUp = (gamepad1.dpad_up || gamepad2.dpad_up);
+            lastDown = (gamepad1.dpad_down || gamepad2.dpad_down);
+            if (zeroHold.update(getRuntime(), (gamepad1.x || gamepad2.x), Math.abs(turret.velDegS()) < 5.0)) {
                 turret.zeroOnMark(hw::refresh);
                 gamepad1.rumble(300);
+                gamepad2.rumble(300);
             }
 
             telemetry.addLine("LR1 " + mode().label + "  " + alliance());

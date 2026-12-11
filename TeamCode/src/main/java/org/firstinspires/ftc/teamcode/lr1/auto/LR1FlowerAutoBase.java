@@ -93,26 +93,27 @@ public abstract class LR1FlowerAutoBase extends LinearOpMode {
         HoldToConfirm zeroHold = new HoldToConfirm(1.0);
         while (opModeInInit()) {
             hw.refresh();
-            if (gamepad1.a) {
+            if (gamepad1.a || gamepad2.a) {
                 slot = AutoField.Slot.A;
-            } else if (gamepad1.b) {
+            } else if (gamepad1.b || gamepad2.b) {
                 slot = AutoField.Slot.B;
             }
-            start = ParkPlan.chooseStart(start, gamepad1.dpad_left, gamepad1.dpad_right);
+            start = ParkPlan.chooseStart(start, (gamepad1.dpad_left || gamepad2.dpad_left), (gamepad1.dpad_right || gamepad2.dpad_right));
             AutoField.Start forWait = start == null ? AutoField.Start.CELL_WALL : start;
             double maxWait = FlowerPlan.maxWait(forWait, slot);
-            if (gamepad1.dpad_up && !lastUp) {
+            if ((gamepad1.dpad_up || gamepad2.dpad_up) && !lastUp) {
                 wait = Math.min(maxWait, wait + 1);
             }
-            if (gamepad1.dpad_down && !lastDown) {
+            if ((gamepad1.dpad_down || gamepad2.dpad_down) && !lastDown) {
                 wait = Math.max(0, wait - 1);
             }
             wait = Math.min(wait, maxWait);
-            lastUp = gamepad1.dpad_up;
-            lastDown = gamepad1.dpad_down;
-            if (zeroHold.update(getRuntime(), gamepad1.x, Math.abs(turret.velDegS()) < 5.0)) {
+            lastUp = (gamepad1.dpad_up || gamepad2.dpad_up);
+            lastDown = (gamepad1.dpad_down || gamepad2.dpad_down);
+            if (zeroHold.update(getRuntime(), (gamepad1.x || gamepad2.x), Math.abs(turret.velDegS()) < 5.0)) {
                 turret.zeroOnMark(hw::refresh);
                 gamepad1.rumble(300);
+                gamepad2.rumble(300);
             }
 
             telemetry.addLine("LR1 COLLECT FLOWER + PARK  " + alliance() + "  (never shoots)");
