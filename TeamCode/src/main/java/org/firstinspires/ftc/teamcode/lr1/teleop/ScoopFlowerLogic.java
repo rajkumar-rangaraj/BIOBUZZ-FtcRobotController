@@ -18,7 +18,9 @@ import org.firstinspires.ftc.teamcode.lr1.auto.FlowerCollect;
  * Y                            clear a collector / indexer JAM
  * </pre>
  * Never shoots: flywheel 0, kicker 0, gate LOCKED ({@link FlowerCollect.Out}). The robot is held still while the scoop
- * swings (~0.6 s), also at PLAY: the first loop commands the scoop UP (A / X refused meanwhile).
+ * swings (~0.6 s). Review 2: at PLAY the scoop state is UNKNOWN (a STOP at a FLOWER may have left it down there):
+ * nothing is commanded, the drive is capped at slowScale and A / X are refused until the driver has driven clear and
+ * pressed B (= lift, robot held still for the swing).
  */
 public class ScoopFlowerLogic {
     /** sticks idle this long (no pose) = still enough to swing the scoop */
@@ -41,7 +43,9 @@ public class ScoopFlowerLogic {
     private final FlowerCollect.Inputs cin = new FlowerCollect.Inputs();
     private final Out out = new Out();
     private boolean first = true, lastA, lastB, lastX, lastY;
-    private double idleSince = Double.NaN, startT = Double.NaN;
+    private double idleSince = Double.NaN, liftT = Double.NaN;
+    /** review 2: at PLAY the scoop may be anywhere (e.g. down at a FLOWER after a STOP): unknown until B lifts it */
+    private boolean scoopUnknown = true;
     private String lastButton = "-";
 
     public ScoopFlowerLogic(TeleOpConfig cfg) {
@@ -62,9 +66,8 @@ public class ScoopFlowerLogic {
         o.clearJams = false;
         o.rumbleMs = 0;
         if (first) {                                        // a button held from INIT is no press
-            startT = t;
-            o.scoop = ScoopControl.Cmd.STOW;                 // review 1: the scoop UP at PLAY (an earlier STOP may
-                                                             // have left it down); no drive until it is up
+            // review 2: NO scoop command at PLAY - a STOP at the FLOWER may have left it down AT the ring (the hub's
+            // STOP failsafe left it limp). State unknown until the driver has driven clear and pressed B.
             lastA = in.a;
             lastB = in.b;
             lastX = in.x;
@@ -89,10 +92,24 @@ public class ScoopFlowerLogic {
         }
         boolean idleLong = !Double.isNaN(idleSince) && t - idleSince >= IDLE_STILL_S;
 
-        boolean stowing = t - startT < FlowerCollect.STOW_WAIT_S;
-        if (bP) {
+        boolean stowing = t - liftT < FlowerCollect.STOW_WAIT_S;
+        if (scoopUnknown && !stowing && !Double.isNaN(liftT)) {
+            scoopUnknown = false;                            // B lifted it: known UP now
+        }
+        // review 2: ONE button action per loop (B > X > A > Y); B / X lift a limp scoop only if it was already
+        // waiting BEFORE this loop
+        boolean wasClearWait = collect.clearWait();
+        if (bP && scoopUnknown) {
             dpadDrive.stop();
-            if (collect.clearWait()) {
+            if (!stowing) {
+                liftT = t;
+                o.scoop = ScoopControl.Cmd.STOW;
+                lastButton = "B -> scoop UP (robot held still for the swing)";
+            }
+            o.rumbleMs = 150;
+        } else if (bP) {
+            dpadDrive.stop();
+            if (wasClearWait) {
                 collect.forceStow(t);
                 lastButton = "B -> scoop UP now (you said it is clear)";
             } else if (collect.active()) {
@@ -103,30 +120,10 @@ public class ScoopFlowerLogic {
                 lastButton = "B -> nothing running";
             }
             o.rumbleMs = 150;
-        }
-        if (yP) {
-            o.clearJams = true;
-            lastButton = "Y -> clear collector / indexer JAM";
-        }
-        if (aP) {
-            if (stowing) {
-                lastButton = "A -> wait: the scoop is going UP (start of the OpMode)";
-            } else if (collect.active()) {
-                lastButton = "A -> busy (" + collect.state() + ") - B cancels";
-            } else if (!hasScoop) {
-                lastButton = "A -> can't: scoop not configured";
-            } else if (pose == null) {
-                lastButton = "A -> can't: no Pinpoint pose - use X (manual collect)";
-            } else {
-                collect.startAuto(t);
-                lastButton = "A -> AUTO COLLECT: hands off the sticks (any stick = cancel)";
-                o.rumbleMs = 150;
-            }
-        }
-        if (xP) {
-            if (stowing) {
-                lastButton = "X -> wait: the scoop is going UP (start of the OpMode)";
-            } else if (collect.clearWait()) {
+        } else if (xP) {
+            if (scoopUnknown) {
+                lastButton = "X -> can't yet: scoop state unknown - drive clear, then press B to lift";
+            } else if (wasClearWait) {
                 collect.forceStow(t);
                 lastButton = "X -> scoop UP now (you said it is clear)";
             } else if (collect.active() && !collect.drives()) {
@@ -142,6 +139,23 @@ public class ScoopFlowerLogic {
                 lastButton = "X -> MANUAL COLLECT: scoop DOWN, drive in slowly (X / B = stop)";
                 o.rumbleMs = 150;
             }
+        } else if (aP) {
+            if (scoopUnknown) {
+                lastButton = "A -> can't yet: scoop state unknown - drive clear, then press B to lift";
+            } else if (collect.active()) {
+                lastButton = "A -> busy (" + collect.state() + ") - B cancels";
+            } else if (!hasScoop) {
+                lastButton = "A -> can't: scoop not configured";
+            } else if (pose == null) {
+                lastButton = "A -> can't: no Pinpoint pose - use X (manual collect)";
+            } else {
+                collect.startAuto(t);
+                lastButton = "A -> AUTO COLLECT: hands off the sticks (any stick = cancel)";
+                o.rumbleMs = 150;
+            }
+        } else if (yP) {
+            o.clearJams = true;
+            lastButton = "Y -> clear collector / indexer JAM";
         }
         if (collect.active() && collect.drives() && (sticks || anyDpad)
                 && collect.state() != FlowerCollect.State.STOW) {
@@ -189,12 +203,17 @@ public class ScoopFlowerLogic {
             for (double v : d) {
                 m = Math.max(m, Math.abs(v));
             }
-            double k = collect.active() && m > cfg.slowScale ? cfg.slowScale / m : 1.0;
+            double k = (collect.active() || scoopUnknown) && m > cfg.slowScale ? cfg.slowScale / m : 1.0;
             for (int i = 0; i < 4; i++) {
                 o.drive[i] = d[i] * k;
             }
         }
         return o;
+    }
+
+    /** the scoop state is unknown (start of the OpMode, before the driver's B): A / X refused, drive capped */
+    public boolean scoopUnknown() {
+        return scoopUnknown;
     }
 
     /** what the last press did */
@@ -204,6 +223,7 @@ public class ScoopFlowerLogic {
 
     public static String[] help() {
         return new String[]{
+                "START: scoop state UNKNOWN - drive clear of any FLOWER (slow), then B = lift it; A / X after that",
                 "Sticks / D-pad: drive (robot-centric), HOLD L3 = slow",
                 "A = AUTO COLLECT: square to the FLOWER, bumper ~6 in from it, hands off",
                 "X = MANUAL COLLECT (scoop down + collector + indexer, you drive slowly), X again = stop",

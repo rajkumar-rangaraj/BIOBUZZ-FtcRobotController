@@ -57,40 +57,86 @@ public class ScoopFlowerLogicTest {
                 step();
             }
         }
+
+        /** start of the OpMode: the driver lifts the (unknown) scoop with B */
+        void lift() {
+            idle(0.2);
+            tap(() -> in.b = true, () -> in.b = false);
+            idle(0.8);
+            assertFalse(logic.scoopUnknown());
+        }
     }
 
-    /** review 1 (GPT): the scoop is commanded UP on the first loop; no drive and no collect during its swing */
+    /** review 2 (GPT): at PLAY the scoop may be down AT a FLOWER - nothing is commanded until the driver's B */
     @Test
-    public void theScoopGoesUpAtPlayAndNothingDrivesMeanwhile() {
+    public void atPlayTheScoopIsUnknownUntilTheDriverLiftsItWithB() {
         Rig r = new Rig();
         r.in.ly = -1;
-        r.in.a = false;
-        ScoopFlowerLogic.Out o = r.step();
-        assertEquals(1, r.stows);
-        for (double v : o.drive) {
-            assertEquals(0, v, 0);
+        for (int i = 0; i < 50; i++) {
+            ScoopFlowerLogic.Out o = r.step();
+            assertEquals(ScoopControl.Cmd.NONE, o.scoop);   // never stowed into the ring by itself
+            for (double v : o.drive) {
+                assertTrue(Math.abs(v) <= new TeleOpConfig().slowScale + 1e-9);   // capped until lifted
+            }
         }
+        assertTrue(r.logic.scoopUnknown());
         r.in.ly = 0;
-        r.tap(() -> r.in.a = true, () -> r.in.a = false);    // A during the swing: refused
+        r.tap(() -> r.in.a = true, () -> r.in.a = false);    // A / X refused
+        r.tap(() -> r.in.x = true, () -> r.in.x = false);
         assertFalse(r.logic.collect.active());
-        assertTrue(r.logic.lastButton(), r.logic.lastButton().contains("going UP"));
-        r.idle(FlowerCollect.STOW_WAIT_S);
+        assertTrue(r.logic.lastButton(), r.logic.lastButton().contains("unknown"));
         r.in.ly = -1;
+        r.in.b = true;
+        ScoopFlowerLogic.Out o = r.step();                   // B = lift: robot held still for the swing
+        assertEquals(ScoopControl.Cmd.STOW, o.scoop);
+        r.in.b = false;
+        for (double e = 0; e < FlowerCollect.STOW_WAIT_S - DT; e += DT) {
+            o = r.step();
+            for (double v : o.drive) {
+                assertEquals(0, v, 0);
+            }
+        }
+        r.idle(0.1);
+        assertFalse(r.logic.scoopUnknown());
         o = r.step();
         assertTrue(o.drive[0] > 0.9);                        // then the driver drives normally
+        assertEquals(1, r.stows);
+    }
+
+    /** review 2 (GPT): B and X in the same sample are ONE action; X lifts only a scoop already waiting */
+    @Test
+    public void bAndXTogetherAreOneAction() {
+        Rig r = new Rig();
+        r.lift();
+        r.tap(() -> r.in.x = true, () -> r.in.x = false);
+        r.idle(1.0);
+        assertEquals(FlowerCollect.State.HOLD, r.logic.collect.state());
+        int stows = r.stows;
+        r.in.b = true;
+        r.in.x = true;
+        r.step();
+        r.in.b = false;
+        r.in.x = false;
+        r.idle(0.5);
+        assertTrue(r.logic.collect.clearWait());             // stopped (limp), NOT lifted
+        assertEquals(stows, r.stows);
+        r.tap(() -> r.in.x = true, () -> r.in.x = false);    // a NEW press with the scoop already waiting: lifts
+        r.idle(1.0);
+        assertEquals(stows + 1, r.stows);
+        assertFalse(r.logic.collect.active());
     }
 
     @Test
     public void aRunsTheWholeAutoCollectAtTheCurrentPose() {
         Rig r = new Rig();
+        r.lift();
         AutoField.Pose start = r.sim.pose();
-        r.idle(0.8);
         r.tap(() -> r.in.a = true, () -> r.in.a = false);
         assertTrue(r.logic.collect.drives());
         r.idle(15);
         assertEquals(FlowerCollect.State.DONE, r.logic.collect.state());
         assertEquals(1, r.deploys);
-        assertEquals(2, r.stows);                            // at PLAY + after the collect
+        assertEquals(2, r.stows);                            // the driver's B lift + after the collect
         assertTrue(r.logic.lastButton(), r.logic.lastButton().contains("wiggle done"));
         assertTrue(r.sim.pose().distanceTo(start) < 1.0);
     }
@@ -100,7 +146,7 @@ public class ScoopFlowerLogicTest {
     @Test
     public void aStickTakeoverAtTheFlowerLeavesTheScoopDownUntilTheDriverBacksAway() {
         Rig r = new Rig();
-        r.idle(0.8);
+        r.lift();
         AutoField.Pose station = r.sim.pose();
         r.tap(() -> r.in.a = true, () -> r.in.a = false);
         while (r.logic.collect.state() != FlowerCollect.State.WIGGLE_IN && r.in.t < 10) {
@@ -124,6 +170,7 @@ public class ScoopFlowerLogicTest {
                 r.in.ly = 0;                                 // backed away: stop
             }
         }
+        r.idle(1.0);
         assertEquals(stowsBefore + 1, r.stows);
         assertTrue("stowed clear of the FLOWER", along(station, r.sim.pose())
                 <= org.firstinspires.ftc.teamcode.lr1.auto.FlowerPlan.APPROACH_TO_CONTACT_IN - FlowerCollect.STOW_CLEAR_IN);
@@ -133,7 +180,7 @@ public class ScoopFlowerLogicTest {
     @Test
     public void xIsAManualCollectWithASlowDriverDriveAndXAgainLiftsWhenClear() {
         Rig r = new Rig();
-        r.idle(0.8);
+        r.lift();
         r.tap(() -> r.in.x = true, () -> r.in.x = false);
         r.idle(1.0);
         assertEquals(FlowerCollect.State.HOLD, r.logic.collect.state());
@@ -158,7 +205,7 @@ public class ScoopFlowerLogicTest {
     @Test
     public void theScoopDownCapAppliesToEveryDriveInput() {
         Rig r = new Rig();
-        r.idle(0.8);
+        r.lift();
         r.tap(() -> r.in.x = true, () -> r.in.x = false);
         r.idle(1.0);
         r.in.up = true;
@@ -182,7 +229,7 @@ public class ScoopFlowerLogicTest {
     public void bCancelsAndANeedsAPose() {
         Rig r = new Rig();
         r.pose = false;
-        r.idle(0.8);
+        r.lift();
         r.tap(() -> r.in.a = true, () -> r.in.a = false);
         assertFalse(r.logic.collect.active());
         assertTrue(r.logic.lastButton(), r.logic.lastButton().contains("no Pinpoint"));

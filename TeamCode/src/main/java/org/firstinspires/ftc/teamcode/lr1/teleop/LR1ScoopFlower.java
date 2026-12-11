@@ -123,6 +123,9 @@ public class LR1ScoopFlower extends LinearOpMode {
                     o.drive[3], logic.lastButton().replace(',', ';'));
             if (loop % 4 == 0) {
                 telemetry.addLine("Last button: " + logic.lastButton());
+                if (logic.scoopUnknown()) {
+                    telemetry.addLine("!! SCOOP STATE UNKNOWN: drive clear of any FLOWER (slow), then press B to lift it");
+                }
                 telemetry.addData("Collect", fc.status());
                 if (fc.fault() != null) {
                     telemetry.addLine("!! " + fc.fault());
