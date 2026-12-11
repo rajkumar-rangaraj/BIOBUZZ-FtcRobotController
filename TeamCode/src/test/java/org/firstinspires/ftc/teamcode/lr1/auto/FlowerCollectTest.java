@@ -162,8 +162,9 @@ public class FlowerCollectTest {
         assertEquals(1, r.pwmOffs);
         assertEquals(LR1Config.SCOOP_PWM_OFF_S, r.pwmOffT - r.deployT, DT + 1e-9);
         assertTrue("collector ran " + r.collectOnS, r.collectOnS > 2.0);
-        assertEquals("wiggle done, stop face 4/4", r.fc.endReason());
-        assertEquals(4, r.fc.contacts());
+        int strokes = 1 + FlowerCollect.WIGGLE_CYCLES;
+        assertEquals("wiggle done, stop face " + strokes + "/" + strokes, r.fc.endReason());
+        assertEquals(strokes, r.fc.contacts());
         assertNull(r.fc.fault());
         assertTrue("back at the deploy station: " + r.sim.pose(), r.sim.pose().distanceTo(station()) < 1.0);
         assertTrue("whole collect " + r.t, r.t <= FlowerCollect.maxSeconds());
@@ -190,9 +191,11 @@ public class FlowerCollectTest {
         assertTrue(maxIn <= FlowerPlan.APPROACH_TO_CONTACT_IN + FlowerCollect.CONTACT_OVERREACH_IN + 0.05);
         assertEquals(0, r.fc.contacts());
         assertEquals(1 + FlowerCollect.WIGGLE_CYCLES, r.fc.noContacts());
-        assertEquals("wiggle done, stop face 0/4", r.fc.endReason());
-        assertTrue("yaw " + minYaw + ".." + maxYaw, maxYaw > FlowerCollect.WIGGLE_YAW_DEG - 2
-                && minYaw < -FlowerCollect.WIGGLE_YAW_DEG + 2);
+        assertEquals("wiggle done, stop face 0/" + (1 + FlowerCollect.WIGGLE_CYCLES), r.fc.endReason());
+        if (FlowerCollect.WIGGLE_CYCLES >= 3) {                 // yaw 0 / + / - per cycle (11 Dec: 1 cycle = yaw 0 only)
+            assertTrue("yaw " + minYaw + ".." + maxYaw, maxYaw > FlowerCollect.WIGGLE_YAW_DEG - 2
+                    && minYaw < -FlowerCollect.WIGGLE_YAW_DEG + 2);
+        }
         assertTrue(maxYaw < FlowerCollect.WIGGLE_YAW_DEG + 2 && minYaw > -FlowerCollect.WIGGLE_YAW_DEG - 2);
     }
 
@@ -235,8 +238,12 @@ public class FlowerCollectTest {
                 backOffAt = r.t - DT;
             }
         }
-        assertTrue(r.fc.endReason(), r.fc.endReason().startsWith("time cap"));
-        assertEquals(FlowerCollect.COLLECT_MAX_S, backOffAt - collectStart, 2 * DT + 1e-9);
+        // 11 Dec: with 1 wiggle cycle every stroke timing out (3 x 1.5 s + dwell) ends before the 6 s cap
+        if (r.fc.endReason().startsWith("time cap")) {
+            assertEquals(FlowerCollect.COLLECT_MAX_S, backOffAt - collectStart, 2 * DT + 1e-9);
+        } else {
+            assertTrue(r.fc.endReason(), backOffAt - collectStart <= FlowerCollect.COLLECT_MAX_S + 2 * DT);
+        }
         assertEquals(FlowerCollect.State.DONE, r.fc.state());
         assertTrue(r.problems.toString(), r.problems.isEmpty());
         assertTrue("whole collect " + r.t, r.t <= FlowerCollect.maxSeconds() + DT);

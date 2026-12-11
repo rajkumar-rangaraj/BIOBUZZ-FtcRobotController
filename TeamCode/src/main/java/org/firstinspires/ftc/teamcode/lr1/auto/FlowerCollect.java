@@ -56,7 +56,7 @@ public final class FlowerCollect {
     /** TODO(robot tune): back-and-forth stroke (in) */
     public static final double WIGGLE_BACK_IN = 2.0;
     /** TODO(robot tune): number of back-and-forth cycles */
-    public static final int WIGGLE_CYCLES = 3;
+    public static final int WIGGLE_CYCLES = 1;           // 11 Dec coach: 3 not needed (robot run: all collected)
     /** TODO(robot tune): yaw of the 2nd / 3rd cycle (+ / -, deg) to reach the POLLEN at the FLOWER's sides */
     public static final double WIGGLE_YAW_DEG = 4.0;
     /** TODO(robot tune): pause on the FLOWER after the wiggle (s) */
