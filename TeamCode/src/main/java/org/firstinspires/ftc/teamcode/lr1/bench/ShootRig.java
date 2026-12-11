@@ -25,6 +25,10 @@ final class ShootRig {
     static final double PACKED_S = 0.15;
     /** packed: push again after this (a new ball from the collector) */
     static final double REPACK_S = 1.5;
+    /** RB: the kicker spins up this long (s) with the gate still LOCKED and the indexer off, so it is at full speed
+     *  when the gate drops (11 Dec: same-RPM shots went in / high / low; the ball may creep out while the gate is
+     *  still moving). Dashboard KICKER_LEAD_S, 0 = old behaviour (gate, kicker and indexer all at once) */
+    static final double KICKER_LEAD_S = 0.15;
 
     final LR1Hardware hw;
     final Shooter shooter;
@@ -46,12 +50,25 @@ final class ShootRig {
     /** RB held (or dashboard UNLOCK true): gate unlocked + indexer feeding, locks again on release */
     boolean held = false;
     private int heldVolleys = 0;
+    private double heldSince = Double.NaN;
+    /** EACH_BALL (11 Dec, 4 from one spot): while RB is held the gate stays open, and the balls go one at a time -
+     *  kicker spins up (KICKER_LEAD_S), then the indexer pushes; a flywheel dip = that ball is gone, so kicker and
+     *  indexer stop (indexer backs off a moment) until the flywheel is AT SPEED again; then the next ball */
+    enum Ball { FEED, RECOVER, DONE }
+    Ball ball = Ball.FEED;
+    int holdShots = 0;
+    private double ballSince = Double.NaN, shotAt = Double.NaN, shotMin = Double.NaN;
+    String lastVolley = "-";
+    /** shot results marked from the gamepad (IN / HIGH / LOW / SIDE), logged once in the "mark" column */
+    private String pendingMark = "";
+    final java.util.Map<String, Integer> marks = new java.util.LinkedHashMap<>();
+    String lastMark = "-";
 
     /** every loop to /sdcard/lr1/{name}_*.csv (call before start) */
     void log(String name) {
         log = new CsvLog(name, "t", "state", "message", "targetRpm", "rpm", "atSpeed", "shooterFault", "gateDeg",
                 "gateArrived", "idxCmd", "idxOut", "idxVel", "idxJam", "packed", "kicker", "rollersOut", "rollersJam",
-                "readOk", "volleys");
+                "readOk", "volleys", "mark");
     }
 
     ShootRig(LR1Hardware hw, WebCfg cfg) {
@@ -149,13 +166,64 @@ final class ShootRig {
                 && (fireBtn || cfg.bool("UNLOCK", false));
         if (wantHeld && !held) {
             lastFireSource = fireBtn ? "gamepad RB (held)" : "dashboard UNLOCK";
+            heldSince = t;
+            ball = Ball.FEED;
+            ballSince = Double.NaN;
+            holdShots = 0;
         } else if (!wantHeld && held) {
             heldVolleys++;
+            if (holdShots > 0) {
+                lastVolley = "last hold: " + holdShots + " balls";
+            }
         }
         held = wantHeld;
+        double lead = Math.max(0, Math.min(0.5, cfg.num("KICKER_LEAD_S", KICKER_LEAD_S)));
+        boolean leading = held && !noGate && t - heldSince < lead;   // kicker spinning up, gate still locked
+        boolean heldOpen = held && !leading;
+
+        // ---- EACH_BALL pacing (gate open the whole hold) ----
+        boolean eachBall = heldOpen && !noGate && cfg.bool("EACH_BALL", false);
+        boolean ballKick = true, ballFeed = true;
+        if (eachBall) {
+            int balls = cfg.integer("BALLS", 4);
+            double drop = cfg.num("SHOT_DROP_RPM", 150);
+            if (Double.isNaN(ballSince)) {
+                ballSince = t - lead;                        // first ball: the kicker already spun up with the gate locked
+            }
+            double now = shooter.rpm();
+            if (ball == Ball.FEED) {
+                ballFeed = t - ballSince >= lead;            // kicker first, then the indexer pushes
+                if (now < rpmTarget - drop) {
+                    holdShots++;
+                    ball = Ball.RECOVER;
+                    shotAt = t;
+                    shotMin = now;
+                }
+            } else if (ball == Ball.RECOVER) {
+                shotMin = Math.min(shotMin, now);
+                if (t - shotAt >= cfg.num("MIN_GAP_S", 0.25) && atSpeed) {
+                    if (balls > 0 && holdShots >= balls) {
+                        ball = Ball.DONE;
+                    } else {
+                        ball = Ball.FEED;
+                        ballSince = t;
+                    }
+                }
+            }
+            if (ball != Ball.FEED) {
+                // the kicker keeps turning KICK_TAIL_S after the dip, so the ball leaving is never dragged by a
+                // stopped kicker; the indexer is already off / backing off
+                ballKick = ball == Ball.RECOVER && t - shotAt < cfg.num("KICK_TAIL_S", 0.15);
+                ballFeed = false;
+            }
+            lastVolley = String.format(java.util.Locale.US, "ball %d%s  %s", holdShots + (ball == Ball.FEED ? 1 : 0),
+                    balls > 0 ? "/" + balls : "", ball == Ball.FEED ? "FEEDING" : ball == Ball.RECOVER
+                            ? String.format(java.util.Locale.US, "flywheel recovering (dipped to %.0f)", shotMin) : "DONE - release RB");
+        }
+        boolean backOff = eachBall && ball == Ball.RECOVER && t - shotAt < cfg.num("BACKOFF_S", 0.1);
 
         // ---- gate position (slew or jump) ----
-        gateOpenCmd = window.gateOpen() || held;
+        gateOpenCmd = window.gateOpen() || heldOpen;
         double want = gateOpenCmd ? unlockDeg : lockDeg;
         if (want != gateTargetDeg) {
             gateTargetDeg = want;
@@ -198,10 +266,11 @@ final class ShootRig {
         }
 
         // ---- feed FIRST, then the rollers, the blocker LAST ----
-        double kick = run && (noGate || held || (window.gateOpen() && window.kickerOn())) ?   // 10 Dec: never while LOCKED
+        double kick = run && ballKick && (noGate || held || (window.gateOpen() && window.kickerOn())) ?   // 10 Dec: never while LOCKED
                                                               // (it pushed the stack onto the lock); RB / volley only
                 cfg.num("KICKER_POWER", LR1Config.KICKER_FEED_POWER) : 0;
-        double idx = !run ? 0 : held || window.feeding() ? cfg.num("INDEXER_FEED_POWER", 0.9)
+        double idx = !run ? 0 : leading ? 0 : backOff ? -LR1Config.INDEXER_BACKOFF_POWER
+                : eachBall && !ballFeed ? 0 : held || window.feeding() ? cfg.num("INDEXER_FEED_POWER", 0.9)
                 : noGate ? (cfg.bool("FEED", false) && atSpeed ? cfg.num("INDEXER_FEED_POWER", 0.9) : 0)   // no gate:
                                                               // FEED true = feed non-stop at speed, else wait for FIRE
                 : window.backingOff() ? -LR1Config.INDEXER_BACKOFF_POWER
@@ -216,11 +285,19 @@ final class ShootRig {
             hw.blocker.setPosition(gateDeg / LR1Config.SERVO_RANGE_DEG);   // PWM was enabled once in start()
         }
         if (log != null) {
-            log.row(t, held ? "HELD_OPEN" : window.state(), window.message().replace(',', ';'), rpmTarget, shooter.rpm(), atSpeed ? 1 : 0,
+            log.row(t, leading ? "HELD_LEAD" : eachBall ? "BALL" + holdShots + "_" + ball : held ? "HELD_OPEN" : window.state(), window.message().replace(',', ';'), rpmTarget, shooter.rpm(), atSpeed ? 1 : 0,
                     shooter.faulted() ? String.valueOf(shooter.faultReason()).replace(',', ';') : "", gateDeg, gateArrived ? 1 : 0, idx,
                     indexer.lastOut(), indexer.vel(), indexer.jammed() ? String.valueOf(indexer.guard.lastReason()).replace(',', ';') : "",
-                    packed ? 1 : 0, kick, rollers.lastOut(), rollers.jammed() ? 1 : 0, readOk ? 1 : 0, volleys());
+                    packed ? 1 : 0, kick, rollers.lastOut(), rollers.jammed() ? 1 : 0, readOk ? 1 : 0, volleys(), pendingMark);
+            pendingMark = "";
         }
+    }
+
+    /** a shot result from the gamepad: logged on the next row, counted for the telemetry */
+    void mark(String result) {
+        pendingMark = result;
+        marks.merge(result, 1, Integer::sum);
+        lastMark = result + " (after volley " + volleys() + ")";
     }
 
     /** timed volleys (FIRE) + RB holds */
@@ -240,13 +317,18 @@ final class ShootRig {
         tm.addData("Gate", "%s  %.0f deg (lock %.0f / unlock %.0f)  %s", held ? "HELD OPEN (RB)" : window.state(), gateDeg,
                 lockDeg, unlockDeg, held ? "feeding until RB is released" : window.message());
         tm.addData("Volleys", "%d  (last from %s)", volleys(), lastFireSource);
+        if (cfg.bool("EACH_BALL", false)) {
+            tm.addData("Balls", "%s", lastVolley);
+        }
         tm.addData("Flywheel", "target %.0f  now %.0f RPM  %.1f A  %s", rpmTarget, shooter.rpm(), shooter.amps(),
                 shooter.faulted() ? "FAULT: " + shooter.diagnosis().label : shooter.ready() ? "AT SPEED" : "spinning up");
         tm.addData("Indexer", "%.2f  %s%s", indexer.lastOut(), packed ? "packed on the gate  " : "",
                 indexer.jammed() ? "JAM: " + indexer.guard.lastReason() + " (Y / CLEAR)" : "ok");
         tm.addData("Collector", "%.2f  %s", rollers.lastOut(),
                 rollers.jammed() ? "JAM: " + rollers.guard.lastReason() + " (Y / CLEAR)" : "ok");
-        tm.addData("Kicker", "%.2f   %s", hw.kicker == null ? Double.NaN : hw.kicker.getPower(), lastClear);
+        tm.addData("Kicker", "%.2f  lead %.2f s   %s", hw.kicker == null ? Double.NaN : hw.kicker.getPower(),
+                cfg.num("KICKER_LEAD_S", KICKER_LEAD_S), lastClear);
+        tm.addData("Marked", "%s   last %s", marks.isEmpty() ? "none" : marks.toString(), lastMark);
     }
 
     /** shutdown as MANUAL: everything off; an OPEN gate locks only once the feed is seen still */

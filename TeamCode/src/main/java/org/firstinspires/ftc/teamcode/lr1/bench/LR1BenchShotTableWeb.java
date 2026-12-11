@@ -41,7 +41,8 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  * START, push the robot to a spot, aim (turn the robot, or AIM_TURRET), FIRE (RB / FIRE +1) and change RPM until it
  * scores. SAVE (A / SAVE +1) writes the spot: Pedro pose, table distance to the CELL, RPM, MADE / SHOTS, NOTE.
  * UNDO (HOLD B / UNDO +1) removes the last one, RESET_POSE (HOLD Y / +1) = back on the start mark, CLEAR (X / +1) =
- * clear an indexer / collector JAM. D-PAD (11 Dec): up / down = RPM +-25, right / left = +-5 (with USE_TABLE_RPM: the
+ * clear an indexer / collector JAM. SHOT RESULT (11 Dec): LT + D-PAD or gamepad2 D-PAD marks the last shot HIGH (up) /
+ * IN (right) / LOW (down) / SIDE (left) in the log's "mark" column. D-PAD (gamepad1, 11 Dec): up / down = RPM +-25, right / left = +-5 (with USE_TABLE_RPM: the
  * trim); a value saved on the dashboard replaces it. The pose of an earlier OpMode is never trusted: HOLD A here (or HOLD Y later).
  * <p>
  * Files on the Control Hub ({@code /sdcard/lr1/}): {@code shot_points.csv} (every saved spot, kept between runs)
@@ -67,6 +68,8 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
     public static double INDEXER_HOLD_POWER = 0.4;
     public static double INDEXER_FEED_POWER = 0.9;
     public static double KICKER_POWER = 1.0;
+    /** RB: kicker spins up this long (s) with the gate LOCKED before it drops (0 = all at once) */
+    public static double KICKER_LEAD_S = ShootRig.KICKER_LEAD_S;
     public static double OPEN_S = 2.0;
     /** 0 = jump (as MANUAL); try 60 if the gate does not move */
     public static double GATE_SPEED_DEG_S = 0;
@@ -212,7 +215,7 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
         // saved on the dashboard replaces the D-pad value, so whichever was changed last wins.
         double dashRpm = cfg.num("RPM", RPM), padRpm = dashRpm;
         double dashTrim = cfg.num("RPM_TRIM", RPM_TRIM), padTrim = dashTrim;
-        int lastPad = 0;
+        int lastPad = 0, lastMarkPad = 0;
         int loop = 0;
         while (opModeIsActive()) {
             boolean readOk = hw.refreshBulk() || hw.bulkOk(hw.indexer);
@@ -244,8 +247,15 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
                 padTrim = cfgTrim;
             }
             boolean tableMode = cfg.bool("USE_TABLE_RPM", USE_TABLE_RPM);
-            int pad = padStep(gamepad1.dpad_up || gamepad2.dpad_up, gamepad1.dpad_down || gamepad2.dpad_down,
-                    gamepad1.dpad_right || gamepad2.dpad_right, gamepad1.dpad_left || gamepad2.dpad_left);
+            // shot result: gamepad2 D-pad, or gamepad1 LT held + D-pad (up = HIGH, right = IN, down = LOW, left = SIDE)
+            boolean lt = gamepad1.left_trigger > 0.5;
+            int markPad = markCode(gamepad2.dpad_up || lt && gamepad1.dpad_up, gamepad2.dpad_down || lt && gamepad1.dpad_down,
+                    gamepad2.dpad_right || lt && gamepad1.dpad_right, gamepad2.dpad_left || lt && gamepad1.dpad_left);
+            if (markPad != 0 && lastMarkPad == 0) {
+                rig.mark(MARKS[markPad]);
+            }
+            lastMarkPad = markPad;
+            int pad = lt ? 0 : padStep(gamepad1.dpad_up, gamepad1.dpad_down, gamepad1.dpad_right, gamepad1.dpad_left);
             if (pad != 0 && lastPad == 0) {               // one step per press
                 if (tableMode) {
                     padTrim = Math.max(-1000, Math.min(1000, padTrim + pad));
@@ -294,6 +304,7 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
 
             if (loop % 4 == 0) {
                 tm.addLine("HOLD RB = shoot (release locks)  FIRE +1 = timed volley  LB / ABORT = stop  A / SAVE = save spot  HOLD B = undo  HOLD Y = pose reset  X = clear JAM  DPAD up/down = RPM +-25, right/left = +-5");
+                tm.addLine("SHOT RESULT: LT + DPAD (or gamepad2 DPAD): up = HIGH, right = IN, down = LOW, left = SIDE");
                 tm.addData("RPM SET", tableMode
                         ? String.format(Locale.US, "%.0f  (table %.0f + trim %+.0f; D-pad changes the trim)", rig.rpmTarget, tableRpm, padTrim)
                         : String.format(Locale.US, "%.0f  (D-pad / dashboard RPM; dashboard shows %.0f)", padRpm, dashRpm));
@@ -318,6 +329,15 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
     }
 
     /** D-pad step: up +25, down -25, right +5, left -5; 0 = none or more than one pressed */
+    static final String[] MARKS = {"", "HIGH", "IN", "LOW", "SIDE"};
+
+    /** 1 HIGH (up), 2 IN (right), 3 LOW (down), 4 SIDE (left); 0 = none or more than one */
+    static int markCode(boolean up, boolean down, boolean right, boolean left) {
+        int n = (up ? 1 : 0) + (down ? 1 : 0) + (right ? 1 : 0) + (left ? 1 : 0);
+        if (n != 1) return 0;
+        return up ? 1 : right ? 2 : down ? 3 : 4;
+    }
+
     static int padStep(boolean up, boolean down, boolean right, boolean left) {
         int n = (up ? 1 : 0) + (down ? 1 : 0) + (right ? 1 : 0) + (left ? 1 : 0);
         if (n != 1) {

@@ -32,6 +32,8 @@ public class LR1BenchShootWeb extends LinearOpMode {
     /** indexer while the gate is OPEN */
     public static double INDEXER_FEED_POWER = 0.9;
     public static double KICKER_POWER = 1.0;
+    /** RB: kicker spins up this long (s) with the gate LOCKED before it drops (0 = all at once) */
+    public static double KICKER_LEAD_S = ShootRig.KICKER_LEAD_S;
     /** feed time per volley with the gate open (s) */
     public static double OPEN_S = 2.0;
     /** gate turn speed (servo deg/s); 0 = jump (as MANUAL). If the gate does not move, try 60 */
