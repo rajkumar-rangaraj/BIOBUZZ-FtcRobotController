@@ -288,6 +288,30 @@ public class ScoopFlowerLogicTest {
         }
     }
 
+    /** review 2 (GPT): X stop (CLEAR_WAIT, feed on), then B: the collector + indexer stop on the B loop, then the lift */
+    @Test
+    public void bAfterAnXStopStopsTheFeedBeforeTheLift() {
+        Rig r = new Rig();
+        r.lift();
+        r.tap(() -> r.in.x = true, () -> r.in.x = false);
+        r.idle(1.0);
+        r.tap(() -> r.in.x = true, () -> r.in.x = false);    // X stop: limp, feed still on
+        ScoopFlowerLogic.Out o = r.step();
+        assertTrue(r.logic.collect.clearWait());
+        assertEquals(FlowerCollect.COLLECTOR_POWER, o.rollers, 0);
+        r.in.b = true;
+        o = r.step();
+        r.in.b = false;
+        assertEquals(0, o.rollers, 0);
+        assertEquals(0, o.indexer, 0);
+        int stows = r.stows;
+        for (int i = 0; i < 60; i++) {
+            o = r.step();
+            assertEquals(0, o.rollers, 0);
+        }
+        assertEquals(stows + 1, r.stows);
+    }
+
     @Test
     public void aButtonHeldFromInitIsNoPress() {
         Rig r = new Rig();

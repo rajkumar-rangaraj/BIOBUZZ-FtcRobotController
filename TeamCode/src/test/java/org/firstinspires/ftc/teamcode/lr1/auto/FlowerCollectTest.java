@@ -527,6 +527,27 @@ public class FlowerCollectTest {
         }
     }
 
+    /** review 2 (GPT): the manual cap enters CLEAR_WAIT with the feed on - it stops FEED_CLEAR_WAIT_MAX_S later even
+     *  if the scoop never lifts (60 s) */
+    @Test
+    public void theFeedInClearWaitIsBounded() {
+        Run r = new Run(station(), Double.NaN);
+        r.fc.startManual(0);
+        while (r.fc.state() != FlowerCollect.State.CLEAR_WAIT && r.t < 30) {
+            r.step();
+        }
+        double enter = r.t - DT, lastOn = Double.NaN;
+        while (r.t < 60) {
+            FlowerCollect.Out o = r.step();
+            if (o.rollers > 0 || o.indexer > 0) {
+                lastOn = r.t - DT;
+            }
+        }
+        assertTrue(r.fc.clearWait());
+        assertTrue("last on " + lastOn + " entered " + enter,
+                lastOn - enter <= FlowerCollect.FEED_CLEAR_WAIT_MAX_S + DT);
+    }
+
     @Test
     public void thePackedStackRuleRestsTheIndexerBeforeTheStallGuardCanLatchAJam() {
         Run r = new Run(station(), Double.NaN);

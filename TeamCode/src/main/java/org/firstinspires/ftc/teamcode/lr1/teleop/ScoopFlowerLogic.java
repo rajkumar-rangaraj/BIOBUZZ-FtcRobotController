@@ -107,8 +107,8 @@ public class ScoopFlowerLogic {
         } else if (bP) {
             dpadDrive.stop();
             if (wasClearWait) {
-                collect.forceStow(t);
-                lastButton = "B -> scoop UP now (you said it is clear)";
+                collect.forceStow(t, false);                 // review 2: B = collector + indexer OFF, then the lift
+                lastButton = "B -> collector + indexer OFF, scoop UP now (you said it is clear)";
             } else if (collect.active()) {
                 collect.cancel(t, "B");
                 lastButton = collect.clearWait() ? "B -> stop: SCOOP LEFT DOWN (limp) near the FLOWER - back away "

@@ -344,7 +344,13 @@ public final class FlowerCollect {
 
     /** TeleOp B / X again while CLEAR_WAIT: the driver says it is clear - stow now */
     public void forceStow(double t) {
+        forceStow(t, true);
+    }
+
+    /** @param keepFeed review 2: false (B) = the collector + indexer stop BEFORE the lift request */
+    public void forceStow(double t, boolean keepFeed) {
         if (state == State.CLEAR_WAIT) {
+            feedOff |= !keepFeed;
             endReason = endReason + "; lifted by the driver";
             forced = true;                                   // review 3: still through STOW_SETTLE (wheels 0, still)
             go(State.STOW_SETTLE, t);
@@ -600,6 +606,10 @@ public final class FlowerCollect {
                 || state == State.DWELL || state == State.HOLD || state == State.BACK_OFF
                 || state == State.CLEAR_WAIT || state == State.STOW_SETTLE || state == State.STOW
                 || (state == State.DONE && t < tailUntil));
+        if (feed && state == State.CLEAR_WAIT && t - stateT >= FEED_CLEAR_WAIT_MAX_S) {
+            feedOff = true;                                  // review 2: never runs on and on while it waits
+            feed = false;
+        }
         if (feed && (in.rollerJam || in.indexerJam)) {
             feedOff = true;                                  // the tail / limp-wait part: off at once
             feed = false;
@@ -619,6 +629,8 @@ public final class FlowerCollect {
 
     /** TODO(robot tune): the collector + indexer keep running this long after the STOW command (11 Dec coach) */
     public static final double COLLECT_TAIL_S = 1.5;
+    /** review 2: in CLEAR_WAIT (scoop limp, waiting to be clear) the feed stops after this, whatever the lift does */
+    public static final double FEED_CLEAR_WAIT_MAX_S = 1.5;
 
     /** the collector + indexer still run after the collect ended (the tail) */
     public boolean tailActive(double t) {
