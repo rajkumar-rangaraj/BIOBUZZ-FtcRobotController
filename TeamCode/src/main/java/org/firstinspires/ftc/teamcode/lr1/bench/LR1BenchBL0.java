@@ -15,7 +15,7 @@ import java.util.Locale;
  * <= 0.06 N m). Servo on the LRB2 stand, LRB2 arm on the servo hub, string + luggage scale at r 27.3 mm.
  * For each crank angle 15 / 60 / 90 / 150 deg: the servo drives the arm there, then its PWM goes OFF (limp, like a
  * robot that is switched off); angles count from zeroPos (default: the UNLOCK end = servo 0 deg on the v12.1 drop
- * gate, LOCK is at 65); pull slowly at 90 deg to the arm, read the PEAK when the arm starts to turn,
+ * gate, LOCK is at 85 since 10 Dec - was 65); pull slowly at 90 deg to the arm, read the PEAK when the arm starts to turn,
  * dial the reading in with D-pad LEFT / RIGHT ("kg") and press A. 3 pulls per angle, Y = next angle.
  * Needs "blocker" (any servo port works on the bench).
  *

@@ -281,7 +281,7 @@ public final class LR1Config {
                 BLOCKER_RETRACT_POS);
     }
 
-    /** v12.1 drop gate LOCK = servo 70 deg (coach measured 60 = half way in, chose 65; 10 Dec: 65 and 70 let balls through with a full stack, team chose 85) */
+    /** v12.1 drop gate LOCK = servo 85 deg (coach measured 60 = half way in, chose 65; 10 Dec: 65 and 70 let balls through with a full stack, team chose 85) */
     public static final double BLOCKER_V12_LOCK_DEG = 85.0;
     /** v12.1 drop gate UNLOCK = servo 0 deg (axle fully out) */
     public static final double BLOCKER_V12_UNLOCK_DEG = 0.0;

@@ -32,7 +32,7 @@ Configure exactly these names (Driver Station -> Configure Robot). Expansion Hub
 | `br` | Expansion Hub motor 1 | goBILDA 5202/3/4 series motor | 435 RPM, reversed in code |
 | `indexer` | Control Hub motor 2 | goBILDA 5202/3/4 series motor | 1150 RPM, BRAKE |
 | `rollers` | Expansion Hub motor 3 | goBILDA 5202/3/4 series motor | 1150 RPM |
-| `kicker` | Control Hub servo **4** (6 Dec, as wired) | **Continuous Rotation Servo** | goBILDA Super Speed servo (3 Dec, was 25-4) - must be programmed to CONTINUOUS mode (Servo Programmer). 6 Dec: shares the 4-5 pair (one 2 A fuse) with the blocker - if either drops out while shooting, move the blocker to a free Expansion Hub pair |
+| `kicker` | Control Hub servo **4** (6 Dec, as wired) | **Continuous Rotation Servo** | goBILDA Super Speed servo (3 Dec, was 25-4) - must be programmed to CONTINUOUS mode (Servo Programmer). 10 Dec: re-programmed to CONTINUOUS it turned backwards - `LR1Config.KICKER_REVERSED = true`, applied in `LR1Hardware` for every OpMode (positive power = push the ball into the flywheel). 11 Dec: in every TeleOp the kicker runs ONLY while shooting with the gate open, never while LOCKED. 6 Dec: shares the 4-5 pair (one 2 A fuse) with the blocker - if either drops out while shooting, move the blocker to a free Expansion Hub pair |
 | `scoop` | Expansion Hub servo **3** (6 Dec, as wired) | Servo | 25-2; servo port 2 stays EMPTY |
 | `blocker` | Control Hub servo **5** (6 Dec, as wired) | Servo | 25-2 drop gate (300° = position 0..1). **Every OpMode (10 Dec): BLOCK / LOCK = servo 85° (85/300 = 0.283; 65 and 70 let balls through with a full stack, 10 Dec), RETRACT / UNLOCK = servo 0° (0.0, axle fully out)** - `LR1Config.BLOCKER_BLOCK_POS` / `BLOCKER_RETRACT_POS`, so BLOCK > RETRACT now (the old crank was 0.30 / 0.75). Measured with "LR1 Gate Angle Test (web)" at http://192.168.43.1:8080/dash: 0° = fully out, 60° = half way in, 157.5° / 225° = fully in |
 | `pinpoint` | Control Hub I2C bus 0 | goBILDA Pinpoint Odometry Computer | 2 x 4-bar pods |
@@ -259,8 +259,8 @@ on the bench (unplug E-SHO; hold the flywheel).
 | D-pad (hold) | 8 Dec: drive at 85 % (`DpadDrive.DPAD_SPEED`, fastest wheel), **the right stick X still turns**; release = the D-pad part ramps to 0 over 0.3 s (`DPAD_STOP_S`; the left stick takes over at once); B / START = 0 at once | same (robot-centric); HOLD BACK also stops it at once (turret chord) |
 | RT / LT (hold) | intake IN / OUT | same |
 | RB hold | indexer IN (stores - also with no / an unzeroed turret) while the flywheel is off (aim off / no pose) | indexer IN (stores) while the flywheel is OFF |
-| **RB TAP** (7 Dec) | **SHOOT ALL** with aim on (flywheel spinning): once the blocker is open (it opens by itself when every gate passes) the indexer feeds by itself until STACK EMPTY; a lost gate / a dip pauses it; RB again or B = stop | **SHOOT ALL** with the flywheel ON: back-off, blocker opens, the indexer feeds by itself (pausing while the flywheel is out of its band) until the stack is empty; RB again or B = stop |
-| kicker (no button, 7 Dec) | runs BY ITSELF only while the blocker is open AND every gate passes (aimed, in range, flywheel ready, slow, LOAD RANGE ...): never an unaimed ball | runs BY ITSELF whenever the flywheel is at speed - **a ball resting on the kicker (held ball 1) LAUNCHES as soon as the flywheel reaches speed** (coach: accepted) |
+| **RB TAP** (7 Dec) / **RB HOLD** (MANUAL, 11 Dec) | **SHOOT ALL** with aim on (flywheel spinning): once the blocker is open (it opens by itself when every gate passes) the indexer feeds by itself until STACK EMPTY; a lost gate / a dip pauses it; RB again or B = stop | **HOLD RB = SHOOT** with the flywheel ON: the gate unlocks at once, indexer 0.9 + kicker at speed (pause below 85 %); **release = gate LOCKED at once**; LB = pause, B = stop |
+| kicker (no button) | runs BY ITSELF only while the blocker is open AND every gate passes (aimed, in range, flywheel ready, slow, LOAD RANGE ...): never an unaimed ball | 11 Dec: **only while shooting with the gate open** (RB held, at speed) - never while the gate is LOCKED |
 | LB (hold) | indexer OUT | same |
 | X | AIM ON (flywheel + turret track the CELL) | flywheel ON at the preset (turret stays) |
 | B tap | the press: AIM OFF + flywheel off; released within 0.4 s: turret home + clear faults (never a turret fault: Y) | flywheel OFF + turret stop + clear faults (not the turret trip: Y) |
@@ -271,34 +271,36 @@ on the bench (unplug E-SHO; hold the flywheel).
 | BACK | FIELD-centric (stick up = away from you) <-> ROBOT-centric (stick up = where the robot points) | HOLD BACK + D-pad left / right = turret by hand |
 | R3 | forward reset: stick up = where the robot points NOW | RPM preset NEAR 2600 / MID 2750 / FAR 2880 |
 
-MANUAL details (7 Dec, coach: every button stays, only shooting changed):
+MANUAL details (11 Dec: HOLD-TO-SHOOT, as the "LR1 Shoot Test (web)" ShootRig the team tested and accepted on 10 Dec):
 
-* **Kicker = automatic.** It runs whenever the flywheel is ON and at speed (>= 95 % of the preset continuously for 0.15 s -
-  restarted by any low / invalid reading, a dip or a new preset - not recovering from a dip - `DipDetector` re-armed, max 1.0 s), with shooter / kicker / blocker /
-  indexer configured and no indexer JAM; it stops when the flywheel is off / below speed / in a dip (except inside a
-  SHOOT ALL feed, see below), during a scoop
-  swing, while the blocker is closing and for 0.3 s after the close. It never runs before speed. **In MANUAL the held
-  ball 1 (resting on the stopped kicker under the flywheel) WILL LAUNCH as soon as the flywheel reaches speed - with no
-  button and the blocker closed (the coach accepts this; aim before pressing X).**
-* **RB TAP = SHOOT ALL** (a PRESS made with the flywheel ON; a press made with it off never becomes a volley - X does not turn it into one; review 10 Dec: it stops storing once the flywheel is ON): the existing safe sequence
-  (`ManualFeed`): indexer back-off 0.15 s -> blocker RETRACT, 0.4 s dwell -> indexer at the feed power 0.8. **10 Dec
-  (driver: "the indexer goes OFF"): the feed STARTS only with the flywheel at speed, then indexer 0.8 + kicker run
-  NON-STOP through every ball's dip** (before, both stopped in each dip and waited for 0.15 s back in the band + the
-  dip detector re-armed: ~0.35 s lost per ball). The one pause left: the flywheel below 85 % of its preset (sag /
-  overload - one ball's dip is ~7 %, two stacked ~13 %); it goes on at 90 % with no settle. It feeds by itself, nothing held, until STACK EMPTY:
-  the indexer moved (nipToKicker + 1) ball pitches (~970 ticks, as RED / BLUE) beyond its highest position since the
-  last dip (with a non-stop feed several balls can share one dip - all of a 4-ball stack still fits inside that travel), or - only while the encoder shows no forward travel (none / dead) - 1.5 s of powered feeding without a dip since the last confirmed advance, or 8 s after the tap (absolute: waiting for speed / paused counts).
-  Volley time (sim, flywheel already at speed): tap -> feed 0.58 s (back-off 0.15 + dwell 0.40 + a loop), then about
-  0.16 s per ball (3 balls in 0.48 s, was 1.08 s) - 4 balls behind the gate ~1.2 s, limited by the back-off + dwell
-  (0.55 s) and the indexer feed speed; tapped before speed, the spin-up comes first. RED / BLUE are NOT changed: their
-  SHOOT ALL still pauses in each dip (`DriverMapLogic` feedOk needs the ready band, a settled dip baseline and no dip -
-  it also guards the aim gates); decide after MANUAL is tried on the robot.
-  Then the feed stops first and the blocker closes once the feed has been still 0.3 s (timed from the real zero-power write of kicker + indexer) (a dip or indexer motion
-  restarts that wait), then 0.3 s settle. Review 10 Dec: it NEVER closes on a moving feed - still moving 1.0 s after the close started = "GATE HELD OPEN: feed still moving" on the warning line (indexer + kicker stay 0, the close is retried every loop and happens by itself once the feed is still 0.3 s; RB again reopens the volley; while held open LB reverses the indexer at 0.4 with the kicker off, and the 0.3 s still check starts again when LB is released). Review round 2: the 0.3 s counts from the FIRST still sample (never from the last moving one), and a gap of more than 0.1 s between samples (stale) restarts it. Review round 3: after LB's held-open reverse is released the window starts again at the REAL zero-power write (as at the close start), and the still / stale checks use the time the indexer encoder was really read (`Inputs.idxT`), not the loop start. Review round 4: MANUAL reads every hub's bulk data once at the loop start (`LR1Hardware.refreshBulk`, before the Pinpoint read; `idxT` = that time); a FAILED read (the SDK's zero-filled placeholder, `LynxModule.BulkData.isFake`) makes that loop's indexer / flywheel values invalid (`Inputs.bulkReadFailed`): never a still sample (the still window restarts at the next valid one) and never "spun down" for the RB store. **Round 5 fixes (10 Dec, made AFTER the final review round - NOT reviewed):** (1) validity is tracked PER HUB (`LR1Hardware.bulkOk(motor)`, the motor's hub found by connection info; unknown hub = every hub must be OK): a failed Expansion Hub read no longer voids the Control Hub shooter / indexer samples (`Inputs.indexerReadFailed` / `shooterReadFailed`); (2) right at the close decision `ManualFeed.now` (the OpMode clock) re-checks the newest still sample's age - older than 0.1 s (e.g. a slow Pinpoint read after the bulk read) = no LOCK this loop, the next fresh sample decides. **RB again or B = stop** (same safe close; B also turns the
-  flywheel off). LB held during a volley pauses the feed AND the kicker (review 10 Dec: no launch from a paused volley). Any fault (shooter / indexer / roller JAM, turret trip, a device missing) ENDS the volley; clearing it never resumes it (a fresh RB tap does). No shot starts while the scoop swings or within 0.3 s of a
-  close.
-* **RB hold with the flywheel OFF** (or with no shooter: the flywheel is not commanded) = store. Review 10 Dec: only with the flywheel commanded OFF AND measured below `ManualLogic.STORE_MAX_RPM` (300 RPM; an invalid reading = no store - B + RB at speed waits for the spin-down); NEVER with the flywheel ON - the indexer then stays 0 behind the locked gate until a volley opens it (e.g. RB pressed under LB, LB released: no store) exactly as before (indexer IN 0.4,
-  blocker closed, it never opens). A SHOOT press (or the press that stops a volley) stores nothing until RB is released - also while the volley waits for speed or after it ended.
+* **RB HOLD = SHOOT** (a PRESS made with the flywheel ON; a press made with it off stays a store until released - X
+  does not turn it into a shot; no store at all while the flywheel is ON): the drop gate UNLOCKS at once (no back-off,
+  no dwell - `ManualFeed.holdToShoot`); indexer **0.9** (`ManualFeed.feedPower`, was 0.8) + kicker start once the
+  flywheel is at speed (>= the two-sided ready band continuously for 0.15 s, dip detector settled) and then run
+  NON-STOP through every ball's dip. The one pause left (kept from 10 Dec): the flywheel below 85 % of its preset (a
+  4-ball volley sags 2600 -> ~1450 RPM) - the gate stays open, feed + kicker wait, on again at 90 %. **RELEASE RB =
+  gate LOCKED + indexer + kicker off in the SAME loop** (no CLOSING, no still wait - as ShootRig; it may lock on a
+  stack that still coasts: watch for a pinched ball). Then 0.3 s settle (no store, no new shot).
+* **Kicker ONLY while shooting** (11 Dec): it runs only in FEED with the gate open and the flywheel ok - never while
+  the gate is LOCKED (running it pushed the stack onto the lock; the printed lock broke once on 10 Dec). A ball resting
+  on the kicker therefore waits for the shot. Kicker direction: `LR1Config.KICKER_REVERSED = true` (applied in
+  `LR1Hardware`, every OpMode).
+* **LB while RB is held** = pause (indexer + kicker 0, the gate stays open; the at-speed start check runs again on LB
+  release). **B** = flywheel OFF and the shot ends (gate LOCKED at once). Any fault (shooter / indexer / roller JAM,
+  turret trip, a device missing) ENDS the shot; clearing it never resumes it - a fresh RB press does. No shot starts
+  while the scoop swings or within 0.3 s of a close. The old RB-TAP SHOOT ALL (STACK EMPTY by travel, the 1.5 s
+  no-ball fallback, the 8 s cap, RB again = stop) is gone from MANUAL.
+* Sim (`ManualSimTest`, flywheel already at speed): press -> feed 0.02 s (one loop), 4 balls out 0.42 s after the
+  feed started; pressed before speed the spin-up comes first (~1 s).
+* **RB hold with the flywheel OFF** (or with no shooter: the flywheel is not commanded) = store. Review 10 Dec: only
+  with the flywheel commanded OFF AND measured below `ManualLogic.STORE_MAX_RPM` (300 RPM; an invalid reading = no
+  store - B + RB at speed waits for the spin-down); NEVER with the flywheel ON (e.g. RB pressed under LB, LB released:
+  no store). Indexer IN 0.4, blocker closed, it never opens. A SHOOT press stores nothing until RB is released.
+* Review 10 Dec, still valid: MANUAL reads every hub's bulk data once at the loop start (`LR1Hardware.refreshBulk`);
+  a FAILED read (`LynxModule.BulkData.isFake`) makes that hub's indexer / flywheel values invalid (never "spun down"
+  for the RB store). The old CLOSING rules of `ManualFeed` (0.3 s still, stale-sample checks, 11 Dec: LOCK at the 1 s
+  cap with "GATE LOCKED BY THE 1 s CAP" instead of holding the gate open) stay in the class and its tests but MANUAL
+  no longer uses CLOSING.
 
 Turret by hand: 0.25 power. 8 Dec bug bash (BB03 #2/#5, BB04 #1): with a turret zero CARRIED from AUTO / an earlier
 OpMode (`TurretZeroMemory`, encoder unchanged) the limits are ABSOLUTE - the soft limits 10..350 deg with a 5 deg margin
@@ -311,11 +313,11 @@ of BACK first does not drive). After the blocker closes the indexer waits 0.3 s 
 while the scoop swings; > 2 A for 0.25 s = trip (only Y clears it).
 
 8 Dec bug bash, MANUAL: RB store on a FULL stack uses the RED / BLUE packed-stack rule (stalled 0.1 s -> indexer rests
-0.3 s -> tries again; "stack packed" on the RB line) - a sustained RB no longer latches INDEXER JAM (BB03 #1). A DEAD
-indexer encoder (E-IDX) reads 0 speed: that looks like a packed stack in store, and during SHOOT ALL the stall guard
-latches INDEXER JAM before the 1.5 s no-ball fallback (pit: "INDEXER JAM with no load = check E-IDX"). At speed = the
+0.3 s -> tries again; "stack packed" on the RB line; 11 Dec: stalled = |speed| < 45 ticks/s, see "Still threshold") - a sustained RB no longer latches INDEXER JAM (BB03 #1). A DEAD
+indexer encoder (E-IDX) reads 0 speed: that looks like a packed stack in store, and while shooting the stall guard
+latches INDEXER JAM (pit: "INDEXER JAM with no load = check E-IDX"). At speed = the
 two-sided ready band of RED / BLUE (`ReadyGate.shooterInBand`, 1.5 % + 1 count; the presets no longer overlap) and
-the default dip band. The "kicker" line shows the real command ("ready (held ...)" while the scoop / a close holds it).
+the default dip band. The "kicker" line shows the real command ("off (runs only while shooting)" when at speed but not shooting).
 A crash closes the blocker only once the feed is still (as RED / BLUE) and the log is closed in `finally`. Scoop: PWM off
 `SCOOP_PWM_OFF_S` (1.0 s) after OUT, IN keeps holding.
 
@@ -547,6 +549,16 @@ stores while the blocker is closed):
 * CLOSING: kicker + indexer stopped first; BLOCK only after the kicker command, the indexer encoder AND the flywheel
   dips have been still for 0.3 s; both indexer directions stay off while backing off / opening / paused / closing and
   for 0.3 s after the BLOCK. The kicker has no feedback: the 0.3 s after its command covers its coast (sim: 0.15 s).
+  **11 Dec: CLOSING never lasts longer than 1.0 s** (`DriverMapLogic.closeCapS` = `LR1Config.GATE_CLOSING_CAP_S`):
+  then it BLOCKs anyway and the warning line says why ("CLOSING cap 1.0 s: gate LOCKED although ...").
+* **Still threshold (11 Dec, every OpMode):** a parked indexer encoder reads -20 / 0 / +20 ticks/s (one count), so the
+  old "< 20" still test never passed and the gate hung open for 7 s on 10 Dec. "Still" / "moving" for the gate and the
+  store pack rule is now `|speed| < 45` (`LR1Config.INDEXER_STILL_TPS`, `TeleOpConfig.idxStillTicksPerS`): RED / BLUE
+  (CLOSING, the stillness before a back-off, forward motion, the store pack rule), MANUAL (pack rule), AUTO
+  (`LR1AutoBase` / `ShootControl` -> `BlockerSequence`), `LR1Hardware.blockWhenFeedStill` (crash shutdown). 20 stays
+  for MotorGuard's stall rule, the back-off DIRECTION test and the RED / BLUE pack rule with the gate OPEN (there a
+  slow spin-up after each ball would read < 45 long enough to rest the feed - sim: a slow indexer fired 1 ball of 3).
+  `BlockerSequence` (AUTO) and `ManualFeed` CLOSING are capped at 1.0 s too.
 * **STOP does NOT close the blocker.** Checked in the SDK 12.0.0 bytecode: on a Driver Station STOP,
   `OpModeManagerImpl.callActiveOpModeStop()` first blocks "dangerous" hub writes (servo positions, non-zero motor
   power), runs the hub FAILSAFE (motors off, every servo's PWM OFF) and only then interrupts the OpMode; a servo
@@ -586,7 +598,8 @@ stores while the blocker is closed):
   (7 Dec: kicker only with the gate open + every gate; RB tap shoots 1 / 2 / 3 / 4 balls with nothing held, both
   alliances; RB again / B stop; dip / aim-loss pause and resume; RB with the flywheel off only stores; scoop swing;
   hard cap and FEED STUCK end the volley). MANUAL: `ManualLogicTest`, `ManualSimTest` (SimRobot with ball 1 resting on
-  the kicker: it launches at speed with no button; RB tap shoots 1-4; RB again / B stop; dip pauses), `ManualFeedTest`.
+  the kicker; 11 Dec: it waits behind the LOCKED gate - no kicker while locked; RB HOLD shoots 1-4; release / B lock at
+  once), `ManualFeedTest`. 11 Dec: `LoopCostSimTest` counts the hub commands per loop (loop-time estimate).
 
 ### Old map (`TeleOpLogic`, set `USE_DRIVER_MAP = false`)
 
