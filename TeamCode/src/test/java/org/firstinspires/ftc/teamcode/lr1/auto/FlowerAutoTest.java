@@ -217,6 +217,7 @@ public class FlowerAutoTest {
                     problems.add(String.format("%.2f s %s: %s", t, p, pr));
                 }
                 if (Double.isNaN(doneAt) && (seq.phase() == FlowerAutoSequencer.Phase.DONE
+                        || seq.phase() == FlowerAutoSequencer.Phase.NO_PARK
                         || seq.phase() == FlowerAutoSequencer.Phase.FAULT)) {
                     doneAt = t;
                 }
@@ -278,27 +279,34 @@ public class FlowerAutoTest {
         assertTrue(sim.robot.pose().distanceTo(at) < 0.01);
     }
 
-    /** review 2 (GPT): a short Pinpoint dropout at the FLOWER is recoverable - it still collects and parks */
+    /** review 2 + 5: a short Pinpoint dropout at the FLOWER is recoverable: controlled back-off + stow, then it stays
+     *  (review 5: never parks on a pose that came back after a dropout) - also with a 3.8 in biased return */
     @Test
-    public void aShortDropoutAtTheFlowerRecoversAndParks() {
-        for (double lossS : new double[]{0.15, 0.6, 1.5}) {
+    public void aShortDropoutAtTheFlowerBacksOffStowsAndDoesNotPark() {
+        for (double[] k : new double[][]{{0.15, 0}, {0.6, 0}, {1.5, 0}, {0.15, 3.8}, {0.15, -3.8}}) {
+            double lossS = k[0];
             Sim sim = new Sim(AutoField.Alliance.RED, AutoField.Start.CELL_WALL, AutoField.Slot.A, 0);
             while (sim.seq.collect().state() != FlowerCollect.State.WIGGLE_IN && sim.t < 20) {
                 sim.run(sim.t + DT / 2);
             }
             sim.loseAt = sim.t;
             sim.loseUntil = sim.t + lossS;
+            if (k[1] != 0) {
+                sim.returnShift = new double[]{k[1], 0, 0};       // a biased return (still inside the 4 in cap)
+            }
             AutoField.Pose at = sim.robot.pose();
             while (sim.t < sim.loseUntil) {
                 sim.run(sim.t + DT / 2);
                 assertTrue("no drive while the pose is missing", sim.robot.pose().distanceTo(at) < 1e-9);
             }
             sim.run(30);
-            String id = "loss " + lossS;
-            assertEquals(id + " " + sim.seq.fault(), FlowerAutoSequencer.Phase.DONE, sim.seq.phase());
-            assertTrue(id + " " + sim.problems, sim.problems.isEmpty());
+            String id = "loss " + lossS + " shift " + k[1];
+            assertEquals(id + " " + sim.seq.fault(), FlowerAutoSequencer.Phase.NO_PARK, sim.seq.phase());
+            assertTrue(id, sim.seq.note().startsWith("no park: pose uncertain after dropout"));
+            assertTrue(id + " " + sim.problems, sim.problems.isEmpty());   // incl. walls / FLOWER / stow clearance
             assertEquals(id, 1, sim.stows);
-            assertTrue(id, sim.robot.pose().distanceTo(ParkPlan.park(AutoField.Alliance.RED, AutoField.Slot.A)) < 1.0);
+            assertTrue(id + " " + sim.robot.pose(), sim.robot.pose().distanceTo(FlowerPlan.approach(
+                    AutoField.Alliance.RED)) < 2 * FlowerCollect.JUMP_MAX_IN + 1.0);   // near the station, no park
             assertTrue(sim.seq.hadDropout());
             assertNull(sim.seq.localizationLost());
         }
@@ -364,7 +372,7 @@ public class FlowerAutoTest {
                             assertEquals(id, 0, sim.stows);
                         } else {
                             assertNull(id, sim.seq.collect().poseFault());
-                            assertEquals(id + " " + sim.seq.fault(), FlowerAutoSequencer.Phase.DONE, sim.seq.phase());
+                            assertEquals(id + " " + sim.seq.fault(), FlowerAutoSequencer.Phase.NO_PARK, sim.seq.phase());
                             assertTrue(id + " done at " + sim.doneAt, sim.doneAt < ParkSequencer.DRIVE_CUT_S);
                             assertEquals(id, 1, sim.stows);
                         }
@@ -391,6 +399,8 @@ public class FlowerAutoTest {
                 String id = slot + " loss " + lossS + " " + sim.seq.collect().fault();
                 if (sim.seq.phase() == FlowerAutoSequencer.Phase.DONE) {
                     assertTrue(id + " done at " + sim.doneAt, sim.doneAt < ParkSequencer.DRIVE_CUT_S);
+                } else if (sim.seq.phase() == FlowerAutoSequencer.Phase.NO_PARK) {
+                    assertEquals(id, 1, sim.stows);                  // backed off + stowed, stays (no park)
                 } else {
                     assertTrue(id, sim.seq.collect().clearWait());   // limp, robot put, never stowed at the FLOWER
                     assertTrue(id, sim.robot.pose().distanceTo(at) < 1e-9);

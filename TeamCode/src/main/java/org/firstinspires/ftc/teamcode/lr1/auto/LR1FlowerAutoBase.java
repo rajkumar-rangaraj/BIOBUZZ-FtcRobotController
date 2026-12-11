@@ -251,7 +251,7 @@ public abstract class LR1FlowerAutoBase extends LinearOpMode {
             if (loop % 4 == 0) {
                 telemetry.addData("Step", seq.step());
                 if (!seq.note().isEmpty()) {
-                    telemetry.addLine(seq.note());
+                    telemetry.addLine((seq.phase() == FlowerAutoSequencer.Phase.NO_PARK ? "!! " : "") + seq.note());
                 }
                 if (!drive) {
                     telemetry.addLine("!! NOT DRIVING: " + (!confirmed ? "START NOT CONFIRMED in INIT (D-pad LEFT / RIGHT)"

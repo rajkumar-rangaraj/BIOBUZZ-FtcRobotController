@@ -19,7 +19,8 @@ import java.util.Locale;
  * place (the mechanisms keep being updated until stowed).
  */
 public final class FlowerAutoSequencer {
-    public enum Phase { APPROACH, COLLECT, PARK, DONE, FAULT }
+    /** NO_PARK (review 5): the collect ended after an uncertain pose return - backed off, stowed, stays put */
+    public enum Phase { APPROACH, COLLECT, PARK, DONE, NO_PARK, FAULT }
 
     public static final class Out {
         /** start following this Pedro leg now (null = nothing new) */
@@ -159,7 +160,11 @@ public final class FlowerAutoSequencer {
             o.rollers = c.rollers;
             o.indexer = c.indexer;
             o.scoop = c.scoop;
-            if (phase == Phase.COLLECT && !collect.active()) {
+            if (phase == Phase.COLLECT && !collect.active() && collect.poseUncertain()) {
+                // review 5: a pose that came back after a dropout may be biased by up to 4 in: never park on it
+                note = "no park: pose uncertain after dropout (" + collect.endReason() + ")";
+                phase = Phase.NO_PARK;
+            } else if (phase == Phase.COLLECT && !collect.active()) {
                 note = "collect: " + collect.endReason();
                 startPark(here);
             }
@@ -181,7 +186,7 @@ public final class FlowerAutoSequencer {
                 o.stopPedro = true;
             }
         }
-        if (phase != before && (phase == Phase.FAULT || phase == Phase.DONE)) {
+        if (phase != before && (phase == Phase.FAULT || phase == Phase.DONE || phase == Phase.NO_PARK)) {
             o.stopPedro = true;
             o.follow = null;
         }
