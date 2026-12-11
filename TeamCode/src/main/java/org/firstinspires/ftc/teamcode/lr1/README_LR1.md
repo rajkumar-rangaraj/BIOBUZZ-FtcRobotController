@@ -302,6 +302,12 @@ kinematic sim of all 16 combinations (DONE before 28 s, parked within 1 in, ever
   still fit by 27 s (`Inputs.recoverBy`); a pose back later = **no recovery: scoop limp, robot stays at the FLOWER**
   (not parked, nothing hits anything; the 28 s cut ends the AUTO). Sim: outages of 0.6-1.9 s at the latest collect
   either park before 28 s or stay put, never move after the cut.
+**Review round 4 (11 Dec):** while the collect held the wheels (0 or its creep - never the driver) since the last good
+pose, the jump envelope is capped at **4 in / 20 deg whatever the gap** (`JUMP_MAX_IN` / `JUMP_MAX_DEG`, TODO(robot
+tune): coast + a nudge) - a ~2 s reboot to the Pedro origin is rejected on both alliances, every start / slot. Only a
+TeleOp driver driving during the gap gets the speed envelope (2 in + 30 in/s x gap). An ACCEPTED return after a
+dropout (> 0.1 s) may still be up to 4 in off: the back-off goes that much further back and "clear" needs that much
+more room (sim: a 2.5 in / 5 deg return after 1.9 s still parks, the real scoop never lifts within 3 in of contact).
 **LR1 Scoop Flower** (TeleOp, group LR1, `ScoopFlowerLogic`) - one driver, gamepad 1 or 2:
 
 | Button | Job |
