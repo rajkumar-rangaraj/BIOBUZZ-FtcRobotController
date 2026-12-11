@@ -7,16 +7,19 @@ Robot LR1, team 37102. The robot was off: nothing was installed, pushed or merge
 - **Gate hang fixed everywhere.** The indexer now counts as still below **45 ticks/s** in every OpMode (it was 20).
   A parked encoder reads -20 / 0 / +20, so the old test never passed. Every CLOSING now has a **1.0 s cap**, after
   which the gate locks anyway and the screen says why. This covers RED/BLUE, MANUAL, AUTO and the crash shutdown.
-- **MANUAL: hold-to-shoot, the same as ShootRig.** Hold RB with the flywheel on: the gate opens at once, and the
-  indexer (**0.9**) and kicker run once the flywheel is at speed. Release RB: the gate locks, and the indexer and
-  kicker stop in the same loop. The kicker never runs while the gate is locked.
+- **MANUAL: hold-to-shoot, based on ShootRig.** Hold RB with the flywheel on: the gate unlocks at once. The indexer
+  (**0.9**) and kicker start **0.12 s later** (the lock's travel, review round 1) and once the flywheel is at speed.
+  Release RB, B, a fault or the flywheel going off: the indexer and kicker stop at once, and the gate **locks once a
+  new indexer reading is still (< 45 t/s), or 0.15 s after the stop at most**. The kicker never runs while the gate
+  is locked.
 - **RED/BLUE:** only the 45 t/s threshold and the 1 s cap were changed. Hold-to-shoot for RED/BLUE is a written
   proposal (section 4) for the team to decide.
 - **AUTO:** only the threshold and the cap. The shooting AUTO stays `@Disabled`.
 - **Loop time:** measured on the sims only. No code change (section 5).
 - **OpMode list:** 33 more OpModes hidden with `@Disabled` (36 hidden in all, no code deleted). 23 are kept. Lists are in section 6 and in
   README_LR1.md.
-- **Tests:** 855 unit tests, 0 failures. `assembleDebug` succeeded.
+- **Tests:** 857 unit tests, 0 failures. `assembleDebug` succeeded (after review round 1).
+- **Review round 1 (01:24):** 4 items fixed in ddfaceb. See section 8.
 
 ## 1. Branch and commits
 
@@ -31,7 +34,9 @@ Branch **`event-13dec`** (from `shoot-web`, with `driver-map` merged in). Not pu
 | ec291d5 | Loop time: count the hub commands per loop on the sims (task 7, measure only) |
 | d5b81ec | Cleanup: LOCK 85 comments, README (hold-to-shoot, kicker, still 45, caps) (task 8) |
 | 8b23e7d | OpMode list cleanup: hide BIOBUZZ / old v1 and finished LR1 benches (task 9) |
-| (this file) | Morning report |
+| adb11a1 | Morning report |
+| ddfaceb | Review round 1: MANUAL open delay + lock once still, forced-close fault, bench kicker interlock |
+| (next) | Morning report update for review round 1 |
 
 What changed, by task:
 
@@ -63,8 +68,8 @@ What changed, by task:
 
 ## 2. Test results
 
-`.\gradlew.bat -q :TeamCode:testDebugUnitTest assembleDebug`: **855 tests, 0 failures, 0 errors** (115 result
-files). The APK built (`TeamCode-debug.apk`). The baseline before the work was 858 tests, 0 failures. MANUAL lost the
+`.\gradlew.bat -q :TeamCode:testDebugUnitTest assembleDebug`: **857 tests, 0 failures, 0 errors** (116 result
+files), re-run after review round 1. The APK built (`TeamCode-debug.apk`). The baseline before the work was 858 tests, 0 failures. MANUAL lost the
 tests for the removed tap-volley features, and new tests were added.
 
 New or changed tests:
@@ -82,7 +87,7 @@ New or changed tests:
 
 | Sim | Tests | Result / numbers |
 |---|---|---|
-| ManualSimTest (MANUAL on SimRobot) | 5 | Hold at speed: press to feed **0.02 s**, 4 balls out 0.42 s after the feed starts. Held before speed: feed starts at 0.96 s, ball 4 at 1.38 s. Ball 1 stays behind the locked gate (kicker off). Release or B locks in the same loop. |
+| ManualSimTest (MANUAL on SimRobot) | 5 | Hold at speed: press to feed **0.14 s** (0.12 s open delay), 4 balls out 0.42 s after the feed starts, press to ball 4 **0.56 s**. Held before speed: feed starts at 0.96 s, ball 4 at 1.38 s. Ball 1 stays behind the locked gate (kicker off). Release, B, a fault or a dead shooter: feed 0 at once, lock once still or within 0.15 s. |
 | DriverMapSimTest (RED/BLUE) | 11 | pass (incl. shoot while sliding, both alliances) |
 | DriverMapShootAllTest | 10 | pass |
 | DriverMapPedroAimTest | 3 | pass |
@@ -94,8 +99,8 @@ New or changed tests:
 | BlockerSequenceTest (AUTO shooting sequence) | 17 | pass (2 new: noise, cap) |
 | LoopCostSimTest (new) | 2 | see section 5 |
 
-By design, ManualSimTest counts and prints the sim's "lock on a coasting feed" rule but does not fail on it. MANUAL
-now locks at once on release, as ShootRig did. The sim records 2 such locks per volley.
+Review round 1: the filter for "lock on a coasting feed" is removed. `SimRobot.manualLockRule` now **fails** any
+lock on a stack moving >= 45 t/s within 0.15 s of the feed stop, and any feed within 0.12 s of the unlock.
 
 ## 3. Robot test checklist
 
@@ -105,8 +110,11 @@ Do all of this with the robot on blocks first, then on the field. Watch the gate
 1. X (flywheel on). Wait for READY. The **kicker must stay still** and the gate locked (no RB). Watch for 10 s.
 2. **Hold RB:** the gate opens at once, then the indexer (0.9) and kicker run, and 4 balls go out. The "Last button"
    line reads "SHOOTING: gate open, feeding".
-3. **Release RB mid-volley:** the gate locks at once and the kicker and indexer stop in the same moment. Check that
-   no ball gets pinched in the gate (the gate now closes on a stack that may still move, as ShootRig did).
+3. **Release RB mid-volley:** the kicker and indexer stop at once, and the gate locks a moment later (within
+   0.15 s). Check that no ball gets pinched.
+   - **Open delay (bench):** check the 0.12 s open delay (`ManualFeed.OPEN_DELAY_S`, TODO bench-verify). On a
+     slow-motion video of a hold, the gate must be fully out before the indexer and kicker start. Raise it if the
+     stack touches the lock.
 4. Hold RB, then hold LB: the feed and kicker pause and the gate stays open. Release LB: it goes on. Press B: the
    gate locks and the flywheel turns off.
 5. Hold RB with the flywheel off: it only stores (gate locked). A full stack shows "stack packed" with no INDEXER JAM.
@@ -117,8 +125,8 @@ Do all of this with the robot on blocks first, then on the field. Watch the gate
 ### RED / BLUE (`LR1 TeleOp RED`, `LR1 TeleOp BLUE`)
 1. Run `LR1 Roller Calibrate (rollers EMPTY)` first. RED/BLUE need it for STACK EMPTY.
 2. X (aim on), then tap RB: SHOOT ALL. After STACK EMPTY, B or aim lost: **the gate locks within about 0.3 s, and
-   never later than 1.0 s**. If "CLOSING cap 1.0 s: gate LOCKED although ..." appears on the "!!" line, write down
-   the reason. Shot logs are in `/sdcard/lr1/teleop_*.csv` (gate column).
+   never later than 1.0 s**. If "GATE FORCED CLOSED (1.0 s cap) while the indexer read X t/s" appears on the "!!"
+   line, write down X. It stays until the next opening and is also in the CSV's last column. Shot logs are in `/sdcard/lr1/teleop_*.csv` (gate column).
 3. The **kicker stays still while the gate is CLOSED**: aim on, flywheel ready, no RB, for 10 s.
 4. RB store into a full stack: "stack packed", no INDEXER JAM, and the stack must not keep pushing on the lock.
 5. **Two runs with a STOP in between**, as for MANUAL.
@@ -256,8 +264,7 @@ merging that branch, keep its new OpModes enabled.
 
 1. **The 45 threshold is not applied to the RED/BLUE pack rule while the gate is open** (20 kept there). The sim
    showed that a slow spin-up stalls the volley at 45. With the gate locked (storing), 45 is used, as the plan asks.
-2. **MANUAL locks at once on release, even on a coasting stack** (as ShootRig and the plan say). This breaks the old
-   rule "never close on a moving feed". Watch for pinched balls (checklist step 3).
+2. **Review round 1:** MANUAL no longer locks at once. It waits for a still reading or 0.15 s, as decided.
 3. **MANUAL keeps the 85 % / 90 % pause.** The first feed of a hold also waits for "at speed, settled 0.15 s", as
    the old SHOOT ALL did.
 4. **MANUAL's old tap-volley features are removed:** STACK EMPTY, the no-dip fallback and the 8 s cap. A held RB
@@ -267,3 +274,37 @@ merging that branch, keep its new OpModes enabled.
 6. **The old v1 OpModes in groups "Test" and "StarterBot" are hidden as BIOBUZZ.**
 7. **Kept:** LR1 Auto Check, Shot Table Builder (web) and Localization + AprilTag Test. Remove them later if the
    list is still too long.
+
+## 8. Review round 1 (01:24), fixed in ddfaceb
+
+1. **(GPT HIGH) MANUAL feed onto a still-closing lock.**
+   - Fix: the OpMode writes the UNLOCK first; the LOCK is still written last, after the zero feed powers. In
+     `ManualFeed` hold mode the indexer and kicker stay 0 for `OPEN_DELAY_S` = 0.12 s after the unlock (TODO
+     bench-verify).
+   - **Volley time impact:** press to feed goes from 0.02 to 0.14 s. Press to ball 4 at speed goes from about 0.44 to
+     0.56 s (sim). That is **+0.12 s once per hold**, not per ball.
+2. **(GPT HIGH + Opus) Pinch on exit.** On every exit (release, B, a fault, flywheel off / no shooter) the indexer
+   and kicker go to 0 at once.
+   - The gate stays open until a **new** indexer sample reads < 45 t/s, or `HOLD_CLOSE_MAX_S` = 0.15 s after the
+     real zero write, then locks. It never locks in the release loop itself.
+   - Pressing again while it is still closing feeds again at once (the gate never left open).
+   - Impact: the lock comes up to 0.15 s later (usually 1-3 loops).
+   - The sim filter is removed and the new sim rule asserts both limits. ManualSimTest covers all four exits; new
+     ManualFeedTest and ManualLogicTest cases were added.
+3. **(GPT MED) The 1 s cap forces a lock on a moving reading.** Kept as decided.
+   - RED/BLUE now show **"GATE FORCED CLOSED (1.0 s cap) while the indexer read X t/s"**. It stays on the warning
+     line until the gate opens again and is also in the teleop CSV's last column.
+   - AUTO (`BlockerSequence.capNote`, the speed from LR1AutoBase / ShootControl) shows the same text on the Blocker
+     line and in the auto CSV.
+   - Tested in DriverMapLogicTest and BlockerSequenceTest.
+4. **(GPT MED) Bench kicker against the locked gate.** `LR1 Kicker Jog` and `LR1 System Check` now run the kicker
+   only while the gate is commanded OPEN, and 0.12 s after that (the new `KickerGate`, tested in KickerGateTest).
+   - Kicker Jog: Y toggles the gate (an unlock is written before the kicker, a lock after the kicker is 0). The hint
+     is "kicker held: open the gate (Y) to run the kicker".
+   - System Check: Y already marks a device OK, so **X on the kicker screen** toggles the gate. The hint is "open the
+     gate (X on this screen)". With no blocker configured the kicker is refused, because the lock state is unknown.
+   - Changing device locks the gate again.
+   - Both stay enabled.
+   - Not changed: the Kicker Jog D-pad indexer jog can still push the stack into a locked gate, and the kicker in
+     `LR1 Kicker Test (only kicker)` / Component Test / Auto Check was not reviewed. Check them before using them with
+     balls in the robot.
