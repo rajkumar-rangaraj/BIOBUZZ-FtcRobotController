@@ -221,45 +221,65 @@ AUTO and a NEW TeleOp; the PARK / LEAVE BALLS AUTOs, MANUAL and RED / BLUE are n
 **The sequence** (robot square to a FLOWER at the DEPLOY STATION: tracking centre 22.3 in from the FLOWER's wall,
 intake bumper ~6 in from its ring): SETTLE (robot still, max 1 s, else refused) -> DEPLOY (scoop DOWN; PWM off 1.0 s
 later, it rests on the bottom stop) -> IN (collector 0.8 + indexer at the STORE power 0.4 into the LOCKED gate, creep
-5.1 in to CONTACT = the scoop's stop face on the FLOWER) -> 3 x WIGGLE (back 2 in, in again; yaw 0 / +4 / -4 deg) ->
+in until CONTACT = the scoop's stop face on the FLOWER) -> 3 x WIGGLE (back 2 in, in again; yaw 0 / +4 / -4 deg) ->
 DWELL 0.6 s -> BACK_OFF to the station (collector + indexer still on) -> STOW (collector + indexer OFF, scoop UP).
 Safety, every loop: flywheel 0, kicker 0, gate LOCKED; the indexer only ever gets the store power (never the 0.9 shot
 feed) with MANUAL's packed-stack rule (stalled 0.1 s -> rests 0.3 s, before the 0.3 s stall guard can latch a JAM);
 no feed and no drive while the scoop swings; no wheel above 0.25 (creep 0.15 = ~0.3 m/s under the hub's speed
 control); a move with no progress for 0.3 s (the stop face on the FLOWER) ends - it never keeps pushing. Ends early
 (-> back off, stow): 6 s after IN began (time cap), the AUTO deadline, 4 balls (only when a count is known - none yet,
-see open items), a collector / indexer JAM (feed off at once). Pose lost 0.25 s while driving / cancel = drive 0,
-scoop UP in place.
+see open items), a collector / indexer JAM (feed off at once). Pose lost 0.25 s while driving / cancel near the FLOWER =
+drive 0, scoop DOWN limp until clear (review round 1 below).
 
 **LR1 AUTO COLLECT FLOWER + PARK RED / BLUE** (group LR1, `LR1FlowerAutoBase`, `FlowerAutoSequencer`, `FlowerPlan`).
 The robot starts **EMPTY**: preloads as LEAVE BALLS (all 4 on the floor, each touching the robot, our side). INIT =
 the PARK AUTOs': A / B slot, D-pad LEFT = CELL WALL / RIGHT = ALLIANCE WALL (unconfirmed = never drives), D-pad up /
-down = wait (clamped so the worst case still parks by 27 s: max 10 s slot A, 11 s slot B), HOLD X 1 s = turret zero.
+down = wait (clamped so the worst case still parks by 27 s; the max is on the INIT screen), HOLD X 1 s = turret zero.
 Route: back straight off the start wall **24 in** (clears a preload touching the rear end of a robot side; ALLIANCE
 WALL then slides along the wall to the FLOWER's row), Pedro to the deploy station, the collect, then the PARK AUTO's
 lane into the slot. FLOWER = **ours on our ALLIANCE WALL** (RED FLOWER_3 x -68.1 y -23.4, column 1 R2/R3 seam; BLUE
 FLOWER_4): nearest to both starts, on our side, at the audience end of our wall - the opposite end from the LOADING
 ZONE where the partner parks - and the park drive from it is the proven lane. The rear-wall FLOWER is behind the HIVE
 next to the LOADING ZONE traffic and ~30 in further. **Tell the partner: we use the alliance-wall FLOWER from ~3 to
-~13 s (+ the INIT wait); stay off the audience half of our wall.** Time (model, worst case = collect to its cap): ~17-18 s with wait 0;
-the full software sim parks at ~10 s. 30 s: the collect starts only if now + its worst case (9.7 s) + the park
+~13 s (+ the INIT wait); stay off the audience half of our wall.** Time (model, worst case = collect to its cap): ~19-20 s with wait 0;
+the full software sim parks at ~10 s. 30 s: the collect starts only if now + its worst case (11.2 s) + the park
 estimate fits 27 s (else skipped: straight to PARK), and its back-off is forced early enough (deadline = 27 s - park
-estimate - back-off - stow) that the park still ends by 27 s. All ParkSequencer
+estimate - 2 back-offs - stow) that the park still ends by 27 s. All ParkSequencer
 rules (6 s leg timeout, 8 in corridor, latched localization loss, 28 s drive cut - also checked at the collect's own
-drive writes). A fault while the scoop is down: drive 0, collector off, scoop UP in place. Log
+drive writes). A fault while the scoop is down: drive 0, collector off, scoop limp (UP only if clear of the FLOWER). Log
 `/sdcard/lr1/flower_*.csv`. Tests (`FlowerAutoTest`): every leg + the wiggle at EVERY FLOWER clear of walls / whole
 HIVE / FLOWERs (body 0.5 in from its own FLOWER, also with a 0.5 in overshoot), the preloads never touched after the
 back-off, a partner on the ALLIANCE-wall start >= 1 in, the 30 s budget for every start / slot / max wait, a full
 kinematic sim of all 16 combinations (DONE before 28 s, parked within 1 in, every real pose clear).
 
+**Review round 1 (11 Dec):**
+
+* **Scoop UP at PLAY** (AUTO and Scoop Flower; nothing moves in INIT, as MANUAL's blocker): the first loop commands
+  STOW and nothing drives (no Pedro, no sticks, A / X refused) for the swing (0.62 s) - a STOP mid-collect may have
+  left it down.
+* **Contact**: the creep and every "in" stroke aim 0.5 in PAST the planned contact (`CONTACT_OVERREACH_IN`) and end
+  only on contact (no progress for 0.3 s = the stop face on the FLOWER), past the planned contact (tolerance 0.15 in
+  - "no stop face", counted), or the 1.5 s timeout - never 0.5 in short. The end reason shows "stop face n/4". DWELL
+  is drive 0 (no push).
+* **Never stow AT the FLOWER**: B / X / a stick takeover / an AUTO fault / a pose loss / the manual cap near the
+  FLOWER = **CLEAR_WAIT: scoop DOWN with its PWM OFF (limp)**, collector + indexer off. It lifts by itself once
+  CLEAR (3 in back from the contact line, or backed 3 in since the stop, `STOW_CLEAR_IN`) and still. AUTO: drive 0;
+  a pose back = one controlled back-off, then stow; no pose / an AUTO FAULT = it stays limp (screen "SCOOP DOWN
+  (limp)"). TeleOp: the driver drives (slow) - back away and stop, or **B / X again = lift now**.
+* Scoop down = **no wheel above 0.35** whatever the input (D-pad 0.85, L3, sticks).
+* `MotorGuard` (shared): an unread current loop (NaN) no longer resets the over-current timer - only a fresh reading
+  below the cut-off or a zero command does. The AUTO / Scoop Flower read every 3rd loop and the web ShootRig every
+  5th, so a 4.5 A load never tripped there; MANUAL / RED / BLUE read every powered loop (unchanged: their timer was
+  never reset by NaN while powered; a zero command resets it as before).
+
 **LR1 Scoop Flower** (TeleOp, group LR1, `ScoopFlowerLogic`) - one driver, gamepad 1 or 2:
 
 | Button | Job |
 |---|---|
-| left stick / right stick X, D-pad, HOLD L3 | drive exactly as MANUAL (robot-centric); while the scoop is down the stick drive is x0.35 (slow) |
-| **A** | **AUTO COLLECT here**: square to the FLOWER, intake bumper ~6 in from its ring, hands off - the whole sequence above at the current pose (needs the Pinpoint; it is read, never reset). **Any stick / D-pad = cancel** (scoop UP, then the driver has it) |
-| **X** | **MANUAL COLLECT**: scoop DOWN + collector + indexer ON, YOU drive in slowly and back and forth; **X again** = stop + scoop UP (ends by itself after 20 s / a JAM) |
-| **B** | cancel anything: robot still, collector + indexer OFF, scoop UP |
+| left stick / right stick X, D-pad, HOLD L3 | drive exactly as MANUAL (robot-centric); while the scoop is down no wheel above 0.35 (any input) |
+| **A** | **AUTO COLLECT here**: square to the FLOWER, intake bumper ~6 in from its ring, hands off - the whole sequence above at the current pose (needs the Pinpoint; it is read, never reset). **Any stick / D-pad = stop, you drive**; near the FLOWER the scoop stays DOWN limp until you back away 3 in and stop (or B) |
+| **X** | **MANUAL COLLECT**: scoop DOWN + collector + indexer ON, YOU drive in slowly and back and forth; **X again** = stop (scoop limp: back away 3 in and stop, it lifts), **X / B once more** = lift now (ends by itself after 20 s / a JAM) |
+| **B** | stop: collector + indexer OFF; clear of the FLOWER scoop UP, near it scoop DOWN limp (back away, it lifts); **B again** = lift now |
 | Y | clear a collector / indexer JAM |
 
 Never shoots (flywheel / kicker off, gate locked; shoot in the match TeleOps). Log `/sdcard/lr1/scoopflower_*.csv`.
@@ -267,7 +287,7 @@ Never shoots (flywheel / kicker off, gate locked; shoot in the match TeleOps). L
 Tuning constants (`FlowerCollect`, all TODO(robot tune)): `WIGGLE_BACK_IN` 2.0, `WIGGLE_CYCLES` 3, `WIGGLE_YAW_DEG`
 4, `DWELL_S` 0.6, `COLLECT_MAX_S` 6.0, `MANUAL_MAX_S` 20, `CREEP_POWER` 0.15, `TURN_POWER_MAX` 0.15,
 `MAX_WHEEL_POWER` 0.25, `KP_IN` 0.05, `KP_DEG` 0.01, `MIN_POWER` 0.04, `TOL_IN` 0.5, `TOL_DEG` 1.5,
-`MOVE_TIMEOUT_S` 1.2, `BLOCKED_S` 0.3; powers `COLLECTOR_POWER` = MANUAL's 0.8, `STORE_POWER` = MANUAL's 0.4.
+`MOVE_TIMEOUT_S` 1.5, `BLOCKED_S` 0.3, `CONTACT_OVERREACH_IN` 0.5, `CONTACT_TOL_IN` 0.15, `STOW_CLEAR_IN` 3; powers `COLLECTOR_POWER` = MANUAL's 0.8, `STORE_POWER` = MANUAL's 0.4.
 `FlowerPlan`: `DEPLOY_STATION_IN` 22.3 / `CONTACT_IN` 17.2 (SOFTWARE_PLAN C3r numbers, as the Dry Run),
 `BACK_OFF_CELL_IN` / `BACK_OFF_ALLIANCE_IN` 24, `POLLEN_R_IN` 2.5, `DRIVE_SPEED` 0.6 (the PARK AUTOs').
 
@@ -279,7 +299,9 @@ Robot test checklist (practice FLOWER with 4 POLLEN, robot EMPTY, then on the fi
 3. A at the deploy station (bumper ~6 in, square): it creeps in, the stop face meets the ring without pushing the
    FLOWER (G418: light contact only), 3 wiggles, backs off, scoop UP. Count the POLLEN taken; tune `WIGGLE_*`,
    `DWELL_S`, `CONTACT_IN` / `DEPLOY_STATION_IN` (log x / y / heading), `CREEP_POWER`.
-4. A, then a stick: it stops at once and lifts the scoop. A with the Pinpoint unplugged: refused, X still works.
+4. A, then a stick at the FLOWER: it stops, the scoop goes limp (screen "SCOOP DOWN (limp)"), back away 3 in and
+   stop: it lifts. A with the Pinpoint unplugged: refused, X still works. STOP mid-collect, re-INIT, PLAY: the scoop
+   goes UP before anything drives.
 5. Hold a POLLEN in the rollers until the guard trips: feed off at once, back off, scoop UP, "COLLECTOR JAM".
 6. 4 POLLEN collected: the stack packs on the gate, the indexer rests / retries, no INDEXER JAM.
 7. AUTO COLLECT FLOWER + PARK on an empty field, both starts, both slots, wait 0 and max: parked < 28 s (log `t`),
