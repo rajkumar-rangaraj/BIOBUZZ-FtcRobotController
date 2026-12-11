@@ -339,6 +339,9 @@ public final class LR1Config {
 
     // ---- kicker (25-4 continuous at 5 V, ~180 RPM free) ----
     public static final double KICKER_FEED_POWER = 1.0;
+    /** 10 Dec: the kicker servo was found in POSITION mode; re-programmed to CONTINUOUS it turned backwards -> REVERSE
+     *  (every OpMode: positive kicker power = push the ball into the flywheel) */
+    public static final boolean KICKER_REVERSED = true;
     public static final double TEST_KICKER_POWER = 0.5;
 
     // ---- scoop (25-2 position mode; DEPLOYED = lug on the deploy-stop screw, STOWED = DEPLOYED + 170 deg of scoop

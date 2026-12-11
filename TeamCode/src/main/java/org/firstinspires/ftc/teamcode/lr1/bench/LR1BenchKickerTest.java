@@ -50,6 +50,11 @@ public class LR1BenchKickerTest extends LinearOpMode {
         WebCfg cfg = new WebCfg("KickerTestWeb");
 
         CRServo kicker = hardwareMap.tryGet(CRServo.class, KICKER);
+        if (kicker != null) {                    // DEVICE mode: same direction as the robot code (PORT mode is raw)
+            kicker.setDirection(org.firstinspires.ftc.teamcode.lr1.hw.LR1Config.KICKER_REVERSED
+                    ? com.qualcomm.robotcore.hardware.DcMotorSimple.Direction.REVERSE
+                    : com.qualcomm.robotcore.hardware.DcMotorSimple.Direction.FORWARD);
+        }
         ServoController hub = hardwareMap.tryGet(ServoController.class, HUB);
         forgetCache(kicker, hub);
 

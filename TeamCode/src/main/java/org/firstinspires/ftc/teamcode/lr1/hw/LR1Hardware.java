@@ -85,6 +85,9 @@ public class LR1Hardware {
             warnings.add("kicker is configured as a Servo: change it to 'Continuous Rotation Servo'");
         }
         kicker = note(LR1Config.KICKER, k);
+        if (kicker != null) {
+            kicker.setDirection(LR1Config.KICKER_REVERSED ? DcMotorSimple.Direction.REVERSE : DcMotorSimple.Direction.FORWARD);
+        }
         if (kicker instanceof CRServoImplEx) {
             ((CRServoImplEx) kicker).setPwmRange(new PwmControl.PwmRange(LR1Config.GOBILDA_PWM_MIN_US, LR1Config.GOBILDA_PWM_MAX_US));
         }
