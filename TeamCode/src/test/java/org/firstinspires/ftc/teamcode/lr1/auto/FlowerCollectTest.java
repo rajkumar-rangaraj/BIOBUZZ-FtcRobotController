@@ -507,6 +507,34 @@ public class FlowerCollectTest {
         }
     }
 
+    /** review 5: an accepted return after a short dropout (< 0.25 s) during IN never resumes the inward stroke */
+    @Test
+    public void aShortDropoutDuringInGoesStraightToTheBackOff() {
+        Run r = new Run(station(), Double.NaN);
+        r.fc.startAuto(0);
+        while ((r.fc.state() != FlowerCollect.State.IN || FlowerCollect.along(station(), r.sim.pose()) < 3.0)
+                && r.t < 10) {
+            r.step();                                        // well into the inward stroke
+        }
+        for (int i = 0; i < 8; i++) {                        // 0.16 s without a pose: not limp yet
+            r.in.pose = null;
+            r.fc.update(r.t, r.in);
+            r.t += DT;
+        }
+        assertEquals(FlowerCollect.State.IN, r.fc.state());
+        r.step();                                            // the pose is back (here: 0 in off)
+        assertEquals(FlowerCollect.State.BACK_OFF, r.fc.state());
+        assertTrue(r.fc.poseUncertain());
+        assertEquals("pose uncertain after dropout", r.fc.endReason());
+        while (r.t < 10 && r.fc.state() != FlowerCollect.State.DONE) {
+            r.step();
+            assertTrue(r.fc.state() != FlowerCollect.State.IN && r.fc.state() != FlowerCollect.State.WIGGLE_IN);
+        }
+        assertEquals(FlowerCollect.State.DONE, r.fc.state());
+        assertEquals(1, r.stows);
+        assertTrue(r.problems.toString(), r.problems.isEmpty());
+    }
+
     /** review 3: a pose back after the recovery deadline = no back-off: limp, robot stays (the AUTO's budget) */
     @Test
     public void noRecoveryPastRecoverBy() {

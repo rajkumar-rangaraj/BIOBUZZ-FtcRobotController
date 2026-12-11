@@ -187,6 +187,8 @@ public final class FlowerCollect {
     private boolean wheelsOursSinceGood = true;
     /** review 4: the largest accepted pose correction after a dropout (in) - widens the back-off and "clear" */
     private double poseErr = 0;
+    /** review 5: a pose came back after a dropout (> POSE_GAP_S) during this collect */
+    private boolean poseUncertain = false;
     /** a pose gap longer than this is a dropout (not a loop) */
     public static final double POSE_GAP_S = 0.1;
     private String fault = null, endReason = "";
@@ -218,6 +220,7 @@ public final class FlowerCollect {
         poseFault = null;
         forced = false;
         poseErr = 0;
+        poseUncertain = false;
         stopPose = null;
         fault = null;
         endReason = "";
@@ -325,6 +328,14 @@ public final class FlowerCollect {
                 // review 4: an accepted return after a dropout may still be this far off: the back-off goes that much
                 // further and "clear" needs that much more room
                 poseErr = Math.max(poseErr, d);
+                poseUncertain = true;
+                // review 5: never resume the inward collection on a corrected pose - straight to the controlled
+                // back-off (the AUTO then does not park)
+                if (state == State.IN || state == State.WIGGLE_BACK || state == State.WIGGLE_IN
+                        || state == State.DWELL) {
+                    endReason = "pose uncertain after dropout";
+                    go(State.BACK_OFF, t);
+                }
             }
         }
         if (in.pose != null) {
@@ -650,6 +661,11 @@ public final class FlowerCollect {
     }
 
     /** contact moves that ended on the stop face / without finding it */
+    /** review 5: an accepted pose came back after a dropout during this collect (the AUTO does not park then) */
+    public boolean poseUncertain() {
+        return poseUncertain;
+    }
+
     /** review 3: a rejected (jumped) pose latched a hard fault (null = none) */
     public String poseFault() {
         return poseFault;
