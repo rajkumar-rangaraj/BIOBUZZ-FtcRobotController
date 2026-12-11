@@ -62,7 +62,7 @@ public final class FlowerPlan {
     public static final double AVG_OF_TARGET = 0.65, LEG_OVERHEAD_S = 0.5, TURN_EST_DEG_S = 180.0;
     public static final double V_FORWARD_IN_S = 77.17;
     /** Pedro maxPathSpeed of every AUTO leg: the PARK AUTOs' proven 0.6 */
-    public static final double DRIVE_SPEED = LR1ParkAutoBase.PARK_SPEED;
+    public static final double DRIVE_SPEED = 0.8;   // 11 Dec coach: faster than the PARK AUTOs' 0.6 (Pedro legs only)
 
     public static FieldMap.Place flower(AutoField.Alliance a) {
         return a == AutoField.Alliance.RED ? FLOWER_RED : mirror(FLOWER_RED);

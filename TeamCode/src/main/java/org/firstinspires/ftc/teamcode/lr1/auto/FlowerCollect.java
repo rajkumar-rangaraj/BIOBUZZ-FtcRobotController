@@ -60,7 +60,7 @@ public final class FlowerCollect {
     /** TODO(robot tune): yaw of the 2nd / 3rd cycle (+ / -, deg) to reach the POLLEN at the FLOWER's sides */
     public static final double WIGGLE_YAW_DEG = 4.0;
     /** TODO(robot tune): pause on the FLOWER after the wiggle (s) */
-    public static final double DWELL_S = 0.6;
+    public static final double DWELL_S = 0.3;            // 11 Dec coach: 0.6 -> 0.3
     /** TODO(robot tune): IN + WIGGLE + DWELL end this long after IN began (s) */
     public static final double COLLECT_MAX_S = 6.0;
     /** TeleOp manual collect (X): ends by itself after this (s) */
@@ -71,7 +71,9 @@ public final class FlowerCollect {
      * TODO(robot tune): creep drive power (hub speed control: power = fraction of ~77 in/s top speed) - 0.15 = ~11.6
      * in/s, the 0.3 m/s the scoop was designed to meet the FLOWER at. Also the cap of the strafe correction.
      */
-    public static final double CREEP_POWER = 0.15;
+    // 11 Dec coach: 0.15 worked, faster wanted. 0.20 pushes ~28 N at most on contact (4 x 435 RPM, 52 mm wheels,
+    // stall x 0.2), well under the v18 scoop stop's 93 / 118 N; contact still ends on 0.3 s of no progress.
+    public static final double CREEP_POWER = 0.20;
     public static final double TURN_POWER_MAX = 0.15;
     /** no wheel ever above this while the sequence drives (creep + a correction) */
     public static final double MAX_WHEEL_POWER = 0.25;
