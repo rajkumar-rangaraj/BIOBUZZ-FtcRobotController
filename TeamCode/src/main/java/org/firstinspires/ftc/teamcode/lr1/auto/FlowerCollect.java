@@ -56,7 +56,7 @@ public final class FlowerCollect {
     /** TODO(robot tune): back-and-forth stroke (in) */
     public static final double WIGGLE_BACK_IN = 2.0;
     /** TODO(robot tune): number of back-and-forth cycles */
-    public static final int WIGGLE_CYCLES = 1;           // 11 Dec coach: 3 not needed (robot run: all collected)
+    public static final int WIGGLE_CYCLES = 3;
     /** TODO(robot tune): yaw of the 2nd / 3rd cycle (+ / -, deg) to reach the POLLEN at the FLOWER's sides */
     public static final double WIGGLE_YAW_DEG = 4.0;
     /** TODO(robot tune): pause on the FLOWER after the wiggle (s) */
@@ -91,21 +91,6 @@ public final class FlowerCollect {
     public static final double MOVE_TIMEOUT_S = 1.5;
     /** a move counts as blocked (= done; on a contact move = CONTACT) after this long without {@link #PROGRESS_IN} */
     public static final double BLOCKED_S = 0.3, PROGRESS_IN = 0.1;
-    /**
-     * 11 Dec robot log (flower_131435): the strokes crawled at 1-3 in/s (P 0.05 / in gave 0.04-0.12 power near the
-     * targets, backing out of the FLOWER drags) and only "arrived" once the heading drift was back inside 1.5 deg; in
-     * the 3-wiggle run the back strokes ended as "blocked" after 0.1 in. The IN / WIGGLE strokes now drive at
-     * least STROKE_MIN_POWER with STROKE_KP_IN (capped by CREEP_POWER), arrive on the along error with STROKE_TOL_DEG,
-     * and a contact is confirmed after CONTACT_BLOCKED_S of no progress once the stroke has made progress (before:
-     * the 0.3 s rule). TODO(robot tune)
-     */
-    public static final double STROKE_KP_IN = 0.15, STROKE_MIN_POWER = 0.10, STROKE_TOL_DEG = 3.0;
-    public static final double CONTACT_BLOCKED_S = 0.2, STROKE_TOL_IN = 0.25;
-    /**
-     * review 1: forward travel along the stroke that arms the short contact timer, and a stall more than
-     * STALL_SHORT_IN short of the planned contact = a failed stroke (back off, logged), never a contact. TODO(robot tune)
-     */
-    public static final double STROKE_ARM_IN = 0.3, STALL_SHORT_IN = 1.5;
     /** the back-off ends after this even if not arrived */
     public static final double BACK_OFF_TIMEOUT_S = 1.5;
     /** the robot must be still within this after the start (else refused) */
@@ -250,9 +235,6 @@ public final class FlowerCollect {
         packed = false;
         deployT = Double.NaN;
         poseLostSince = Double.NaN;
-        lastInAlong = Double.NaN;
-        tailUntil = Double.NEGATIVE_INFINITY;
-        stalledShort = 0;
         go(State.SETTLE, t);
         return null;
     }
@@ -262,23 +244,14 @@ public final class FlowerCollect {
      * the FLOWER (or still on the station swinging down): scoop UP; near it: CLEAR_WAIT with the scoop limp.
      */
     public void cancel(double t, String why) {
-        cancel(t, why, false);
-    }
-
-    /**
-     * @param keepFeed 11 Dec: a NORMAL stop (TeleOp X): the collector + indexer keep running (limp-wait, lift, tail);
-     *                 false (B, a stick takeover, an AUTO fault): off at once
-     */
-    public void cancel(double t, String why, boolean keepFeed) {
         if (!active() || state == State.STOW || state == State.CLEAR_WAIT || state == State.STOW_SETTLE) {
             if (state == State.CLEAR_WAIT || state == State.STOW_SETTLE) {
                 external = true;                             // e.g. an AUTO fault after a pose loss: no more back-off
             }
-            feedOff |= !keepFeed;                            // a fault / B also ends a running tail at once
             return;
         }
         endReason = why;
-        feedOff |= !keepFeed;
+        feedOff = true;
         external = true;
         if (state == State.SETTLE) {
             go(State.DONE, t);                               // the scoop never went down
@@ -287,19 +260,13 @@ public final class FlowerCollect {
         } else if (clear(lastPose)) {
             go(State.STOW_SETTLE, t);
         } else {
-            limp(t, keepFeed);
+            limp(t);
         }
     }
 
     /** TeleOp B / X again while CLEAR_WAIT: the driver says it is clear - stow now */
     public void forceStow(double t) {
-        forceStow(t, true);
-    }
-
-    /** @param keepFeed review 2: false (B) = the collector + indexer stop BEFORE the lift request */
-    public void forceStow(double t, boolean keepFeed) {
         if (state == State.CLEAR_WAIT) {
-            feedOff |= !keepFeed;
             endReason = endReason + "; lifted by the driver";
             forced = true;                                   // review 3: still through STOW_SETTLE (wheels 0, still)
             go(State.STOW_SETTLE, t);
@@ -307,12 +274,7 @@ public final class FlowerCollect {
     }
 
     private void limp(double t) {
-        limp(t, false);
-    }
-
-    /** @param keepFeed a NORMAL stop (TeleOp X, the manual cap / 4 balls): the collector + indexer keep running */
-    private void limp(double t, boolean keepFeed) {
-        feedOff |= !keepFeed;
+        feedOff = true;
         stopPose = stopPose == null ? lastPose : stopPose;   // "backed away" counts from the FIRST stop
         limpNotSent = true;
         go(State.CLEAR_WAIT, t);
@@ -424,7 +386,7 @@ public final class FlowerCollect {
                 if (wiggle) {
                     go(State.BACK_OFF, t);
                 } else {
-                    limp(t, true);                           // manual cap / 4 balls: a normal end, feed on
+                    limp(t);
                 }
             }
         }
@@ -458,13 +420,6 @@ public final class FlowerCollect {
             case WIGGLE_BACK:
             case WIGGLE_IN:
                 if (move(o, t, in, target, MOVE_TIMEOUT_S)) {
-                    if (stalledShort > 0) {
-                        // review 1: not a contact - end the collect through the normal back-off (logged)
-                        endReason = String.format(Locale.US, "stroke stalled %.1f in short of the contact", stalledShort);
-                        stalledShort = 0;
-                        go(State.BACK_OFF, t);
-                        break;
-                    }
                     target++;
                     go(target == targets().length - 1 ? State.DWELL
                             : target % 2 == 1 ? State.WIGGLE_BACK : State.WIGGLE_IN, t);
@@ -482,7 +437,7 @@ public final class FlowerCollect {
                 break;                                       // the driver drives
             case BACK_OFF:
                 if (move(o, t, in, targets().length - 1, BACK_OFF_TIMEOUT_S)) {
-                    // 11 Dec coach: the collector + indexer keep running through the settle, the lift and the tail
+                    feedOff = true;
                     if (clear(in.pose)) {
                         go(State.STOW_SETTLE, t);
                     } else {
@@ -521,7 +476,6 @@ public final class FlowerCollect {
                     o.scoop = ScoopControl.Cmd.STOW;
                     stowNotSent = false;
                     deployT = Double.NaN;
-                    tailUntil = t + COLLECT_TAIL_S;
                 } else if ((!forced && (in.pose == null || !clear(in.pose))) || t - stateT >= STILL_WAIT_S) {
                     forced = false;
                     limp(t);
@@ -533,7 +487,6 @@ public final class FlowerCollect {
                     o.scoop = ScoopControl.Cmd.STOW;
                     stowNotSent = false;
                     deployT = Double.NaN;
-                    tailUntil = t + COLLECT_TAIL_S;
                 }
                 if (t - stateT >= STOW_WAIT_S) {
                     go(State.DONE, t);
@@ -542,22 +495,8 @@ public final class FlowerCollect {
             default:
                 break;
         }
-        // 11 Dec coach ("going back from the FLOWER the collector stops, that misses balls"): after a NORMAL end the
-        // collector + indexer (store, gate locked) also run through CLEAR_WAIT, the settle, the lift and COLLECT_TAIL_S
-        // after the STOW command; any fault / jam / B / AUTO fault set feedOff (off at once)
         boolean feed = !feedOff && (state == State.IN || state == State.WIGGLE_BACK || state == State.WIGGLE_IN
-                || state == State.DWELL || state == State.HOLD || state == State.BACK_OFF
-                || state == State.CLEAR_WAIT || state == State.STOW_SETTLE || state == State.STOW
-                || (state == State.DONE && t < tailUntil));
-        if (feed && state == State.CLEAR_WAIT && t - stateT >= FEED_CLEAR_WAIT_MAX_S) {
-            feedOff = true;                                  // review 2: never runs on and on while it waits
-            feed = false;
-        }
-        if (feed && (in.rollerJam || in.indexerJam)) {
-            feedOff = true;                                  // the tail / limp-wait part: off at once
-            feed = false;
-            fault = (in.rollerJam ? "COLLECTOR" : "INDEXER") + " JAM (stall guard)";
-        }
+                || state == State.DWELL || state == State.HOLD || state == State.BACK_OFF);
         o.rollers = feed ? COLLECTOR_POWER : 0;
         o.indexer = packRule(t, feed ? STORE_POWER : 0, in.idxVel, feed);
         if (o.drive == null) {
@@ -567,24 +506,6 @@ public final class FlowerCollect {
     }
 
     private boolean stowNotSent = false;
-    /** the feed tail after a normal stow runs until this (s) */
-    private double tailUntil = Double.NEGATIVE_INFINITY;
-
-    /** TODO(robot tune): the collector + indexer keep running this long after the STOW command (11 Dec coach) */
-    public static final double COLLECT_TAIL_S = 1.5;
-    /** review 2: in CLEAR_WAIT (scoop limp, waiting to be clear) the feed stops after this, whatever the lift does */
-    public static final double FEED_CLEAR_WAIT_MAX_S = 1.5;
-
-    /** the collector + indexer still run after the collect ended (the tail) */
-    public boolean tailActive(double t) {
-        return state == State.DONE && !feedOff && t < tailUntil;
-    }
-
-    /** AUTO fault / the 28 s cut: the tail (and any feed) off at once */
-    public void stopTail() {
-        feedOff = true;
-        tailUntil = Double.NEGATIVE_INFINITY;
-    }
 
     /** null = keep collecting; else why it ends now */
     private String endCheck(double t, Inputs in) {
@@ -611,19 +532,12 @@ public final class FlowerCollect {
             return false;
         }
         double[] tgt = targets()[i].clone();
-        boolean contact = contactTarget(i), stroke = i < targets().length - 1;
+        boolean contact = contactTarget(i);
         if (i == targets().length - 1) {
             tgt[0] -= poseErr;                               // review 4: back off past the pose uncertainty
-        } else if (!contact && !Double.isNaN(lastInAlong)) {
-            // 11 Dec log: the back stroke is WIGGLE_BACK_IN from where the stop face really stopped the robot (not
-            // from the planned contact: 1.75 in instead of 2, and 0.1 in when the face was 0.9 in short)
-            tgt[0] = Math.min(tgt[0], lastInAlong - WIGGLE_BACK_IN);
         }
         AutoField.Pose goal = FlowerPlan.offset(anchor, tgt[0], tgt[1]);
-        double[] p = stroke
-                ? CreepDrive.powers(in.pose, goal, contact ? CONTACT_TOL_IN : STROKE_TOL_IN, STROKE_KP_IN, STROKE_MIN_POWER,
-                STROKE_TOL_DEG)
-                : CreepDrive.powers(in.pose, goal, TOL_IN);
+        double[] p = CreepDrive.powers(in.pose, goal, contact ? CONTACT_TOL_IN : TOL_IN);
         // blocked (e.g. the stop face on the FLOWER): no progress for BLOCKED_S = done - the hub's speed control would
         // otherwise push harder and harder
         double err = in.pose.distanceTo(goal)
@@ -632,23 +546,10 @@ public final class FlowerCollect {
             bestErr = err;
             bestT = t;
         }
-        // review 1: the short contact timer is armed only by real FORWARD travel along the stroke (a heading correction
-        // with no travel, or a reversal at the stroke start, never counts)
-        double alongNow = along(anchor, in.pose);
-        if (Double.isNaN(moveStartAlong)) {
-            moveStartAlong = alongNow;
-        }
-        boolean travelled = contact && alongNow - moveStartAlong >= STROKE_ARM_IN;
-        double window = travelled ? CONTACT_BLOCKED_S : BLOCKED_S;
-        boolean blocked = t - bestT >= window, timeout = t - stateT >= timeoutS;
+        boolean blocked = t - bestT >= BLOCKED_S, timeout = t - stateT >= timeoutS;
         if (p == null || timeout || blocked) {
             if (contact) {
-                lastInAlong = alongNow;
-                double shortBy = FlowerPlan.APPROACH_TO_CONTACT_IN - alongNow;
-                if (blocked && p != null && shortBy > STALL_SHORT_IN) {
-                    noContacts++;                            // review 1: a stall well short = a failed stroke
-                    stalledShort = shortBy;
-                } else if (blocked && p != null) {
+                if (blocked && p != null) {
                     contacts++;                              // the stop face stopped it
                 } else {
                     noContacts++;                            // past the planned contact / timed out: no stop face
@@ -661,13 +562,10 @@ public final class FlowerCollect {
         return false;
     }
 
-    private double bestErr = Double.NaN, bestT = 0, lastInAlong = Double.NaN, moveStartAlong = Double.NaN;
-    /** > 0 = the last contact stroke stalled this far short of the planned contact (in) */
-    private double stalledShort = 0;
+    private double bestErr = Double.NaN, bestT = 0;
 
     private void go(State s, double t) {
         bestErr = Double.NaN;
-        moveStartAlong = Double.NaN;
         if (s == State.STOW && state != State.STOW) {
             stowNotSent = true;
         }
@@ -799,20 +697,14 @@ public final class FlowerCollect {
 
         /** @param tolIn the along-track arrival tolerance (in) */
         public static double[] powers(AutoField.Pose now, AutoField.Pose goal, double tolIn) {
-            return powers(now, goal, tolIn, KP_IN, MIN_POWER, TOL_DEG);
-        }
-
-        /** the strokes: along-track gain / least power, and the heading tolerance that still counts as arrived */
-        public static double[] powers(AutoField.Pose now, AutoField.Pose goal, double tolIn, double kpIn,
-                                      double minIn, double tolDeg) {
             double h = Math.toRadians(now.headingDeg), c = Math.cos(h), s = Math.sin(h);
             double dx = goal.x - now.x, dy = goal.y - now.y;
             double eF = dx * c + dy * s, eL = -dx * s + dy * c;
             double eH = AutoField.normalizeDeg(goal.headingDeg - now.headingDeg);
-            if (Math.abs(eF) <= tolIn && Math.abs(eL) <= 2 * TOL_IN && Math.abs(eH) <= tolDeg) {
+            if (Math.abs(eF) <= tolIn && Math.abs(eL) <= 2 * TOL_IN && Math.abs(eH) <= TOL_DEG) {
                 return null;
             }
-            double f = axis(eF, kpIn, tolIn, CREEP_POWER, minIn);
+            double f = axis(eF, KP_IN, tolIn, CREEP_POWER);
             double l = axis(eL, KP_IN, 2 * TOL_IN, CREEP_POWER);
             double w = axis(eH, KP_DEG, TOL_DEG, TURN_POWER_MAX);
             double[] p = MecanumMix.mix(f, l, w);
@@ -829,14 +721,10 @@ public final class FlowerCollect {
         }
 
         static double axis(double err, double kp, double tol, double cap) {
-            return axis(err, kp, tol, cap, MIN_POWER);
-        }
-
-        static double axis(double err, double kp, double tol, double cap, double min) {
             if (Math.abs(err) <= tol) {
                 return 0;
             }
-            double p = Math.min(cap, Math.max(min, Math.abs(kp * err)));
+            double p = Math.min(cap, Math.max(MIN_POWER, Math.abs(kp * err)));
             return Math.signum(err) * p;
         }
     }

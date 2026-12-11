@@ -22,7 +22,7 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
 import org.firstinspires.ftc.teamcode.lr1.teleop.TeleOpConfig;
 
 /**
- * "LR1 COLLECT FLOWER + PARK" (11 Dec): the robot starts EMPTY (no balls placed around it), our alliance-wall
+ * "LR1 COLLECT FLOWER + PARK" (11 Dec): LEAVE BALLS start (preloads on the floor, robot EMPTY), our alliance-wall
  * FLOWER collected with the scoop DOWN + collector + indexer (store), then the PARK AUTO's lane into the slot
  * ({@link FlowerAutoSequencer}, {@link FlowerCollect}, {@link FlowerPlan}). Never shoots: flywheel 0, kicker 0, gate
  * LOCKED every loop. The turret never moves. INIT (gamepad 1) as the PARK AUTOs: A / B = slot, D-pad LEFT = CELL WALL /
@@ -124,9 +124,13 @@ public abstract class LR1FlowerAutoBase extends LinearOpMode {
                     maxWait);
             telemetry.addData("Estimate", "parked by %.1f s (worst case)",
                     FlowerPlan.totalSeconds(alliance(), forWait, slot, wait));
-            telemetry.addLine("ROBOT STARTS EMPTY: it collects at the FLOWER - place NO balls around it");
-            telemetry.addData("Back-off", "%.0f in straight off the start wall, then to the FLOWER",
-                    start == AutoField.Start.CELL_WALL ? FlowerPlan.BACK_OFF_CELL_IN : FlowerPlan.BACK_OFF_ALLIANCE_IN);
+            telemetry.addLine("!! ROBOT EMPTY: all 4 preloads on the floor (it collects 4 at the FLOWER)");
+            for (String l : ParkPlan.LEAVE_BALLS_SETUP) {
+                telemetry.addLine(l);
+            }
+            if (start == AutoField.Start.ALLIANCE_WALL) {
+                telemetry.addLine("ALLIANCE WALL start: it backs 24 in off the wall before moving toward the FLOWER");
+            }
             telemetry.addLine("Scoop: commanded UP right after PLAY (no drive for 0.6 s); nothing moves in INIT");
             telemetry.addData("Turret", turret.zeroCarried() ? "zero carried (HOLD X 1 s to re-zero)"
                     : turret.zeroed() ? "zeroed on the mark" : "turn it onto the mark, HOLD X 1 s (for the TeleOp)");
@@ -159,7 +163,7 @@ public abstract class LR1FlowerAutoBase extends LinearOpMode {
             follower.setPose(pedro(startPose));
         }
         log = new CsvLog("flower", "t", "phase", "step", "x", "y", "headingDeg", "busy", "health", "rollers",
-                "indexer", "idxVel", "scoop", "drive0", "note", "rollerCmd", "rollerAmps", "rollerVel", "rollerGuard");
+                "indexer", "idxVel", "scoop", "drive0", "note");
         String fault = null;
         boolean cutDone = false, pedroRan = false;   // review 1: no Pedro before the scoop is up
         int loop = 0;
@@ -244,7 +248,7 @@ public abstract class LR1FlowerAutoBase extends LinearOpMode {
             log.row(t, seq.phase(), seq.step().replace(',', ';'), shown.x, shown.y, shown.headingDeg, busy,
                     health == null ? "" : health, rollers.lastOut(), indexer.lastOut(), indexer.vel(),
                     o == null ? "" : o.scoop, o == null || o.drive == null ? 0 : o.drive[0],
-                    seq.note().replace(',', ';'), rolCmd, rollers.lastAmps(), rollers.vel(), rollers.guard.state());
+                    seq.note().replace(',', ';'));
             if (loop % 4 == 0) {
                 telemetry.addData("Step", seq.step());
                 if (!seq.note().isEmpty()) {

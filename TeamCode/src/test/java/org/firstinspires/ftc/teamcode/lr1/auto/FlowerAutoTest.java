@@ -17,7 +17,7 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.List;
 
-/** "LR1 AUTO COLLECT FLOWER + PARK": route footprint, back-off, partner, 30 s budget, and a full software sim */
+/** "LR1 AUTO COLLECT FLOWER + PARK": route footprint, preloads, partner, 30 s budget, and a full software sim */
 public class FlowerAutoTest {
     private static final double DT = 0.02;
     private static final AutoField.Alliance[] ALL = AutoField.Alliance.values();
@@ -56,53 +56,28 @@ public class FlowerAutoTest {
         }
     }
 
-    /**
-     * null = the straight back-off of {@code back} in and every approach leg after it are clear (walls, whole HIVE,
-     * FLOWERs, a partner on the ALLIANCE-wall start >= 1 in when we use the CELL wall), both alliances; with
-     * {@code spin} the robot can also turn in place to ANY heading at the end of the back-off.
-     */
-    static String backOffProblem(AutoField.Start s, double back, boolean spin) {
-        for (AutoField.Alliance a : ALL) {
-            AutoField.Pose partner = ParkPlan.start(a, AutoField.Start.ALLIANCE_WALL);
-            AutoField.Pose p = ParkPlan.start(a, s);
-            List<AutoField.Pose> legs = FlowerPlan.approachLegs(a, s, back);
-            for (int i = 0; i < legs.size(); i++) {
-                String why = FlowerPlan.sweptProblem(p, legs.get(i), i == 0 ? -0.01 : FlowerPlan.WALL_GAP_IN,
-                        i == legs.size() - 1 ? FlowerPlan.flower(a) : null);
-                if (why != null) {
-                    return a + " leg " + i + " " + why;
-                }
-                if (s == AutoField.Start.CELL_WALL && minGapToBox(p, legs.get(i), partner) < 1.0) {
-                    return a + " leg " + i + " partner";
-                }
-                p = legs.get(i);
-            }
-            AutoField.Pose b = legs.get(0);
-            for (double h = 0; spin && h < 360; h += 5) {
-                AutoField.Pose q = new AutoField.Pose(b.x, b.y, h);
-                String why = FlowerPlan.problem(q, null);
-                if (why != null) {
-                    return a + " spin " + h + " " + why;
-                }
-                if (s == AutoField.Start.CELL_WALL && minGapToBox(q, q, partner) < 1.0) {
-                    return a + " spin " + h + " partner";
-                }
-            }
-        }
-        return null;
-    }
-
-    /** 11 Dec coach (no balls around the robot): the back-off is the smallest clear whole inch (incl. turning in
-     *  place to any heading at its end) + 1 in margin - everything inside the margin is clear too */
+    /** LEAVE BALLS preloads (touching a robot side at the start) are never touched after the straight back-off */
     @Test
-    public void theBackOffIsTheSmallestClearOnePlusMargin() {
-        for (AutoField.Start s : AutoField.Start.values()) {
-            double back = s == AutoField.Start.CELL_WALL ? FlowerPlan.BACK_OFF_CELL_IN : FlowerPlan.BACK_OFF_ALLIANCE_IN;
-            for (double b = back - 1; b <= back + 1e-9; b += 0.25) {
-                assertNull(s + " " + b, backOffProblem(s, b, true));
+    public void theRouteNeverTouchesTheLeftPreloads() {
+        for (AutoField.Alliance a : ALL) {
+            for (AutoField.Start s : AutoField.Start.values()) {
+                AutoField.Pose st = ParkPlan.start(a, s);
+                List<double[]> balls = preloads(st);
+                List<AutoField.Pose> legs = FlowerPlan.approachLegs(a, s);
+                AutoField.Pose p = legs.get(0);
+                List<AutoField.Pose> route = new ArrayList<>(legs.subList(1, legs.size()));
+                List<AutoField.Pose> wiggle = new ArrayList<>();
+                for (double[] tg : FlowerCollect.targets()) {
+                    wiggle.add(FlowerPlan.offset(FlowerPlan.approach(a), tg[0], tg[1]));
+                }
+                route.addAll(wiggle);
+                route.addAll(FlowerPlan.parkLegs(a, AutoField.Slot.A));
+                for (AutoField.Pose q : route) {
+                    String hit = sweepHits(p, q, balls, 0.5);
+                    assertNull(a + " " + s + " to " + q + ": " + hit, hit);
+                    p = q;
+                }
             }
-            assertTrue(s + " " + (back - 2) + " in should not be clear", backOffProblem(s, back - 2, true) != null);
-            assertEquals(2, FlowerPlan.approachLegs(AutoField.Alliance.RED, s).size());   // back-off, then the station
         }
     }
 
@@ -162,8 +137,6 @@ public class FlowerAutoTest {
         double t = 0, collectOn = 0, doneAt = Double.NaN;
         int deploys = 0, stows = 0, pwmOffs = 0;
         boolean startStow = false;
-        /** 11 Dec: the collector running during PARK (s) and the last time it ran */
-        double parkFeedS = 0, lastFeedT = Double.NaN;
         boolean pedroOn = true, lostFrom = false;
         double loseAt = Double.NaN, loseUntil = Double.POSITIVE_INFINITY;
         /** after the dropout the localizer reports this instead of the real pose (a rebooted Pinpoint) */
@@ -231,16 +204,6 @@ public class FlowerAutoTest {
                 }
                 if (o.rollers > 0) {
                     collectOn += DT;
-                    lastFeedT = t;
-                    if (seq.phase() == FlowerAutoSequencer.Phase.PARK) {
-                        parkFeedS += DT;
-                    }
-                }
-                if (o.rollers > 0 && seq.phase() == FlowerAutoSequencer.Phase.FAULT) {
-                    problems.add(t + ": collector on in FAULT");
-                }
-                if (o.rollers > 0 && t >= ParkSequencer.DRIVE_CUT_S) {
-                    problems.add(t + ": collector on after the 28 s cut");
                 }
                 if (o.indexer > FlowerCollect.STORE_POWER + 1e-9 || o.indexer < 0) {
                     problems.add(t + ": indexer " + o.indexer);
@@ -486,29 +449,41 @@ public class FlowerAutoTest {
         assertTrue(sim.problems.toString(), sim.problems.isEmpty());
     }
 
-    /** 11 Dec coach: the collector + indexer keep running into the first PARK leg (COLLECT_TAIL_S after the STOW),
-     *  then stop; a fault in the tail stops them at once */
-    @Test
-    public void theCollectorTailRunsIntoTheParkLeg() {
-        Sim sim = new Sim(AutoField.Alliance.RED, AutoField.Start.ALLIANCE_WALL, AutoField.Slot.A, 0);
-        sim.run(30);
-        assertEquals(FlowerAutoSequencer.Phase.DONE, sim.seq.phase());
-        assertTrue("park feed " + sim.parkFeedS, sim.parkFeedS > 0.3);
-        assertTrue(sim.lastFeedT < sim.doneAt);
-        assertTrue(sim.problems.toString(), sim.problems.isEmpty());
+    // ---------------- helpers ----------------
 
-        Sim f = new Sim(AutoField.Alliance.RED, AutoField.Start.ALLIANCE_WALL, AutoField.Slot.A, 0);
-        while (!(f.seq.phase() == FlowerAutoSequencer.Phase.PARK && f.seq.collect().tailActive(f.t)) && f.t < 20) {
-            f.run(f.t + DT / 2);
+    /** POLLEN touching each robot side at the start, every 1 in along the side */
+    static List<double[]> preloads(AutoField.Pose st) {
+        List<double[]> out = new ArrayList<>();
+        double h = Math.toRadians(st.headingDeg), c = Math.cos(h), sn = Math.sin(h);
+        double r = FlowerPlan.POLLEN_R_IN;
+        for (int side = -1; side <= 1; side += 2) {
+            for (double u = -FlowerPlan.REAR_IN; u <= FlowerPlan.FRONT_IN; u += 1.0) {
+                double v = side * (FlowerPlan.HALF_W_IN + r);
+                double bx = st.x + u * c - v * sn, by = st.y + u * sn + v * c;
+                if (Math.abs(bx) <= FieldMap.FIELD_HALF_IN - r && Math.abs(by) <= FieldMap.FIELD_HALF_IN - r) {
+                    out.add(new double[]{bx, by});
+                }
+            }
         }
-        assertEquals(FlowerAutoSequencer.Phase.PARK, f.seq.phase());
-        f.loseAt = f.t;                                      // a localization loss on the PARK leg: FAULT
-        f.run(30);
-        assertEquals(FlowerAutoSequencer.Phase.FAULT, f.seq.phase());
-        assertTrue(f.problems.toString(), f.problems.isEmpty());   // incl. "collector on in FAULT"
+        return out;
     }
 
-    // ---------------- helpers ----------------
+    /** null = the swept body keeps {@code gap} from every ball */
+    static String sweepHits(AutoField.Pose from, AutoField.Pose to, List<double[]> balls, double gap) {
+        double h0 = from.headingDeg, h1 = FlowerPlan.endHeadingDeg(h0, to.headingDeg);
+        int n = (int) Math.ceil(Math.max(from.distanceTo(to) / 0.25, Math.abs(h1 - h0))) + 1;
+        for (int k = 0; k <= n; k++) {
+            double t = (double) k / n, x = from.x + (to.x - from.x) * t, y = from.y + (to.y - from.y) * t;
+            double h = Math.toRadians(h0 + (h1 - h0) * t);
+            for (double[] b : balls) {
+                if (FlowerPlan.distanceToBody(x, y, Math.cos(h), Math.sin(h), b[0], b[1])
+                        < FlowerPlan.POLLEN_R_IN + gap) {
+                    return String.format("ball at (%.1f, %.1f) from (%.1f, %.1f)", b[0], b[1], x, y);
+                }
+            }
+        }
+        return null;
+    }
 
     /** smallest gap from our swept body to a partner robot (same footprint) at {@code partner} */
     static double minGapToBox(AutoField.Pose from, AutoField.Pose to, AutoField.Pose partner) {

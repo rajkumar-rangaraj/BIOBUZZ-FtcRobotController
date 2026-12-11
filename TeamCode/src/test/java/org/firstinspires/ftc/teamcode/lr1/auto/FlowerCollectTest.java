@@ -90,9 +90,7 @@ public class FlowerCollectTest {
             FlowerCollect.State s = fc.state();
             boolean swing = s == FlowerCollect.State.DEPLOY || s == FlowerCollect.State.STOW
                     || s == FlowerCollect.State.SETTLE;
-            // 11 Dec coach: the feed keeps running through the LIFT (STOW) after a normal end; never while going DOWN
-            boolean down = s == FlowerCollect.State.DEPLOY || s == FlowerCollect.State.SETTLE;
-            if (down && (o.rollers != 0 || o.indexer != 0)) {
+            if (swing && (o.rollers != 0 || o.indexer != 0)) {
                 problems.add(t + ": feed during a scoop swing (" + s + ")");
             }
             if (swing && (o.drive == null || maxAbs(o.drive) != 0)) {
@@ -164,9 +162,8 @@ public class FlowerCollectTest {
         assertEquals(1, r.pwmOffs);
         assertEquals(LR1Config.SCOOP_PWM_OFF_S, r.pwmOffT - r.deployT, DT + 1e-9);
         assertTrue("collector ran " + r.collectOnS, r.collectOnS > 2.0);
-        int strokes = 1 + FlowerCollect.WIGGLE_CYCLES;
-        assertEquals("wiggle done, stop face " + strokes + "/" + strokes, r.fc.endReason());
-        assertEquals(strokes, r.fc.contacts());
+        assertEquals("wiggle done, stop face 4/4", r.fc.endReason());
+        assertEquals(4, r.fc.contacts());
         assertNull(r.fc.fault());
         assertTrue("back at the deploy station: " + r.sim.pose(), r.sim.pose().distanceTo(station()) < 1.0);
         assertTrue("whole collect " + r.t, r.t <= FlowerCollect.maxSeconds());
@@ -193,11 +190,9 @@ public class FlowerCollectTest {
         assertTrue(maxIn <= FlowerPlan.APPROACH_TO_CONTACT_IN + FlowerCollect.CONTACT_OVERREACH_IN + 0.05);
         assertEquals(0, r.fc.contacts());
         assertEquals(1 + FlowerCollect.WIGGLE_CYCLES, r.fc.noContacts());
-        assertEquals("wiggle done, stop face 0/" + (1 + FlowerCollect.WIGGLE_CYCLES), r.fc.endReason());
-        if (FlowerCollect.WIGGLE_CYCLES >= 3) {                 // yaw 0 / + / - per cycle (11 Dec: 1 cycle = yaw 0 only)
-            assertTrue("yaw " + minYaw + ".." + maxYaw, maxYaw > FlowerCollect.WIGGLE_YAW_DEG - 2
-                    && minYaw < -FlowerCollect.WIGGLE_YAW_DEG + 2);
-        }
+        assertEquals("wiggle done, stop face 0/4", r.fc.endReason());
+        assertTrue("yaw " + minYaw + ".." + maxYaw, maxYaw > FlowerCollect.WIGGLE_YAW_DEG - 2
+                && minYaw < -FlowerCollect.WIGGLE_YAW_DEG + 2);
         assertTrue(maxYaw < FlowerCollect.WIGGLE_YAW_DEG + 2 && minYaw > -FlowerCollect.WIGGLE_YAW_DEG - 2);
     }
 
@@ -240,12 +235,8 @@ public class FlowerCollectTest {
                 backOffAt = r.t - DT;
             }
         }
-        // 11 Dec: with 1 wiggle cycle every stroke timing out (3 x 1.5 s + dwell) ends before the 6 s cap
-        if (r.fc.endReason().startsWith("time cap")) {
-            assertEquals(FlowerCollect.COLLECT_MAX_S, backOffAt - collectStart, 2 * DT + 1e-9);
-        } else {
-            assertTrue(r.fc.endReason(), backOffAt - collectStart <= FlowerCollect.COLLECT_MAX_S + 2 * DT);
-        }
+        assertTrue(r.fc.endReason(), r.fc.endReason().startsWith("time cap"));
+        assertEquals(FlowerCollect.COLLECT_MAX_S, backOffAt - collectStart, 2 * DT + 1e-9);
         assertEquals(FlowerCollect.State.DONE, r.fc.state());
         assertTrue(r.problems.toString(), r.problems.isEmpty());
         assertTrue("whole collect " + r.t, r.t <= FlowerCollect.maxSeconds() + DT);
@@ -254,13 +245,13 @@ public class FlowerCollectTest {
     @Test
     public void deadlineAndFourBallsEndTheCollectEarly() {
         Run r = new Run(station(), Double.NaN);
-        r.in.deadline = 1.0;                                 // 11 Dec strokes are faster: a deadline during IN
+        r.in.deadline = 2.5;
         r.fc.startAuto(0);
         while (r.fc.state() != FlowerCollect.State.BACK_OFF && r.t < 10) {
             r.step();
         }
         assertEquals("AUTO deadline", r.fc.endReason());
-        assertEquals(1.0, r.t, 2 * DT + 1e-9);
+        assertEquals(2.5, r.t, 2 * DT + 1e-9);
 
         Run b = new Run(station(), Double.NaN);
         b.fc.startAuto(0);
@@ -391,134 +382,6 @@ public class FlowerCollectTest {
         assertTrue("lifted at " + stowAt + " while coasting until " + r.coastUntil, stowAt > r.coastUntil);
         assertEquals(1, r.stows);
         assertTrue(r.problems.toString(), r.problems.isEmpty());
-    }
-
-    /**
-     * 11 Dec robot log flower_131435: WIGGLE_BACK took 1.03 s and WIGGLE_IN 0.90 s (P 0.05 / in crawled at 1-3 in/s
-     * near the targets, the back stroke waited for the heading drift to get back inside 1.5 deg, the contact for 0.3 s).
-     * Stop face 0.25 in short (as on the robot), a 2.5 deg drift, the robot moving only 50 % of the command (drag
-     * backing out of the FLOWER): each stroke ends promptly, the back stroke is 2 in from where the face stopped it
-     */
-    @Test
-    public void theStrokesEndPromptly() {
-        for (double face : new double[]{-0.25, -0.9}) {
-            Run r = new Run(station(), FlowerPlan.APPROACH_TO_CONTACT_IN + face);
-            r.speedScale = 0.5;
-            r.fc.startAuto(0);
-            FlowerCollect.State last = r.fc.state();
-            double since = 0, contactAt = Double.NaN;
-            java.util.Map<FlowerCollect.State, Double> took = new java.util.EnumMap<>(FlowerCollect.State.class);
-            while (r.t < 15 && r.fc.state() != FlowerCollect.State.DONE) {
-                r.step();
-                FlowerCollect.State s = r.fc.state();
-                if (s != last) {
-                    took.put(last, r.t - since);
-                    since = r.t;
-                    if (last == FlowerCollect.State.IN) {
-                        contactAt = FlowerCollect.along(station(), r.sim.pose());
-                        r.sim.hDeg += 2.5;                   // the heading drift seen in the log
-                    }
-                    if (last == FlowerCollect.State.WIGGLE_BACK) {
-                        double stroke = contactAt - FlowerCollect.along(station(), r.sim.pose());
-                        assertEquals("face " + face + " back stroke", FlowerCollect.WIGGLE_BACK_IN, stroke, 0.35);
-                    }
-                    last = s;
-                }
-            }
-            assertTrue("face " + face + " back " + took, took.get(FlowerCollect.State.WIGGLE_BACK) <= 0.6);
-            assertTrue("face " + face + " in " + took, took.get(FlowerCollect.State.WIGGLE_IN) <= 0.7);
-            assertEquals(2, r.fc.contacts());
-            assertTrue(r.problems.toString(), r.problems.isEmpty());
-        }
-    }
-
-    /** review 1 (GPT): a heading correction with no forward travel is no contact; a stroke stalling 3 in short is a
-     *  failed stroke - both end the collect through the normal back-off, logged */
-    @Test
-    public void aStallShortOfTheContactIsAFailedStrokeNotAContact() {
-        for (double face : new double[]{0.05, FlowerPlan.APPROACH_TO_CONTACT_IN - 3.0}) {
-            Run r = new Run(station(), face);
-            r.fc.startAuto(0);
-            boolean rotated = false;
-            while (r.t < 15 && r.fc.state() != FlowerCollect.State.DONE) {
-                r.step();
-                if (!rotated && r.fc.state() == FlowerCollect.State.IN) {
-                    r.sim.hDeg += 3.0;                       // a heading correction to make
-                    rotated = true;
-                }
-                assertTrue(r.fc.state() != FlowerCollect.State.WIGGLE_BACK);
-            }
-            assertEquals(FlowerCollect.State.DONE, r.fc.state());
-            assertEquals("face " + face, 0, r.fc.contacts());
-            assertTrue(r.fc.endReason(), r.fc.endReason().startsWith("stroke stalled"));
-            assertEquals(1, r.stows);
-            assertTrue(r.problems.toString(), r.problems.isEmpty());
-        }
-    }
-
-    /** 11 Dec coach: after a normal end the collector + indexer (store) run through the settle, the lift and
-     *  COLLECT_TAIL_S after the STOW command, then stop; a jam in the tail or a cancel stops them at once */
-    @Test
-    public void theCollectorRunsThroughTheLiftAndTheTail() {
-        Run r = new Run(station(), FlowerPlan.APPROACH_TO_CONTACT_IN - 0.25);
-        r.fc.startAuto(0);
-        double stowAt = Double.NaN, lastOn = Double.NaN;
-        boolean onInSettle = false, onInStow = false;
-        while (r.t < 15) {
-            FlowerCollect.Out o = r.step();
-            if (o.scoop == ScoopControl.Cmd.STOW) {
-                stowAt = r.t - DT;
-            }
-            onInSettle |= r.fc.state() == FlowerCollect.State.STOW_SETTLE && o.rollers == FlowerCollect.COLLECTOR_POWER;
-            onInStow |= r.fc.state() == FlowerCollect.State.STOW && o.rollers == FlowerCollect.COLLECTOR_POWER;
-            assertTrue(o.indexer <= FlowerCollect.STORE_POWER + 1e-9 && o.kicker == 0 && o.gateLocked);
-            if (o.rollers > 0) {
-                lastOn = r.t - DT;
-            }
-        }
-        assertTrue(onInSettle && onInStow);
-        assertEquals(FlowerCollect.COLLECT_TAIL_S, lastOn - stowAt, 2 * DT);
-        assertFalse(r.fc.tailActive(r.t));
-        assertTrue(r.problems.toString(), r.problems.isEmpty());
-
-        for (int k = 0; k < 2; k++) {                        // a jam in the tail / a B (cancel) in the tail
-            Run j = new Run(station(), FlowerPlan.APPROACH_TO_CONTACT_IN - 0.25);
-            j.fc.startAuto(0);
-            while (j.t < 15 && !j.fc.tailActive(j.t)) {
-                j.step();
-            }
-            assertTrue(j.fc.tailActive(j.t));
-            if (k == 0) {
-                j.in.rollerJam = true;
-            } else {
-                j.fc.cancel(j.t, "B");
-            }
-            FlowerCollect.Out o = j.step();
-            assertEquals(0, o.rollers, 0);
-            assertEquals(0, o.indexer, 0);
-            assertFalse(j.fc.tailActive(j.t));
-        }
-    }
-
-    /** review 2 (GPT): the manual cap enters CLEAR_WAIT with the feed on - it stops FEED_CLEAR_WAIT_MAX_S later even
-     *  if the scoop never lifts (60 s) */
-    @Test
-    public void theFeedInClearWaitIsBounded() {
-        Run r = new Run(station(), Double.NaN);
-        r.fc.startManual(0);
-        while (r.fc.state() != FlowerCollect.State.CLEAR_WAIT && r.t < 30) {
-            r.step();
-        }
-        double enter = r.t - DT, lastOn = Double.NaN;
-        while (r.t < 60) {
-            FlowerCollect.Out o = r.step();
-            if (o.rollers > 0 || o.indexer > 0) {
-                lastOn = r.t - DT;
-            }
-        }
-        assertTrue(r.fc.clearWait());
-        assertTrue("last on " + lastOn + " entered " + enter,
-                lastOn - enter <= FlowerCollect.FEED_CLEAR_WAIT_MAX_S + DT);
     }
 
     @Test

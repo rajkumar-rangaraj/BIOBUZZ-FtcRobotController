@@ -8,8 +8,7 @@ import java.util.Locale;
 
 /**
  * Step machine of "LR1 COLLECT FLOWER + PARK" (pure Java, unit tested + simulated in FlowerAutoSimTest):
- * APPROACH (a {@link ParkSequencer} in LEAVE BALLS mode - only its order: back straight off the start wall at once
- * (the robot starts EMPTY, no balls around it), wait the INIT wait,
+ * APPROACH (a {@link ParkSequencer} in LEAVE BALLS mode: back straight off the start wall at once, wait the INIT wait,
  * then Pedro legs to our FLOWER's deploy station) -> COLLECT ({@link FlowerCollect}, the creep controller drives) ->
  * PARK (a second ParkSequencer: the PARK AUTO's lane into the slot) -> DONE.
  *
@@ -138,9 +137,7 @@ public final class FlowerAutoSequencer {
                 fail(ParkSequencer.driveRefusal(t), t);
             }
         }
-        // 11 Dec coach: after a normal stow the collector + indexer keep running COLLECT_TAIL_S (into the first PARK leg)
-        boolean feedTail = (phase == Phase.PARK || phase == Phase.NO_PARK || phase == Phase.DONE) && collect.tailActive(t);
-        if (phase == Phase.COLLECT || (phase == Phase.FAULT && collect.active()) || feedTail) {
+        if (phase == Phase.COLLECT || (phase == Phase.FAULT && collect.active())) {
             cin.pose = phase == Phase.COLLECT && healthyNow ? here : null;
             cin.still = still;
             cin.rollerJam = rollerJam;
@@ -194,11 +191,6 @@ public final class FlowerAutoSequencer {
             o.follow = null;
         }
         o.pedroDrives = (phase == Phase.APPROACH || phase == Phase.PARK) && ParkSequencer.driveRefusal(t) == null;
-        if (ParkSequencer.driveRefusal(t) != null || phase == Phase.FAULT) {
-            collect.stopTail();                              // the 28 s cut / a fault: collector + indexer off at once
-            o.rollers = 0;
-            o.indexer = 0;
-        }
         return o;
     }
 
@@ -216,7 +208,6 @@ public final class FlowerAutoSequencer {
         fault = why;
         phase = Phase.FAULT;
         collect.cancel(t, "AUTO fault: " + why);
-        collect.stopTail();                                  // collector + indexer off at once
     }
 
     public Phase phase() {
