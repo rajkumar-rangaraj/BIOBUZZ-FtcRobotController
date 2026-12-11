@@ -162,7 +162,7 @@ public abstract class LR1FlowerAutoBase extends LinearOpMode {
             follower.setPose(pedro(startPose));
         }
         log = new CsvLog("flower", "t", "phase", "step", "x", "y", "headingDeg", "busy", "health", "rollers",
-                "indexer", "idxVel", "scoop", "drive0", "note");
+                "indexer", "idxVel", "scoop", "drive0", "note", "rollerCmd", "rollerAmps", "rollerVel", "rollerGuard");
         String fault = null;
         boolean cutDone = false, pedroRan = false;   // review 1: no Pedro before the scoop is up
         int loop = 0;
@@ -247,7 +247,7 @@ public abstract class LR1FlowerAutoBase extends LinearOpMode {
             log.row(t, seq.phase(), seq.step().replace(',', ';'), shown.x, shown.y, shown.headingDeg, busy,
                     health == null ? "" : health, rollers.lastOut(), indexer.lastOut(), indexer.vel(),
                     o == null ? "" : o.scoop, o == null || o.drive == null ? 0 : o.drive[0],
-                    seq.note().replace(',', ';'));
+                    seq.note().replace(',', ';'), rolCmd, rollers.lastAmps(), rollers.vel(), rollers.guard.state());
             if (loop % 4 == 0) {
                 telemetry.addData("Step", seq.step());
                 if (seq.phase() == FlowerAutoSequencer.Phase.APPROACH && seq.earlyNote() != null

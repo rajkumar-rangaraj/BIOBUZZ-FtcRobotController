@@ -114,7 +114,8 @@ public class ScoopFlowerLogic {
                 lastButton = collect.clearWait() ? "B -> stop: SCOOP LEFT DOWN (limp) near the FLOWER - back away "
                         + "and stop (it lifts by itself) or B again = lift now" : "B -> cancel: scoop UP, all off";
             } else {
-                lastButton = "B -> nothing running";
+                collect.cancel(t, "B");                      // 11 Dec: also ends a running collector tail
+                lastButton = "B -> collector + indexer OFF";
             }
             o.rumbleMs = 150;
         } else if (xP) {
@@ -124,7 +125,7 @@ public class ScoopFlowerLogic {
                 collect.forceStow(t);
                 lastButton = "X -> scoop UP now (you said it is clear)";
             } else if (collect.active() && !collect.drives()) {
-                collect.cancel(t, "X");
+                collect.cancel(t, "X", true);                // 11 Dec: a normal stop - feed on through the lift + tail
                 lastButton = collect.clearWait() ? "X -> stop: SCOOP LEFT DOWN (limp) - back away and stop (it lifts "
                         + "by itself) or X / B again = lift now" : "X -> stop: scoop UP, all off";
             } else if (collect.active()) {
