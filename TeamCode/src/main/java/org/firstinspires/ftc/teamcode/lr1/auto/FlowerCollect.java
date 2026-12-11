@@ -45,7 +45,7 @@ import java.util.Locale;
  * The robot is held still (drive 0) whenever the scoop swings.
  */
 public final class FlowerCollect {
-    public enum State { IDLE, EARLY, SETTLE, DEPLOY, IN, WIGGLE_BACK, WIGGLE_IN, DWELL, HOLD, BACK_OFF, CLEAR_WAIT, STOW_SETTLE, STOW, DONE }
+    public enum State { IDLE, SETTLE, DEPLOY, IN, WIGGLE_BACK, WIGGLE_IN, DWELL, HOLD, BACK_OFF, CLEAR_WAIT, STOW_SETTLE, STOW, DONE }
 
     // ---------------- tuning: every value TODO(robot tune) on a practice FLOWER ----------------
 
@@ -102,7 +102,7 @@ public final class FlowerCollect {
     public static final double STROKE_KP_IN = 0.15, STROKE_MIN_POWER = 0.10, STROKE_TOL_DEG = 3.0;
     public static final double CONTACT_BLOCKED_S = 0.2, STROKE_TOL_IN = 0.25;
     /**
-     * review 1 (early deploy): forward travel along the stroke that arms the short contact timer, and a stall more than
+     * review 1: forward travel along the stroke that arms the short contact timer, and a stall more than
      * STALL_SHORT_IN short of the planned contact = a failed stroke (back off, logged), never a contact. TODO(robot tune)
      */
     public static final double STROKE_ARM_IN = 0.3, STALL_SHORT_IN = 1.5;
@@ -206,10 +206,6 @@ public final class FlowerCollect {
     private double poseErr = 0;
     /** review 5: a pose came back after a dropout (> POSE_GAP_S) during this collect */
     private boolean poseUncertain = false;
-    /** 11 Dec: deployed during the approach leg (EARLY) */
-    private boolean early = false, deployNotSent = false;
-    /** review 1: when the early swing started (deployT is only the PWM-off timer and is cleared by it) */
-    private double swingT = Double.NaN;
     /** a pose gap longer than this is a dropout (not a loop) */
     public static final double POSE_GAP_S = 0.1;
     private String fault = null, endReason = "";
@@ -255,55 +251,10 @@ public final class FlowerCollect {
         deployT = Double.NaN;
         poseLostSince = Double.NaN;
         lastInAlong = Double.NaN;
-        early = false;
-        swingT = Double.NaN;
         tailUntil = Double.NEGATIVE_INFINITY;
         stalledShort = 0;
         go(State.SETTLE, t);
         return null;
-    }
-
-    /**
-     * 11 Dec (coach): EARLY DEPLOY - the scoop goes DOWN while Pedro still drives the last approach leg (the AUTO
-     * sequencer checked the window: FlowerPlan.earlyRefusal). The drive stays Pedro's (Out.drive null), the collector
-     * + indexer stay OFF during the swing (as every scoop swing), the PWM goes off SCOOP_PWM_OFF_S after this command.
-     * {@link #arrived} then skips SETTLE / DEPLOY. A cancel before / at the arrival = limp, never a stow.
-     */
-    public String startEarly(double t) {
-        String r = start(t, true);
-        if (r != null) {
-            return r;
-        }
-        early = true;
-        deployT = t;
-        swingT = t;                                          // review 1: the swing start (deployT is the PWM timer)
-        deployNotSent = true;
-        go(State.EARLY, t);
-        return null;
-    }
-
-    /** Pedro arrived at the station after an early deploy: IN at once if the swing is over, else wait its rest */
-    public void arrived(double t, AutoField.Pose pose) {
-        if (state != State.EARLY) {
-            return;
-        }
-        anchor = pose != null ? pose : lastPose;
-        if (anchor == null) {
-            limp(t);
-            return;
-        }
-        if (t - swingT >= LR1Config.SCOOP_MOVE_S) {
-            collectT = t;
-            target = 0;
-            go(State.IN, t);
-        } else {
-            go(State.DEPLOY, swingT);                        // the swing's remaining time, drive 0
-        }
-    }
-
-    /** the scoop was deployed early (during the approach leg) */
-    public boolean early() {
-        return early;
     }
 
     /**
@@ -331,8 +282,6 @@ public final class FlowerCollect {
         external = true;
         if (state == State.SETTLE) {
             go(State.DONE, t);                               // the scoop never went down
-        } else if (state == State.EARLY || (early && state == State.DEPLOY)) {
-            limp(t);                                         // early deploy: maybe moving / not on the station
         } else if (state == State.DEPLOY) {
             go(State.STOW, t);                               // held still on the station: swing back up
         } else if (clear(lastPose)) {
@@ -483,12 +432,6 @@ public final class FlowerCollect {
         switch (state) {
             case IDLE:
             case DONE:
-                break;
-            case EARLY:
-                if (deployNotSent) {
-                    o.scoop = ScoopControl.Cmd.DEPLOY;        // Pedro keeps driving (o.drive null)
-                    deployNotSent = false;
-                }
                 break;
             case SETTLE:
                 o.drive = zero();

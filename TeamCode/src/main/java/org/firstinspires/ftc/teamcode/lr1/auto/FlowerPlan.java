@@ -156,17 +156,8 @@ public final class FlowerPlan {
      */
     public static String problem(double cx, double cy, double hDeg, double wallGap, double hiveGap, double flowerGap,
                                  FieldMap.Place own) {
-        return problem(cx, cy, hDeg, FRONT_IN, wallGap, hiveGap, flowerGap, own);
-    }
-
-    /**
-     * 11 Dec: the same with the footprint's front at {@code front} in ahead of the tracking centre (the scoop DOWN:
-     * {@link #SCOOP_LAND_REACH_IN}, the robot's width)
-     */
-    public static String problem(double cx, double cy, double hDeg, double front, double wallGap, double hiveGap,
-                                 double flowerGap, FieldMap.Place own) {
         double h = Math.toRadians(hDeg), c = Math.cos(h), sn = Math.sin(h);
-        double[] lu = {front, front, -REAR_IN, -REAR_IN}, lv = {HALF_W_IN, -HALF_W_IN, HALF_W_IN, -HALF_W_IN};
+        double[] lu = {FRONT_IN, FRONT_IN, -REAR_IN, -REAR_IN}, lv = {HALF_W_IN, -HALF_W_IN, HALF_W_IN, -HALF_W_IN};
         double[] wx = new double[4], wy = new double[4];
         for (int k = 0; k < 4; k++) {
             wx[k] = cx + lu[k] * c - lv[k] * sn;
@@ -176,7 +167,7 @@ public final class FlowerPlan {
             }
         }
         double hx = AutoField.HIVE_HALF_X_IN + hiveGap, hy = AutoField.HIVE_HALF_Y_IN + hiveGap;
-        if (overlapsBox(wx, wy, c, sn, cx, cy, -hx, hx, -hy, hy, front)) {
+        if (overlapsBox(wx, wy, c, sn, cx, cy, -hx, hx, -hy, hy)) {
             return "HIVE frame";
         }
         for (FieldMap.Place p : FieldMap.Place.values()) {
@@ -184,7 +175,7 @@ public final class FlowerPlan {
                 continue;
             }
             double gap = p == own ? OWN_FLOWER_GAP_IN : flowerGap;
-            if (distanceToBody(cx, cy, c, sn, p.x, p.y, front) < FLOWER_R_IN + gap) {
+            if (distanceToBody(cx, cy, c, sn, p.x, p.y) < FLOWER_R_IN + gap) {
                 return p.label;
             }
         }
@@ -198,26 +189,15 @@ public final class FlowerPlan {
 
     /** distance from a point to the robot body (0 inside) */
     public static double distanceToBody(double cx, double cy, double c, double sn, double px, double py) {
-        return distanceToBody(cx, cy, c, sn, px, py, FRONT_IN);
-    }
-
-    /** the same with the front at {@code front} in (the scoop DOWN) */
-    public static double distanceToBody(double cx, double cy, double c, double sn, double px, double py,
-                                        double front) {
         double dx = px - cx, dy = py - cy;
         double u = dx * c + dy * sn, v = -dx * sn + dy * c;
-        double nu = Math.max(-REAR_IN, Math.min(u, front)), nv = Math.max(-HALF_W_IN, Math.min(v, HALF_W_IN));
+        double nu = Math.max(-REAR_IN, Math.min(u, FRONT_IN)), nv = Math.max(-HALF_W_IN, Math.min(v, HALF_W_IN));
         return Math.hypot(nu - u, nv - v);
     }
 
     /** separating-axis test: the robot box (corners wx / wy, axes cos / sin h) vs an axis-aligned box; touching = clear */
     static boolean overlapsBox(double[] wx, double[] wy, double c, double sn, double cx, double cy,
                                double bx0, double bx1, double by0, double by1) {
-        return overlapsBox(wx, wy, c, sn, cx, cy, bx0, bx1, by0, by1, FRONT_IN);
-    }
-
-    static boolean overlapsBox(double[] wx, double[] wy, double c, double sn, double cx, double cy,
-                               double bx0, double bx1, double by0, double by1, double front) {
         double rx0 = Double.MAX_VALUE, rx1 = -Double.MAX_VALUE, ry0 = Double.MAX_VALUE, ry1 = -Double.MAX_VALUE;
         for (int k = 0; k < 4; k++) {
             rx0 = Math.min(rx0, wx[k]);
@@ -230,7 +210,7 @@ public final class FlowerPlan {
         }
         double[] bx = {bx0, bx1, bx0, bx1}, by = {by0, by0, by1, by1};
         double[][] axes = {{c, sn}, {-sn, c}};
-        double[][] robot = {{-REAR_IN, front}, {-HALF_W_IN, HALF_W_IN}};
+        double[][] robot = {{-REAR_IN, FRONT_IN}, {-HALF_W_IN, HALF_W_IN}};
         for (int ax = 0; ax < 2; ax++) {
             double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
             for (int k = 0; k < 4; k++) {
@@ -304,107 +284,6 @@ public final class FlowerPlan {
     /** the whole AUTO at its worst (collect runs to its time cap) */
     public static double totalSeconds(AutoField.Alliance a, AutoField.Start s, AutoField.Slot slot, double waitS) {
         return approachSeconds(a, s, waitS) + FlowerCollect.maxSeconds() + parkSeconds(a, slot);
-    }
-
-    // ---------------- early deploy (11 Dec, coach: the scoop DOWN during the last approach leg) ----------------
-
-    /** TODO(robot tune): the scoop may start down within this of the station, on the LAST approach leg */
-    public static final double DEPLOY_EARLY_IN = 6.0;
-    /** heading within this of the station's, the tracking centre within this of the station's line */
-    // FlowerAutoTest: toward the LEAVE BALLS preloads of an ALLIANCE-wall start, 2 in off the line leaves the body 0.2 in
-    // from them and 5 deg swings the 16 in scoop box into them -> 1 in and 2 deg keep >= 0.5 in. TODO(robot tune)
-    public static final double EARLY_HEADING_DEG = 2.0, EARLY_MAX_LATERAL_IN = 1.0;
-    /** TODO(robot tune): no early deploy faster than this (in/s) */
-    public static final double EARLY_MAX_SPEED_IN_S = 25.0;
-    /**
-     * the robot (now + its stopping distance toward the FLOWER: one loop + v^2 / (2 x EARLY_BRAKE_IN_S2), the reviewed
-     * Dry Run's conservative braking) never ends up more than this PAST the station while the scoop swings
-     */
-    public static final double EARLY_MAX_ALONG_IN = 1.0, EARLY_BRAKE_IN_S2 = 80.0, EARLY_LATENCY_S = 0.05;
-    /**
-     * where the deployed scoop lands, ahead of the tracking centre (in): from the old 22.3 in station it landed ON the
-     * FLOWER (11 Dec), i.e. it reaches the FLOWER's ring from there - a conservative box of the robot's width (tests)
-     */
-    public static final double SCOOP_LAND_REACH_IN = DEPLOY_STATION_IN - DEPLOY_STATION_BACK_IN
-            - (WALL - Math.abs(FLOWER_RED.x)) - FLOWER_R_IN;
-
-    /** stopping distance toward the FLOWER from {@code vIn} in/s (0 when moving away) */
-    public static double earlyStopIn(double vIn) {
-        double v = Math.max(0, vIn);
-        return v * EARLY_LATENCY_S + v * v / (2 * EARLY_BRAKE_IN_S2);
-    }
-
-    /**
-     * The geometric / motion part of the early-deploy window (pure): null = the scoop may start down now, else why
-     * not. The AUTO sequencer adds the rest (the last approach leg, localization healthy, the time budget).
-     *
-     * @param speedInS the robot's speed now (in/s; NaN = unknown = refused)
-     * @param vAlongInS its speed toward the FLOWER along the station heading (in/s)
-     */
-    public static String earlyRefusal(AutoField.Pose station, AutoField.Pose here, double speedInS, double vAlongInS) {
-        if (here == null) {
-            return "no pose";
-        }
-        if (here.distanceTo(station) > DEPLOY_EARLY_IN) {
-            return "not within " + (int) DEPLOY_EARLY_IN + " in";
-        }
-        if (Math.abs(AutoField.normalizeDeg(here.headingDeg - station.headingDeg)) > EARLY_HEADING_DEG) {
-            return "heading";
-        }
-        double h = Math.toRadians(station.headingDeg), dx = here.x - station.x, dy = here.y - station.y;
-        double along = dx * Math.cos(h) + dy * Math.sin(h), lateral = -dx * Math.sin(h) + dy * Math.cos(h);
-        if (Math.abs(lateral) > EARLY_MAX_LATERAL_IN) {
-            return "off the station line";
-        }
-        if (!(speedInS <= EARLY_MAX_SPEED_IN_S) || !Double.isFinite(vAlongInS)) {
-            return "too fast / speed unknown";
-        }
-        if (along + earlyStopIn(vAlongInS) > EARLY_MAX_ALONG_IN) {
-            return "would overshoot the station";
-        }
-        return null;
-    }
-
-    /**
-     * review 1: checked every loop from the early DEPLOY to the arrival - null = still inside, else why not (the AUTO
-     * then stops Pedro and leaves the scoop limp). Past the station by more than EARLY_MAX_ALONG_IN (now, or with the
-     * stopping distance at {@code vAlongInS}; NaN = now only), off the line or off heading.
-     */
-    public static String earlyHoldRefusal(AutoField.Pose station, AutoField.Pose here, double vAlongInS) {
-        double h = Math.toRadians(station.headingDeg), dx = here.x - station.x, dy = here.y - station.y;
-        double along = dx * Math.cos(h) + dy * Math.sin(h), lateral = -dx * Math.sin(h) + dy * Math.cos(h);
-        if (along > EARLY_MAX_ALONG_IN) {
-            return String.format(java.util.Locale.US, "%.1f in past the station", along);
-        }
-        if (Double.isFinite(vAlongInS) && along + earlyStopIn(vAlongInS) > EARLY_MAX_ALONG_IN) {
-            return String.format(java.util.Locale.US, "would stop %.1f in past the station",
-                    along + earlyStopIn(vAlongInS));
-        }
-        if (Math.abs(lateral) > EARLY_MAX_LATERAL_IN) {
-            return String.format(java.util.Locale.US, "%.1f in off the station line", lateral);
-        }
-        if (Math.abs(AutoField.normalizeDeg(here.headingDeg - station.headingDeg)) > EARLY_HEADING_DEG) {
-            return "heading";
-        }
-        return null;
-    }
-
-    /** TODO(robot tune): time-model numbers for the saving (Pedro's deceleration near a leg end, the settle wait) */
-    public static final double PEDRO_DECEL_MODEL_IN_S2 = 60.0, SETTLE_NOMINAL_S = 0.15;
-
-    /**
-     * Model of the time the early deploy saves (s): the SETTLE wait it skips + the part of the swing that overlaps the
-     * end of the leg (uniform deceleration). ALLIANCE WALL: the last leg comes in toward the FLOWER, the window opens
-     * at EARLY_MAX_SPEED_IN_S; CELL WALL: the last leg backs out of the old station, only its last
-     * EARLY_MAX_ALONG_IN is in the window.
-     */
-    public static double earlySavingS(AutoField.Start s) {
-        double a = PEDRO_DECEL_MODEL_IN_S2;
-        double w = s == AutoField.Start.ALLIANCE_WALL
-                ? Math.min(DEPLOY_EARLY_IN, EARLY_MAX_SPEED_IN_S * EARLY_MAX_SPEED_IN_S / (2 * a))
-                : Math.min(EARLY_MAX_ALONG_IN, DEPLOY_STATION_BACK_IN);
-        return SETTLE_NOMINAL_S + Math.min(org.firstinspires.ftc.teamcode.lr1.hw.LR1Config.SCOOP_MOVE_S,
-                Math.sqrt(2 * w / a));
     }
 
     /** the longest INIT wait that still parks by {@link #PARK_BY_S} (whole seconds, >= 0) */

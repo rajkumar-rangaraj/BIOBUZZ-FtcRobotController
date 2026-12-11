@@ -9,9 +9,6 @@ import org.firstinspires.ftc.teamcode.auto.AutoField;
  */
 public final class FlowerSim {
     public static final double V_FWD = 77.17, V_LEFT = 59.96, W_RAD = 5.0;
-    /** Pedro's deceleration into a leg end (in/s^2) - FlowerPlan.PEDRO_DECEL_MODEL_IN_S2 */
-    public static double DECEL = 60.0;
-    public double lastSpeed = 0;
 
     public double x, y, hDeg;
     /** stop face: travel along {@code blockDirDeg} from {@code blockFrom} is limited to {@code blockMax} (NaN = none) */
@@ -78,10 +75,7 @@ public final class FlowerSim {
         if (legTo == null) {
             return;
         }
-        // 11 Dec: Pedro slows down into the leg end (uniform deceleration DECEL, at least 3 in/s to finish)
-        double v = Math.min(legSpeed, Math.max(3.0, Math.sqrt(2 * DECEL * (legLen - legS))));
-        lastSpeed = v;
-        legS = Math.min(legLen, legS + v * dt);
+        legS = Math.min(legLen, legS + legSpeed * dt);
         double u = legS / legLen;
         x = legFrom.x + (legTo.x - legFrom.x) * u;
         y = legFrom.y + (legTo.y - legFrom.y) * u;

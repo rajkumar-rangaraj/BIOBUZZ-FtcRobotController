@@ -432,33 +432,6 @@ public class FlowerCollectTest {
         }
     }
 
-    /** review 1 (GPT): Pedro arriving AFTER the PWM-off (1.12 s after the early deploy) goes straight to IN; an early
-     *  arrival waits the rest of the swing */
-    @Test
-    public void anEarlyDeployArrivalAfterThePwmOffGoesToIn() {
-        for (double arrive : new double[]{1.12, 0.3}) {
-            FlowerCollect fc = new FlowerCollect(new TeleOpConfig());
-            FlowerCollect.Inputs in = new FlowerCollect.Inputs();
-            in.pose = station();
-            assertNull(fc.startEarly(0));
-            boolean pwmOff = false;
-            double t = 0;
-            for (; t < arrive - 1e-9; t += DT) {
-                FlowerCollect.Out o = fc.update(t, in);
-                pwmOff |= o.scoop == ScoopControl.Cmd.PWM_OFF;
-                assertNull(o.drive);                         // Pedro's
-            }
-            assertEquals(arrive > LR1Config.SCOOP_PWM_OFF_S, pwmOff);
-            fc.arrived(t, station());
-            assertEquals("arrive " + arrive, arrive >= LR1Config.SCOOP_MOVE_S ? FlowerCollect.State.IN
-                    : FlowerCollect.State.DEPLOY, fc.state());
-            for (; t < Math.max(arrive, LR1Config.SCOOP_MOVE_S) + 0.06; t += DT) {
-                fc.update(t, in);
-            }
-            assertEquals("arrive " + arrive, FlowerCollect.State.IN, fc.state());
-        }
-    }
-
     /** review 1 (GPT): a heading correction with no forward travel is no contact; a stroke stalling 3 in short is a
      *  failed stroke - both end the collect through the normal back-off, logged */
     @Test

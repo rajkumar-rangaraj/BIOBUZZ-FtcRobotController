@@ -250,10 +250,6 @@ public abstract class LR1FlowerAutoBase extends LinearOpMode {
                     seq.note().replace(',', ';'), rolCmd, rollers.lastAmps(), rollers.vel(), rollers.guard.state());
             if (loop % 4 == 0) {
                 telemetry.addData("Step", seq.step());
-                if (seq.phase() == FlowerAutoSequencer.Phase.APPROACH && seq.earlyNote() != null
-                        && !"not on the last leg".equals(seq.earlyNote())) {
-                    telemetry.addData("Early deploy", "not yet: %s", seq.earlyNote());
-                }
                 if (!seq.note().isEmpty()) {
                     telemetry.addLine((seq.phase() == FlowerAutoSequencer.Phase.NO_PARK ? "!! " : "") + seq.note());
                 }
