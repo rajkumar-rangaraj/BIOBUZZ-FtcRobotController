@@ -40,9 +40,11 @@ public final class FlowerPlan {
      * Pinpoint tracking centre to the FLOWER's wall, robot square to it: the DEPLOY STATION (scoop swings down here,
      * clear of the FLOWER) and CONTACT (the scoop's stop face on the FLOWER's lower ring). BioBuzzBot2 SOFTWARE_PLAN
      * "FLOWER pickup" / TEST_PLAN C3r: CAD centre 556 / 426 mm + the tracking centre 10.5 mm behind it (the reviewed
-     * Dry Run AUTO's numbers). TODO(robot tune) both on a practice FLOWER with the hard-stopped scoop.
+     * Dry Run AUTO's numbers). 11 Dec robot test: from 22.3 in the scoop landed ON the FLOWER - the station is moved
+     * DEPLOY_STATION_BACK_IN further out (the creep in is that much longer). TODO(robot tune) both on a practice FLOWER.
      */
-    public static final double DEPLOY_STATION_IN = (556.0 + 10.5) / 25.4;
+    public static final double DEPLOY_STATION_BACK_IN = 3.0;
+    public static final double DEPLOY_STATION_IN = (556.0 + 10.5) / 25.4 + DEPLOY_STATION_BACK_IN;
     public static final double CONTACT_IN = (426.0 + 10.5) / 25.4;
     /** creep distance from the deploy station to contact */
     public static final double APPROACH_TO_CONTACT_IN = DEPLOY_STATION_IN - CONTACT_IN;
@@ -110,6 +112,11 @@ public final class FlowerPlan {
         red.add(b);
         if (s == AutoField.Start.ALLIANCE_WALL) {
             red.add(new AutoField.Pose(b.x, ap.y, b.headingDeg));     // sideways along the wall, out of the preloads
+        } else if (DEPLOY_STATION_BACK_IN > 0) {
+            // 11 Dec: the diagonal to the moved-back station clips the HIVE corner - go via the old (proven) station,
+            // then straight back DEPLOY_STATION_BACK_IN (scoop still UP)
+            AutoField.Pose old = stationAt(flower(AutoField.Alliance.RED), DEPLOY_STATION_IN - DEPLOY_STATION_BACK_IN);
+            red.add(old);
         }
         red.add(ap);
         return forAlliance(red, a);

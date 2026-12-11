@@ -328,7 +328,7 @@ public class FlowerCollectTest {
         assertEquals(FlowerCollect.State.STOW_SETTLE, r.fc.state());
         assertEquals(ScoopControl.Cmd.NONE, o.scoop);
         assertEquals(ScoopControl.Cmd.STOW, r.step().scoop);
-        r.runUntilDone(5);
+        r.runUntilDone(10);                                  // 11 Dec: the creep is 3 in longer (station moved back)
         assertEquals(FlowerCollect.State.DONE, r.fc.state());
     }
 
