@@ -192,7 +192,7 @@ public final class LR1Config {
     public static final double GOBILDA_PWM_MAX_US = 2500;
     public static final double SERVO_RANGE_DEG = 300.0;
 
-    // ---- blocker (v12.1 drop gate, 10 Dec): servo 65 deg = BLOCK (LOCK), servo 0 deg = RETRACT (UNLOCK); a 65 deg
+    // ---- blocker (v12.1 drop gate, 10 Dec): servo 70 deg = BLOCK (LOCK), servo 0 deg = RETRACT (UNLOCK); a 70 deg
     //      swing toward position 0 (the old crank swung 135 deg the other way, 0.30 -> 0.75) ----
     // ---- v17 blocker (8 Dec; BioBuzzBot2 docs/SOFTWARE_PLAN.md 1-7, BLOCKER_V17_PROPOSAL.md): REX stop, no springs.
     //      NOT ON THE ROBOT YET - switch BLOCKER_V17 to true only once the v17 blocker is fitted and calibrated
@@ -281,14 +281,14 @@ public final class LR1Config {
                 BLOCKER_RETRACT_POS);
     }
 
-    /** v12.1 drop gate LOCK = servo 65 deg (axle about half way in; the coach measured 60 and chose 65) */
-    public static final double BLOCKER_V12_LOCK_DEG = 65.0;
+    /** v12.1 drop gate LOCK = servo 70 deg (coach measured 60 = half way in, chose 65; 10 Dec: 75 was tried, 65 did not stop the ball -> 70) */
+    public static final double BLOCKER_V12_LOCK_DEG = 70.0;
     /** v12.1 drop gate UNLOCK = servo 0 deg (axle fully out) */
     public static final double BLOCKER_V12_UNLOCK_DEG = 0.0;
 
     /**
      * 10 Dec (coach, measured with "LR1 Gate Angle Test (web)"): servo 0 deg = axle fully OUT (unlocked), 60 = half
-     * way in, 157.5 / 225 = fully in. So BLOCK (LOCK) = 65/300 = 0.217 and RETRACT (UNLOCK) = 0.0 in EVERY OpMode -
+     * way in, 157.5 / 225 = fully in. So BLOCK (LOCK) = 70/300 = 0.233 and RETRACT (UNLOCK) = 0.0 in EVERY OpMode -
      * note BLOCK > RETRACT now (the old 0.30 / 0.75 had BLOCK < RETRACT). v17 fitted: the v17 positions everywhere.
      */
     public static final double BLOCKER_BLOCK_POS = BLOCKER_V17 ? BLOCKER_V17_BLOCK_POS
