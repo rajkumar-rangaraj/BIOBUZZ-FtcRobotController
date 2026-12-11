@@ -71,6 +71,10 @@ final class ShootRig {
      * until the lock has settled (as MANUAL's blockerClosedAt).
      */
     void start(double t) {
+        if (hw.kicker != null) {                             // kicker PWM on (power first, then PWM - b339031)
+            hw.kicker.setPower(0);
+            LR1Hardware.pwm(hw.kicker, true);
+        }
         noGate = cfg.bool("NO_GATE", false);
         if (noGate) {
             hw.servoOff(hw.blocker);                         // the broken gate: never driven

@@ -51,6 +51,19 @@ public class LR1Hardware {
         for (LynxModule hub : hubs) {
             hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
         }
+        // 10 Dec: a Driver Hub STOP turns every servo's PWM off IN THE HUB, but the SDK's LynxServoController still
+        // remembers "PWM on" (and the last position) and skips any write that matches - so the next OpMode's
+        // setPosition / setPower never re-enabled the PWM: the kicker (and the gate test) worked once, then never.
+        // Forget the cache at every OpMode start: the first write of each servo is sent again and enables its PWM.
+        for (com.qualcomm.robotcore.hardware.ServoController c : hw.getAll(com.qualcomm.robotcore.hardware.ServoController.class)) {
+            if (c instanceof com.qualcomm.hardware.lynx.LynxServoController) {
+                try {
+                    ((com.qualcomm.hardware.lynx.LynxServoController) c).forgetLastKnown();
+                } catch (RuntimeException e) {
+                    warnings.add("servo cache reset failed: " + e.getMessage());
+                }
+            }
+        }
         VoltageSensor v = null;
         for (VoltageSensor s : hw.voltageSensor) {
             v = s;
