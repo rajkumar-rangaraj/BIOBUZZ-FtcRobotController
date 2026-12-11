@@ -1,0 +1,189 @@
+package org.firstinspires.ftc.teamcode.lr1.auto;
+
+import org.firstinspires.ftc.teamcode.auto.AutoField;
+import org.firstinspires.ftc.teamcode.lr1.teleop.TeleOpConfig;
+
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Step machine of "LR1 COLLECT FLOWER + PARK" (pure Java, unit tested + simulated in FlowerAutoSimTest):
+ * APPROACH (a {@link ParkSequencer} in LEAVE BALLS mode: back straight off the start wall at once, wait the INIT wait,
+ * then Pedro legs to our FLOWER's deploy station) -> COLLECT ({@link FlowerCollect}, the creep controller drives) ->
+ * PARK (a second ParkSequencer: the PARK AUTO's lane into the slot) -> DONE.
+ *
+ * <p>30 s: the collect starts only if now + its worst case + the park estimate fits {@link FlowerPlan#PARK_BY_S}
+ * (else it is skipped: straight to PARK), and its back-off is forced by the deadline that leaves the park estimate.
+ * Every ParkSequencer rule stays (6 s leg timeout, 8 in corridor, latched localization loss, the 28 s drive cut =
+ * FAULT: stop, never skip ahead). A FAULT while the scoop is down = drive 0, collector + indexer off, scoop UP in
+ * place (the mechanisms keep being updated until stowed).
+ */
+public final class FlowerAutoSequencer {
+    public enum Phase { APPROACH, COLLECT, PARK, DONE, FAULT }
+
+    public static final class Out {
+        /** start following this Pedro leg now (null = nothing new) */
+        public AutoField.Pose follow;
+        /** the OpMode must stop Pedro now (entering COLLECT, a fault, a finished leg) */
+        public boolean stopPedro;
+        /** Pedro may run (follower.update) this loop */
+        public boolean pedroDrives;
+        /** COLLECT / stowing after a fault: the wheel powers the OpMode writes (null = 0) */
+        public double[] drive;
+        public double rollers, indexer;
+        public org.firstinspires.ftc.teamcode.lr1.teleop.ScoopControl.Cmd scoop =
+                org.firstinspires.ftc.teamcode.lr1.teleop.ScoopControl.Cmd.NONE;
+    }
+
+    private final AutoField.Alliance alliance;
+    private final AutoField.Slot slot;
+    private final ParkSequencer approach;
+    private ParkSequencer park;
+    private final FlowerCollect collect;
+    private final List<AutoField.Pose> parkLegs;
+    private final double parkS;
+    private Phase phase = Phase.APPROACH;
+    private String fault = null, note = "";
+    private final Out out = new Out();
+    private final FlowerCollect.Inputs cin = new FlowerCollect.Inputs();
+
+    public FlowerAutoSequencer(AutoField.Alliance a, AutoField.Start s, AutoField.Slot slot, double waitS,
+                               TeleOpConfig cfg) {
+        this.alliance = a;
+        this.slot = slot;
+        approach = new ParkSequencer(FlowerPlan.approachLegs(a, s), ParkPlan.Mode.LEAVE_BALLS, waitS,
+                ParkPlan.start(a, s));
+        collect = new FlowerCollect(cfg);
+        parkLegs = FlowerPlan.parkLegs(a, slot);
+        parkS = FlowerPlan.parkSeconds(a, slot);
+    }
+
+    /**
+     * @param t            seconds since PLAY
+     * @param healthyNow   localization healthy this loop
+     * @param latchedFault non-null = latched localization loss
+     * @param busy         Pedro is following a path
+     * @param here         the robot pose (null = unknown)
+     * @param still        the robot is still ({@link FlowerCollect.Motion})
+     */
+    public Out update(double t, boolean healthyNow, String latchedFault, boolean busy, AutoField.Pose here,
+                      boolean still, boolean rollerJam, boolean indexerJam, double idxVel) {
+        Out o = out;
+        o.follow = null;
+        o.stopPedro = false;
+        o.drive = null;
+        Phase before = phase;
+        AutoField.Pose pedroHere = healthyNow ? here : null;
+        if (phase == Phase.APPROACH) {
+            boolean wasActive = approach.legActive();
+            o.follow = approach.update(t, healthyNow, latchedFault, busy, pedroHere);
+            o.stopPedro |= wasActive && !approach.legActive() && o.follow == null;   // as LR1ParkAutoBase
+            if (approach.step() == ParkSequencer.Step.FAULT) {
+                fail(approach.fault(), t);
+            } else if (approach.step() == ParkSequencer.Step.DONE) {
+                o.stopPedro = true;
+                double worst = FlowerCollect.maxSeconds();
+                if (t + worst + parkS <= FlowerPlan.PARK_BY_S) {
+                    collect.startAuto(t);
+                    phase = Phase.COLLECT;
+                } else {
+                    note = String.format(Locale.US, "collect SKIPPED: %.1f s + %.1f + park %.1f > %.0f s", t, worst,
+                            parkS, FlowerPlan.PARK_BY_S);
+                    startPark(here);
+                }
+            }
+        }
+        if (phase == Phase.COLLECT && (latchedFault != null || ParkSequencer.driveRefusal(t) != null)) {
+            fail(latchedFault != null ? "localization lost: " + latchedFault : ParkSequencer.driveRefusal(t), t);
+        }
+        if (phase == Phase.COLLECT || (phase == Phase.FAULT && collect.active())) {
+            cin.pose = phase == Phase.COLLECT && healthyNow ? here : null;
+            cin.still = still;
+            cin.rollerJam = rollerJam;
+            cin.indexerJam = indexerJam;
+            cin.idxVel = idxVel;
+            cin.balls = -1;                                  // no proven ball count yet: the time cap decides
+            cin.deadline = FlowerPlan.PARK_BY_S - parkS;
+            FlowerCollect.Out c = collect.update(t, cin);
+            o.drive = phase == Phase.COLLECT ? c.drive : null;   // FAULT: never drive
+            o.rollers = c.rollers;
+            o.indexer = c.indexer;
+            o.scoop = c.scoop;
+            if (phase == Phase.COLLECT && !collect.active()) {
+                note = "collect: " + collect.endReason();
+                startPark(here);
+            }
+        } else {
+            o.rollers = 0;
+            o.indexer = 0;
+            o.scoop = org.firstinspires.ftc.teamcode.lr1.teleop.ScoopControl.Cmd.NONE;
+        }
+        if (phase == Phase.PARK) {
+            boolean wasActive = park.legActive();
+            AutoField.Pose f = park.update(t, healthyNow, latchedFault, busy, pedroHere);
+            o.stopPedro |= wasActive && !park.legActive() && f == null;
+            if (o.follow == null) {
+                o.follow = f;
+            }
+            if (park.step() == ParkSequencer.Step.FAULT) {
+                fail(park.fault(), t);
+            } else if (park.step() == ParkSequencer.Step.DONE) {
+                phase = Phase.DONE;
+                o.stopPedro = true;
+            }
+        }
+        if (phase != before && (phase == Phase.FAULT || phase == Phase.DONE)) {
+            o.stopPedro = true;
+            o.follow = null;
+        }
+        o.pedroDrives = (phase == Phase.APPROACH || phase == Phase.PARK) && ParkSequencer.driveRefusal(t) == null;
+        return o;
+    }
+
+    private void startPark(AutoField.Pose here) {
+        park = new ParkSequencer(parkLegs, ParkPlan.Mode.LEAVE_BALLS, 0, here != null ? here
+                : FlowerPlan.approach(alliance));
+        phase = Phase.PARK;
+    }
+
+    private void fail(String why, double t) {
+        if (phase == Phase.FAULT) {
+            return;
+        }
+        fault = why;
+        phase = Phase.FAULT;
+        collect.cancel(t, "AUTO fault: " + why);
+    }
+
+    public Phase phase() {
+        return phase;
+    }
+
+    public String fault() {
+        return fault;
+    }
+
+    /** last phase note (collect end reason / skipped) */
+    public String note() {
+        return note;
+    }
+
+    public FlowerCollect collect() {
+        return collect;
+    }
+
+    /** the current Pedro step (approach / park) for the screen */
+    public String step() {
+        if (phase == Phase.APPROACH) {
+            return "APPROACH " + approach.step() + " leg " + (approach.leg() + 1);
+        }
+        if (phase == Phase.PARK && park != null) {
+            return "PARK " + park.step() + " leg " + (park.leg() + 1);
+        }
+        return phase == Phase.COLLECT ? "COLLECT " + collect.status() : phase.toString();
+    }
+
+    public AutoField.Slot slot() {
+        return slot;
+    }
+}
