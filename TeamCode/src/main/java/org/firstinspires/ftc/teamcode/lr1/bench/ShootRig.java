@@ -16,8 +16,9 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Shooter;
  * feed first, blocker last. Not an OpMode.
  */
 final class ShootRig {
-    /** indexer encoder below this = still (ticks/s, as LR1Hardware.blockWhenFeedStill) */
-    static final double STILL_TPS = 20;
+    /** still = |indexer vel| < this. 10 Dec log: a parked indexer reads -20 / 0 / +20 (one encoder count), so 20 never
+     *  read still and the gate stayed open 7 s after a 2 s feed */
+    static final double STILL_TPS = 45;
     /** gate jump (GATE_SPEED_DEG_S 0): assume it arrived after this (s; no feedback) */
     static final double GATE_JUMP_S = 0.25;
     /** HOLD: still this long = packed against the gate, indexer off (below the guard's 0.3 s stall time) */

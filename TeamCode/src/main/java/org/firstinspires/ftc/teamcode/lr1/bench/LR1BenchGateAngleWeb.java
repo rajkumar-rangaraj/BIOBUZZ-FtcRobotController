@@ -19,16 +19,16 @@ import java.util.Locale;
  * <p>
  * Plain SERVO degrees (0..300 = position 0..1). At START the servo goes to START_SERVO_DEG (the servo has no
  * feedback, so this first move is at full speed), then every new TARGET_SERVO_DEG is reached SLOWLY at
- * SPEED_DEG_S. Today's code (10 Dec, every OpMode): LOCK = 70 deg (0.233), UNLOCK = 0 deg (0.0). Measured: 0 = axle
+ * SPEED_DEG_S. Today's code (10 Dec, every OpMode): LOCK = 75 deg (0.250), UNLOCK = 0 deg (0.0). Measured: 0 = axle
  * fully out, 60 = half way in, 157.5 / 225 = fully in.
  */
 @Config("GateAngleWeb")
 @TeleOp(name = "LR1 Gate Angle Test (web)", group = "LR1 Bench")
 public class LR1BenchGateAngleWeb extends LinearOpMode {
     /** where the servo goes at START */
-    public static double START_SERVO_DEG = 70;
+    public static double START_SERVO_DEG = 75;
     /** where it then turns to, slowly */
-    public static double TARGET_SERVO_DEG = 70;
+    public static double TARGET_SERVO_DEG = 75;
     /** slow-turn speed, servo degrees per second */
     public static double SPEED_DEG_S = 15;
     /** true = PWM off (gate limp) */
