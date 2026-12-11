@@ -14,7 +14,6 @@ import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
-import org.firstinspires.ftc.teamcode.lr1.logic.AutoFlow;
 import org.firstinspires.ftc.teamcode.lr1.logic.HoldToConfirm;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShootInterlock;
 import org.firstinspires.ftc.teamcode.lr1.pedro.LR1PedroConstants;
@@ -157,7 +156,6 @@ public abstract class LR1FlowerAutoBase extends LinearOpMode {
         AutoField.Pose startPose = ParkPlan.start(alliance(), start);
         FlowerAutoSequencer seq = new FlowerAutoSequencer(alliance(), start, slot, wait, new TeleOpConfig());
         FlowerCollect.Motion motion = new FlowerCollect.Motion();
-        AutoFlow.LocalizationWatch watch = new AutoFlow.LocalizationWatch();
         PoseSession.invalidate("AUTO running");
         if (follower != null && confirmed) {
             LR1PedroConstants.setDriveRunMode(hardwareMap, LR1PedroConstants.DRIVE_RUN_MODE);
@@ -187,14 +185,13 @@ public abstract class LR1FlowerAutoBase extends LinearOpMode {
                 follower.localizer.update();                 // COLLECT / DONE / FAULT / cut: fresh pose, Pedro idle
             }
             String health = localizationHealth();
-            String latched = watch.update(t, health);
             boolean busy = follower != null && follower.isBusy();
             AutoField.Pose here = health == null ? here(startPose) : null;
             motion.update(t, here);
 
             FlowerAutoSequencer.Out o = null;
             if (drive) {
-                o = seq.update(t, health == null, latched, busy, here, motion.still(), rollers.jammed(),
+                o = seq.update(t, health, busy, here, motion.still(), rollers.jammed(),
                         indexer.jammed(), indexer.vel());
                 if (o.stopPedro) {
                     stopDriving();
@@ -212,8 +209,9 @@ public abstract class LR1FlowerAutoBase extends LinearOpMode {
                     }
                 }
             }
-            if (latched != null && fault == null) {
-                fault = "LOCALIZATION LOST: " + latched + " - stopped";
+            // review 2: the sequencer owns the localization latch (Pedro phases 0.1 s; COLLECT: a recoverable dropout)
+            if (seq.localizationLost() != null && fault == null) {
+                fault = "LOCALIZATION LOST: " + seq.localizationLost() + " - stopped";
             } else if (seq.fault() != null && fault == null) {
                 fault = seq.fault();
             }
@@ -243,7 +241,7 @@ public abstract class LR1FlowerAutoBase extends LinearOpMode {
                 }
             }
             turret.stop();
-            poseGoodAtEnd = confirmed && health == null && fault == null;
+            poseGoodAtEnd = confirmed && drive && health == null && fault == null && !seq.hadDropout();
 
             AutoField.Pose shown = here(startPose);
             log.row(t, seq.phase(), seq.step().replace(',', ';'), shown.x, shown.y, shown.headingDeg, busy,

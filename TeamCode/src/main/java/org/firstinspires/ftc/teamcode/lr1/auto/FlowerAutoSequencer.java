@@ -43,7 +43,13 @@ public final class FlowerAutoSequencer {
     private final List<AutoField.Pose> parkLegs;
     private final double parkS;
     private Phase phase = Phase.APPROACH;
-    private double startT = Double.NaN;
+    private double startT = Double.NaN, lossSince = Double.NaN;
+    /** a pose dropout during COLLECT longer than this = hard fault (shorter: FlowerCollect recovers) */
+    public static final double COLLECT_LOSS_S = 2.0;
+    private org.firstinspires.ftc.teamcode.lr1.logic.AutoFlow.LocalizationWatch watch =
+            new org.firstinspires.ftc.teamcode.lr1.logic.AutoFlow.LocalizationWatch();
+    private String localizationLost = null;
+    private boolean hadDropout = false;
     private String fault = null, note = "";
     private final Out out = new Out();
     private final FlowerCollect.Inputs cin = new FlowerCollect.Inputs();
@@ -61,14 +67,17 @@ public final class FlowerAutoSequencer {
 
     /**
      * @param t            seconds since PLAY
-     * @param healthyNow   localization healthy this loop
-     * @param latchedFault non-null = latched localization loss
+     * @param healthReason null = localization healthy this loop, else why not (ShootInterlock.localizationHealth)
      * @param busy         Pedro is following a path
      * @param here         the robot pose (null = unknown)
      * @param still        the robot is still ({@link FlowerCollect.Motion})
      */
-    public Out update(double t, boolean healthyNow, String latchedFault, boolean busy, AutoField.Pose here,
+    public Out update(double t, String healthReason, boolean busy, AutoField.Pose here,
                       boolean still, boolean rollerJam, boolean indexerJam, double idxVel) {
+        boolean healthyNow = healthReason == null;
+        if (!healthyNow) {
+            hadDropout = true;
+        }
         Out o = out;
         o.follow = null;
         o.stopPedro = false;
@@ -88,6 +97,12 @@ public final class FlowerAutoSequencer {
         }
         Phase before = phase;
         AutoField.Pose pedroHere = healthyNow ? here : null;
+        // review 2: Pedro phases latch a 0.1 s loss (as the PARK AUTO); in COLLECT a dropout is FlowerCollect's
+        // (drive 0, limp after 0.25 s, the pose back = one controlled back-off), a HARD fault only after COLLECT_LOSS_S
+        String latchedFault = phase == Phase.COLLECT ? null : watch.update(t, healthReason);
+        if (latchedFault != null && localizationLost == null) {
+            localizationLost = latchedFault;
+        }
         if (phase == Phase.APPROACH) {
             boolean wasActive = approach.legActive();
             o.follow = approach.update(t, healthyNow, latchedFault, busy, pedroHere);
@@ -107,8 +122,19 @@ public final class FlowerAutoSequencer {
                 }
             }
         }
-        if (phase == Phase.COLLECT && (latchedFault != null || ParkSequencer.driveRefusal(t) != null)) {
-            fail(latchedFault != null ? "localization lost: " + latchedFault : ParkSequencer.driveRefusal(t), t);
+        if (phase == Phase.COLLECT) {
+            if (healthyNow) {
+                lossSince = Double.NaN;
+            } else if (Double.isNaN(lossSince)) {
+                lossSince = t;
+            }
+            if (!Double.isNaN(lossSince) && t - lossSince >= COLLECT_LOSS_S) {
+                localizationLost = healthReason;
+                fail(String.format(Locale.US, "localization lost %.1f s at the FLOWER: %s", COLLECT_LOSS_S,
+                        healthReason), t);
+            } else if (ParkSequencer.driveRefusal(t) != null) {
+                fail(ParkSequencer.driveRefusal(t), t);
+            }
         }
         if (phase == Phase.COLLECT || (phase == Phase.FAULT && collect.active())) {
             cin.pose = phase == Phase.COLLECT && healthyNow ? here : null;
@@ -155,6 +181,7 @@ public final class FlowerAutoSequencer {
     }
 
     private void startPark(AutoField.Pose here) {
+        watch = new org.firstinspires.ftc.teamcode.lr1.logic.AutoFlow.LocalizationWatch();   // fresh after COLLECT
         park = new ParkSequencer(parkLegs, ParkPlan.Mode.LEAVE_BALLS, 0, here != null ? here
                 : FlowerPlan.approach(alliance));
         phase = Phase.PARK;
@@ -171,6 +198,16 @@ public final class FlowerAutoSequencer {
 
     public Phase phase() {
         return phase;
+    }
+
+    /** the latched localization loss (null = none) */
+    public String localizationLost() {
+        return localizationLost;
+    }
+
+    /** any unhealthy localization sample since PLAY (the pose is then not published for the TeleOp) */
+    public boolean hadDropout() {
+        return hadDropout;
     }
 
     public String fault() {

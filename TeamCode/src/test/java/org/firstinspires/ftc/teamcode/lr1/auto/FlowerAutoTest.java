@@ -138,7 +138,7 @@ public class FlowerAutoTest {
         int deploys = 0, stows = 0, pwmOffs = 0;
         boolean startStow = false;
         boolean pedroOn = true, lostFrom = false;
-        double loseAt = Double.NaN;
+        double loseAt = Double.NaN, loseUntil = Double.POSITIVE_INFINITY;
 
         Sim(AutoField.Alliance a, AutoField.Start s, AutoField.Slot slot, double wait) {
             this.a = a;
@@ -152,14 +152,13 @@ public class FlowerAutoTest {
 
         void run(double maxS) {
             while (t < maxS) {
-                boolean healthy = Double.isNaN(loseAt) || t < loseAt;
-                String latched = !Double.isNaN(loseAt) && t >= loseAt + 0.1 ? "pinpoint" : null;
+                boolean healthy = Double.isNaN(loseAt) || t < loseAt || t >= loseUntil;
                 if (pedroOn) {
                     robot.stepLeg(DT);
                 }
                 AutoField.Pose here = healthy ? robot.pose() : null;
                 motion.update(t, here);
-                FlowerAutoSequencer.Out o = seq.update(t, healthy, latched, robot.busy(), here, motion.still(),
+                FlowerAutoSequencer.Out o = seq.update(t, healthy ? null : "Pinpoint not READY", robot.busy(), here, motion.still(),
                         false, false, 0);
                 if (o.stopPedro) {
                     robot.stopLeg();
@@ -267,23 +266,62 @@ public class FlowerAutoTest {
         assertTrue(sim.robot.pose().distanceTo(at) < 0.01);
     }
 
+    /** review 2 (GPT): a short Pinpoint dropout at the FLOWER is recoverable - it still collects and parks */
+    @Test
+    public void aShortDropoutAtTheFlowerRecoversAndParks() {
+        for (double lossS : new double[]{0.15, 0.6, 1.5}) {
+            Sim sim = new Sim(AutoField.Alliance.RED, AutoField.Start.CELL_WALL, AutoField.Slot.A, 0);
+            while (sim.seq.collect().state() != FlowerCollect.State.WIGGLE_IN && sim.t < 20) {
+                sim.run(sim.t + DT / 2);
+            }
+            sim.loseAt = sim.t;
+            sim.loseUntil = sim.t + lossS;
+            AutoField.Pose at = sim.robot.pose();
+            while (sim.t < sim.loseUntil) {
+                sim.run(sim.t + DT / 2);
+                assertTrue("no drive while the pose is missing", sim.robot.pose().distanceTo(at) < 1e-9);
+            }
+            sim.run(30);
+            String id = "loss " + lossS;
+            assertEquals(id + " " + sim.seq.fault(), FlowerAutoSequencer.Phase.DONE, sim.seq.phase());
+            assertTrue(id + " " + sim.problems, sim.problems.isEmpty());
+            assertEquals(id, 1, sim.stows);
+            assertTrue(id, sim.robot.pose().distanceTo(ParkPlan.park(AutoField.Alliance.RED, AutoField.Slot.A)) < 1.0);
+            assertTrue(sim.seq.hadDropout());
+            assertNull(sim.seq.localizationLost());
+        }
+    }
+
+    @Test
+    public void aDropoutOnAPedroLegIsStillLatchedAt100ms() {
+        Sim sim = new Sim(AutoField.Alliance.RED, AutoField.Start.CELL_WALL, AutoField.Slot.A, 0);
+        sim.run(2.0);
+        assertEquals(FlowerAutoSequencer.Phase.APPROACH, sim.seq.phase());
+        sim.loseAt = sim.t;
+        sim.loseUntil = sim.t + 0.15;
+        sim.run(10);
+        assertEquals(FlowerAutoSequencer.Phase.FAULT, sim.seq.phase());
+        assertEquals("Pinpoint not READY", sim.seq.localizationLost());
+        assertEquals(0, sim.deploys);
+    }
+
     /** review 1 (GPT): the scoop is commanded UP on the first loop after PLAY and nothing drives during its swing */
     @Test
     public void theScoopGoesUpAtPlayBeforeAnyDrive() {
         FlowerAutoSequencer seq = new FlowerAutoSequencer(AutoField.Alliance.RED, AutoField.Start.CELL_WALL,
                 AutoField.Slot.A, 0, new TeleOpConfig());
         AutoField.Pose st = ParkPlan.start(AutoField.Alliance.RED, AutoField.Start.CELL_WALL);
-        FlowerAutoSequencer.Out o = seq.update(0, true, null, false, st, true, false, false, 0);
+        FlowerAutoSequencer.Out o = seq.update(0, null, false, st, true, false, false, 0);
         assertEquals(ScoopControl.Cmd.STOW, o.scoop);
         assertFalse(o.pedroDrives);
         double t = DT;
         for (; t < FlowerCollect.STOW_WAIT_S - 1e-9; t += DT) {
-            o = seq.update(t, true, null, false, st, true, false, false, 0);
+            o = seq.update(t, null, false, st, true, false, false, 0);
             assertNull(o.follow);
             assertFalse(o.pedroDrives);
             assertEquals(ScoopControl.Cmd.NONE, o.scoop);
         }
-        o = seq.update(t, true, null, false, st, true, false, false, 0);
+        o = seq.update(t, null, false, st, true, false, false, 0);
         assertTrue(o.follow != null && o.pedroDrives);       // then the back-off starts
         Sim sim = new Sim(AutoField.Alliance.RED, AutoField.Start.CELL_WALL, AutoField.Slot.A, 0);
         sim.run(2);
