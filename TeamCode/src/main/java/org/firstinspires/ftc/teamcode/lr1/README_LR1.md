@@ -405,6 +405,32 @@ more room (sim: a 2.5 in / 5 deg return after 1.9 s still parks, the real scoop 
   once the stroke has made progress (a reversal at its start never counts). Sim with a 50 % drag and a 2.5 deg
   drift: back <= 0.6 s, in <= 0.7 s.
 
+**Early deploy review round 1 + collector tail (11 Dec afternoon - not reviewed yet):**
+
+* The early-deploy window is enforced EVERY loop until the arrival (`FlowerPlan.earlyHoldRefusal`): past the station
+  by > 1 in (now, or with the braking distance), > 1 in off the line or > 2 deg off heading = FAULT "early deploy
+  aborted": Pedro stopped at once (wheels 0), the scoop left DOWN limp, never stowed there (sim: Pedro creeping on
+  past the station at 2-15 in/s never gets more than 1 in past it).
+* The early swing start is kept apart from the PWM-off timer (an arrival 1.12 s after the deploy, after the PWM-off,
+  goes straight to IN - it was stranded in DEPLOY).
+* A contact needs >= 0.3 in of forward travel along the stroke to arm the 0.2 s timer (`STROKE_ARM_IN`); a stall more
+  than 1.5 in short of the planned contact (`STALL_SHORT_IN`) is a failed stroke - the collect ends through the
+  normal back-off, end reason "stroke stalled N in short of the contact".
+* **Collector tail** (coach: "going back from the FLOWER the collector stops - that misses balls"; log 131435: off at
+  STOW_SETTLE 8.61 s, the lift at 8.84 s): after a NORMAL end the collector (0.8) + indexer (store 0.4, pack rule,
+  gate locked, kicker / flywheel 0) keep running through STOW_SETTLE, the lift and `COLLECT_TAIL_S` 1.5 s after the
+  STOW command - into the first PARK leg (the sequencer keeps them on, then off). Off at once on any jam, fault, B,
+  stick takeover, AUTO fault and at the 28 s cut. TeleOp: the same tail after A's collect; X's normal stop keeps them
+  on through the limp-wait, the lift and the tail; B stops them (also a running tail). The old "no feed during a scoop
+  swing" rule now only applies to the swing DOWN.
+* **Roller command dips** (0.40-0.73 during the strokes in log 131435): every dip is on a loop where the roller
+  current is READ (every 3rd loop) - the `MotorGuard` taper: 0.40 = its floor (50 % of 0.8 at >= 4.0 A), 0.58-0.73 =
+  3.5-3.9 A. These are real readings of a heavily loaded roller (a free roller draws < 0.9 A), not a false trip at
+  0.8; on the other loops it gets 0.8 again (no reading = no taper), so the rollers saw ~0.67 on average for ~0.9 s.
+  It was close to stopping the pickup: >= 4.0 A on consecutive read loops for 0.17-0.18 s, and 0.3 s trips the
+  guard (rollers off 0.5 s, a second trip = JAM). Thresholds NOT changed. The AUTO log now has `rollerCmd`,
+  `rollerAmps`, `rollerVel`, `rollerGuard` - next run: check the roller speed at 3.5-4 A, then decide (read the
+  current every loop for an even taper, a lower stroke collector power, or a bench-measured threshold).
 
 | Button | Job |
 |---|---|

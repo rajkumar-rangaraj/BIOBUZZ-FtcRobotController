@@ -440,3 +440,13 @@ write, so a slow release loop gave only about 20 ms of real coast.
   moving. Sim (50 % drag): back <= 0.6 s, in <= 0.7 s.
 - Robot check: one AUTO from each start; log `note` shows "EARLY DEPLOY at ..." (or the screen's "Early deploy: not
   yet: <why>"); the scoop must land clear of the FLOWER; strokes ~0.3-0.6 s each.
+
+### 12b. Early deploy review round 1 + collector tail (not reviewed yet)
+
+- The early window is re-checked every loop until the arrival: out of it = Pedro stopped, scoop limp DOWN (FAULT).
+- An arrival after the PWM-off no longer strands the AUTO in DEPLOY.
+- Contact needs >= 0.3 in of forward travel; a stall > 1.5 in short = failed stroke -> normal back-off (logged).
+- Collector tail: collector + indexer keep running through the settle, the lift and 1.5 s after the STOW command
+  (into the first PARK leg); off at once on a jam / fault / B / the 28 s cut. Same in Scoop Flower.
+- Roller dips 0.4-0.7 in log 131435 = the MotorGuard current taper on the read loops (3.5-4+ A, heavy load, not a
+  false trip); 0.17 s at >= 4 A, the guard trips at 0.3 s. Thresholds unchanged; roller amps / speed now logged.
