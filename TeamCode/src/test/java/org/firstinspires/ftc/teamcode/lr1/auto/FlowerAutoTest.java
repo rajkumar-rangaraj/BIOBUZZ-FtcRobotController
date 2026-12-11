@@ -137,6 +137,9 @@ public class FlowerAutoTest {
         double t = 0, collectOn = 0, doneAt = Double.NaN;
         int deploys = 0, stows = 0, pwmOffs = 0;
         boolean startStow = false;
+        /** 11 Dec: the collect states seen, the deploy time, a lateral Pedro error on the last approach leg */
+        final java.util.List<FlowerCollect.State> states = new ArrayList<>();
+        double deployCmdT = Double.NaN, lastLegShift = 0;
         boolean pedroOn = true, lostFrom = false;
         double loseAt = Double.NaN, loseUntil = Double.POSITIVE_INFINITY;
         /** after the dropout the localizer reports this instead of the real pose (a rebooted Pinpoint) */
@@ -176,7 +179,16 @@ public class FlowerAutoTest {
                     robot.stopLeg();
                 }
                 if (o.follow != null) {
-                    robot.follow(o.follow, 0.65 * FlowerPlan.DRIVE_SPEED * FlowerPlan.V_FORWARD_IN_S);
+                    AutoField.Pose to = o.follow;
+                    AutoField.Pose sta = FlowerPlan.approach(a);
+                    double hs = Math.toRadians(sta.headingDeg);
+                    double latTo = -(to.x - sta.x) * Math.sin(hs) + (to.y - sta.y) * Math.cos(hs);
+                    if (lastLegShift != 0 && Math.abs(latTo) < 1e-6 && Math.abs(to.headingDeg - sta.headingDeg) < 1e-6) {
+                        double hh = Math.toRadians(to.headingDeg);  // Pedro misses the station line sideways
+                        to = new AutoField.Pose(to.x - lastLegShift * Math.sin(hh), to.y + lastLegShift * Math.cos(hh),
+                                to.headingDeg);
+                    }
+                    robot.follow(to, 0.65 * FlowerPlan.DRIVE_SPEED * FlowerPlan.V_FORWARD_IN_S);
                 }
                 pedroOn = o.pedroDrives;
                 if (!o.pedroDrives) {
@@ -185,7 +197,19 @@ public class FlowerAutoTest {
                         robot.drive(o.drive, DT);
                     }
                 }
+                FlowerCollect.State cs = seq.collect().state();
+                if (states.isEmpty() || states.get(states.size() - 1) != cs) {
+                    states.add(cs);
+                }
+                // 11 Dec: while the scoop swings down it never gets more than EARLY_MAX_ALONG_IN past the station
+                if (!Double.isNaN(deployCmdT) && t - deployCmdT <= org.firstinspires.ftc.teamcode.lr1.hw.LR1Config.SCOOP_MOVE_S
+                        && FlowerCollect.along(FlowerPlan.approach(a), robot.pose())
+                        > FlowerPlan.EARLY_MAX_ALONG_IN + 1e-6) {
+                    problems.add(t + ": scoop swinging " + FlowerCollect.along(FlowerPlan.approach(a), robot.pose())
+                            + " in past the station");
+                }
                 if (o.scoop == ScoopControl.Cmd.DEPLOY) {
+                    deployCmdT = t;
                     deploys++;
                 } else if (o.scoop == ScoopControl.Cmd.STOW && t < 1e-9) {
                     startStow = true;                        // review 1: scoop UP at PLAY
@@ -241,7 +265,7 @@ public class FlowerAutoTest {
                         assertEquals(id, 1, sim.deploys);
                         assertEquals(id, 1, sim.stows);
                         assertTrue(id, sim.startStow);
-                        assertTrue(id + " collected " + sim.collectOn, sim.collectOn > 3.0);
+                        assertTrue(id + " collected " + sim.collectOn, sim.collectOn > 1.5);
                         assertTrue(id + " parked at " + sim.robot.pose(),
                                 sim.robot.pose().distanceTo(ParkPlan.park(a, slot)) < 1.0);
                         assertTrue(id, sim.seq.note().startsWith("collect: wiggle done"));
@@ -447,6 +471,171 @@ public class FlowerAutoTest {
         sim.run(2);
         assertTrue(sim.startStow);
         assertTrue(sim.problems.toString(), sim.problems.isEmpty());
+    }
+
+    // ---------------- 11 Dec: early deploy (the scoop DOWN during the last approach leg) ----------------
+
+    /** every pose the early-deploy window allows on the last approach leg (+ 1 in of overshoot, +-lateral, +-heading) */
+    static List<AutoField.Pose> earlyWindow(AutoField.Alliance a, AutoField.Start s) {
+        List<AutoField.Pose> legs = FlowerPlan.approachLegs(a, s);
+        AutoField.Pose st = FlowerPlan.approach(a);
+        AutoField.Pose from = legs.size() > 1 ? legs.get(legs.size() - 2) : ParkPlan.start(a, s);
+        List<AutoField.Pose> out = new ArrayList<>();
+        int n = 200;
+        for (int k = 0; k <= n; k++) {
+            double u = (double) k / n;
+            AutoField.Pose p = new AutoField.Pose(from.x + (st.x - from.x) * u, from.y + (st.y - from.y) * u,
+                    from.headingDeg + (FlowerPlan.endHeadingDeg(from.headingDeg, st.headingDeg) - from.headingDeg) * u);
+            if (p.distanceTo(st) <= FlowerPlan.DEPLOY_EARLY_IN && FlowerCollect.along(st, p)
+                    <= FlowerPlan.EARLY_MAX_ALONG_IN) {
+                out.add(p);
+            }
+        }
+        for (double over = 0; over <= FlowerPlan.EARLY_MAX_ALONG_IN + 1e-9; over += 0.25) {
+            out.add(FlowerPlan.offset(st, over, 0));
+        }
+        List<AutoField.Pose> all = new ArrayList<>();
+        for (AutoField.Pose p : out) {
+            for (double lat : new double[]{-FlowerPlan.EARLY_MAX_LATERAL_IN, 0, FlowerPlan.EARLY_MAX_LATERAL_IN}) {
+                for (double dh : new double[]{-FlowerPlan.EARLY_HEADING_DEG, 0, FlowerPlan.EARLY_HEADING_DEG}) {
+                    double h = Math.toRadians(st.headingDeg);
+                    all.add(new AutoField.Pose(p.x - lat * Math.sin(h), p.y + lat * Math.cos(h), p.headingDeg + dh));
+                }
+            }
+        }
+        return all;
+    }
+
+    /** the robot with the scoop DOWN (a box of the robot's width to SCOOP_LAND_REACH_IN) anywhere in the window: clear
+     *  of the walls / HIVE / every FLOWER (our own by OWN_FLOWER_GAP_IN: the scoop never reaches it before the creep),
+     *  the LEAVE BALLS preloads and a partner on the ALLIANCE-wall start - every alliance / start / slot */
+    @Test
+    public void theScoopDownInTheEarlyWindowIsClearOfEverything() {
+        double reach = FlowerPlan.SCOOP_LAND_REACH_IN;
+        assertTrue("reach " + reach, reach > FlowerPlan.FRONT_IN + 5);
+        for (AutoField.Alliance a : ALL) {
+            for (AutoField.Start s : AutoField.Start.values()) {
+                for (AutoField.Slot slot : AutoField.Slot.values()) {
+                    List<AutoField.Pose> window = earlyWindow(a, s);
+                    assertTrue(a + " " + s, window.size() > 9);
+                    List<double[]> balls = preloads(ParkPlan.start(a, s));
+                    AutoField.Pose partner = ParkPlan.start(a, AutoField.Start.ALLIANCE_WALL);
+                    double ph = Math.toRadians(partner.headingDeg);
+                    for (AutoField.Pose p : window) {
+                        String id = a + " " + s + " " + slot + " " + p;
+                        assertNull(id, FlowerPlan.problem(p.x, p.y, p.headingDeg, reach, FlowerPlan.WALL_GAP_IN,
+                                FlowerPlan.HIVE_GAP_IN, FlowerPlan.FLOWER_GAP_IN, FlowerPlan.flower(a)));
+                        double h = Math.toRadians(p.headingDeg), c = Math.cos(h), sn = Math.sin(h);
+                        for (double[] b : balls) {
+                            assertTrue(id + " ball", FlowerPlan.distanceToBody(p.x, p.y, c, sn, b[0], b[1], reach)
+                                    >= FlowerPlan.POLLEN_R_IN + 0.5);
+                        }
+                        if (s == AutoField.Start.CELL_WALL) {        // the partner may wait on the ALLIANCE-wall start
+                            for (double[] q : outline(partner.x, partner.y, Math.cos(ph), Math.sin(ph))) {
+                                assertTrue(id + " partner", FlowerPlan.distanceToBody(p.x, p.y, c, sn, q[0], q[1],
+                                        reach) >= 1.0);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    public void theEarlyWindowRule() {
+        AutoField.Pose st = FlowerPlan.approach(AutoField.Alliance.RED);
+        AutoField.Pose sixBack = FlowerPlan.offset(st, -5, 0);
+        assertNull(FlowerPlan.earlyRefusal(st, sixBack, 20, 20));
+        assertEquals("not within 6 in", FlowerPlan.earlyRefusal(st, FlowerPlan.offset(st, -7, 0), 10, 10));
+        assertEquals("heading", FlowerPlan.earlyRefusal(st, FlowerPlan.offset(sixBack, 0, 3), 10, 10));
+        double h = Math.toRadians(st.headingDeg);
+        assertEquals("off the station line", FlowerPlan.earlyRefusal(st,
+                new AutoField.Pose(sixBack.x - 1.5 * Math.sin(h), sixBack.y + 1.5 * Math.cos(h), st.headingDeg), 10, 10));
+        assertEquals("too fast / speed unknown", FlowerPlan.earlyRefusal(st, sixBack, 30, 30));
+        assertEquals("too fast / speed unknown", FlowerPlan.earlyRefusal(st, sixBack, Double.NaN, 0));
+        assertEquals("would overshoot the station", FlowerPlan.earlyRefusal(st, FlowerPlan.offset(st, -2, 0), 25, 25));
+        assertNull(FlowerPlan.earlyRefusal(st, FlowerPlan.offset(st, 0.8, 0), 10, -10));   // backing in (CELL WALL)
+        assertEquals("would overshoot the station", FlowerPlan.earlyRefusal(st, FlowerPlan.offset(st, 1.5, 0), 5, -5));
+    }
+
+    /** ALLIANCE WALL: the scoop goes down on the last leg, no SETTLE / no stop-and-deploy, and it is faster */
+    @Test
+    public void theEarlyDeploySkipsTheStopAndSavesTime() {
+        for (AutoField.Alliance a : ALL) {
+            for (AutoField.Start s : AutoField.Start.values()) {
+                FlowerAutoSequencer.EARLY_DEPLOY = false;
+                Sim off = new Sim(a, s, AutoField.Slot.A, 0);
+                off.run(30);
+                FlowerAutoSequencer.EARLY_DEPLOY = true;
+                Sim on = new Sim(a, s, AutoField.Slot.A, 0);
+                on.run(30);
+                String id = a + " " + s;
+                assertEquals(id, FlowerAutoSequencer.Phase.DONE, on.seq.phase());
+                assertTrue(id + " " + on.problems, on.problems.isEmpty());
+                assertTrue(id + " early at " + on.seq.earlyAt(), !Double.isNaN(on.seq.earlyAt()));
+                assertTrue(id + " " + on.states, on.states.contains(FlowerCollect.State.EARLY)
+                        && !on.states.contains(FlowerCollect.State.SETTLE));
+                assertFalse(id + " " + off.states, off.states.contains(FlowerCollect.State.EARLY));
+                assertFalse(off.seq.collect().early());
+                assertTrue(on.seq.collect().early());
+                assertEquals(id, 1, on.deploys);
+                assertEquals(id, 1, on.stows);
+                double saved = off.doneAt - on.doneAt;
+                assertTrue(id + " saved " + saved, saved >= (s == AutoField.Start.ALLIANCE_WALL ? 0.3 : 0.05));
+            }
+        }
+    }
+
+    /** a misaligned arrival (Pedro 3 in off the station line) or a late one: no early deploy - stop + settle + deploy */
+    @Test
+    public void aMisalignedOrLateArrivalFallsBackToStopAndDeploy() {
+        Sim sim = new Sim(AutoField.Alliance.RED, AutoField.Start.ALLIANCE_WALL, AutoField.Slot.A, 0);
+        sim.lastLegShift = 3.0;
+        sim.run(30);
+        assertTrue(Double.isNaN(sim.seq.earlyAt()));
+        assertEquals("off the station line", sim.seq.earlyNote());
+        assertFalse(sim.states.toString(), sim.states.contains(FlowerCollect.State.EARLY));
+        assertFalse(sim.seq.collect().early());
+        assertEquals(1, sim.deploys);                        // deployed after the stop, as before
+        assertEquals(FlowerAutoSequencer.Phase.DONE, sim.seq.phase());
+        assertTrue(sim.problems.toString(), sim.problems.isEmpty());
+
+        Sim late = new Sim(AutoField.Alliance.RED, AutoField.Start.ALLIANCE_WALL, AutoField.Slot.A, 20);
+        late.run(30);
+        assertTrue(Double.isNaN(late.seq.earlyAt()));
+        assertEquals(0, late.deploys);
+    }
+
+    /** a localization loss while the scoop swings down during the leg: Pedro stops, the scoop stays down limp, never
+     *  stowed near the FLOWER, never drives again */
+    @Test
+    public void aFaultMidSwingStopsPedroAndLeavesTheScoopLimp() {
+        Sim sim = new Sim(AutoField.Alliance.RED, AutoField.Start.ALLIANCE_WALL, AutoField.Slot.A, 0);
+        while (sim.seq.collect().state() != FlowerCollect.State.EARLY && sim.t < 20) {
+            sim.run(sim.t + DT / 2);
+        }
+        assertEquals(FlowerCollect.State.EARLY, sim.seq.collect().state());
+        sim.run(sim.t + 0.1);                                // mid-swing
+        sim.loseAt = sim.t;
+        sim.run(sim.t + 0.2);                                // latched at 0.1 s
+        assertEquals(FlowerAutoSequencer.Phase.FAULT, sim.seq.phase());
+        assertFalse(sim.robot.busy());                       // Pedro stopped
+        AutoField.Pose at = sim.robot.pose();
+        int pwm = sim.pwmOffs;
+        sim.run(30);
+        assertTrue(sim.seq.collect().clearWait());
+        assertEquals(0, sim.stows);
+        assertTrue(sim.pwmOffs > pwm || pwm > 0);
+        assertTrue(sim.robot.pose().distanceTo(at) < 1e-9);
+        assertTrue(sim.problems.toString(), sim.problems.isEmpty());
+    }
+
+    @Test
+    public void theTimeModelOfTheEarlyDeploy() {
+        assertEquals(0.57, FlowerPlan.earlySavingS(AutoField.Start.ALLIANCE_WALL), 0.05);
+        assertTrue(FlowerPlan.earlySavingS(AutoField.Start.CELL_WALL) < FlowerPlan.earlySavingS(
+                AutoField.Start.ALLIANCE_WALL));
     }
 
     // ---------------- helpers ----------------

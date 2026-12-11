@@ -45,6 +45,13 @@ public final class FlowerAutoSequencer {
     private final double parkS;
     private Phase phase = Phase.APPROACH;
     private double startT = Double.NaN, lossSince = Double.NaN;
+    /** 11 Dec (coach): deploy the scoop during the last approach leg when the window allows (false = always stop) */
+    public static boolean EARLY_DEPLOY = true;
+    private final AutoField.Pose station;
+    private final int approachLegs;
+    private AutoField.Pose lastHere;
+    private double lastHereT = Double.NaN, earlyAt = Double.NaN;
+    private String earlyNote = null;
     /** a pose dropout during COLLECT longer than this = hard fault (shorter: FlowerCollect recovers) */
     public static final double COLLECT_LOSS_S = 2.0;
     private org.firstinspires.ftc.teamcode.lr1.logic.AutoFlow.LocalizationWatch watch =
@@ -61,6 +68,8 @@ public final class FlowerAutoSequencer {
         this.slot = slot;
         approach = new ParkSequencer(FlowerPlan.approachLegs(a, s), ParkPlan.Mode.LEAVE_BALLS, waitS,
                 ParkPlan.start(a, s));
+        approachLegs = FlowerPlan.approachLegs(a, s).size();
+        station = FlowerPlan.approach(a);
         collect = new FlowerCollect(cfg);
         parkLegs = FlowerPlan.parkLegs(a, slot);
         parkS = FlowerPlan.parkSeconds(a, slot);
@@ -98,6 +107,15 @@ public final class FlowerAutoSequencer {
         }
         Phase before = phase;
         AutoField.Pose pedroHere = healthyNow ? here : null;
+        // speed + speed toward the FLOWER from consecutive healthy poses (the early-deploy window)
+        double speed = Double.NaN, vAlong = Double.NaN;
+        if (pedroHere != null && lastHere != null && t - lastHereT > 1e-4 && t - lastHereT <= 0.15) {
+            double dt = t - lastHereT, hs = Math.toRadians(station.headingDeg);
+            speed = pedroHere.distanceTo(lastHere) / dt;
+            vAlong = ((pedroHere.x - lastHere.x) * Math.cos(hs) + (pedroHere.y - lastHere.y) * Math.sin(hs)) / dt;
+        }
+        lastHere = pedroHere;
+        lastHereT = t;
         // review 2: Pedro phases latch a 0.1 s loss (as the PARK AUTO); in COLLECT a dropout is FlowerCollect's
         // (drive 0, limp after 0.25 s, the pose back = one controlled back-off), a HARD fault only after COLLECT_LOSS_S
         String latchedFault = phase == Phase.COLLECT ? null : watch.update(t, healthReason);
@@ -110,6 +128,10 @@ public final class FlowerAutoSequencer {
             o.stopPedro |= wasActive && !approach.legActive() && o.follow == null;   // as LR1ParkAutoBase
             if (approach.step() == ParkSequencer.Step.FAULT) {
                 fail(approach.fault(), t);
+            } else if (approach.step() == ParkSequencer.Step.DONE && collect.active() && collect.early()) {
+                o.stopPedro = true;                          // 11 Dec: the scoop is already down - straight to IN
+                collect.arrived(t, pedroHere);
+                phase = Phase.COLLECT;
             } else if (approach.step() == ParkSequencer.Step.DONE) {
                 o.stopPedro = true;
                 double worst = FlowerCollect.maxSeconds();
@@ -120,6 +142,13 @@ public final class FlowerAutoSequencer {
                     note = String.format(Locale.US, "collect SKIPPED: %.1f s + %.1f + park %.1f > %.0f s", t, worst,
                             parkS, FlowerPlan.PARK_BY_S);
                     startPark(here);
+                }
+            } else if (!collect.active()) {
+                earlyNote = earlyRefusal(t, healthyNow, latchedFault, pedroHere, speed, vAlong);
+                if (earlyNote == null && collect.startEarly(t) == null) {
+                    earlyAt = t;
+                    note = String.format(Locale.US, "EARLY DEPLOY at %.2f s, %.1f in before the station, %.0f in/s", t,
+                            pedroHere.distanceTo(station), speed);
                 }
             }
         }
@@ -137,8 +166,9 @@ public final class FlowerAutoSequencer {
                 fail(ParkSequencer.driveRefusal(t), t);
             }
         }
-        if (phase == Phase.COLLECT || (phase == Phase.FAULT && collect.active())) {
-            cin.pose = phase == Phase.COLLECT && healthyNow ? here : null;
+        if (phase == Phase.COLLECT || (phase == Phase.FAULT && collect.active())
+                || (phase == Phase.APPROACH && collect.active())) {
+            cin.pose = phase != Phase.FAULT && healthyNow ? here : null;
             cin.still = still;
             cin.rollerJam = rollerJam;
             cin.indexerJam = indexerJam;
@@ -151,7 +181,7 @@ public final class FlowerAutoSequencer {
             cin.deadline = FlowerPlan.PARK_BY_S - parkS - FlowerCollect.BACK_OFF_TIMEOUT_S - tail;
             cin.recoverBy = FlowerPlan.PARK_BY_S - parkS - tail;
             FlowerCollect.Out c = collect.update(t, cin);
-            if (phase == Phase.COLLECT && collect.poseFault() != null) {
+            if ((phase == Phase.COLLECT || phase == Phase.APPROACH) && collect.poseFault() != null) {
                 localizationLost = collect.poseFault();      // review 3: a jumped pose = hard fault, limp, no drive
                 fail(collect.poseFault(), t);
                 c.drive = null;
@@ -192,6 +222,39 @@ public final class FlowerAutoSequencer {
         }
         o.pedroDrives = (phase == Phase.APPROACH || phase == Phase.PARK) && ParkSequencer.driveRefusal(t) == null;
         return o;
+    }
+
+    /**
+     * 11 Dec: null = the scoop may go DOWN now, during the approach - the LAST leg running, localization healthy, the
+     * AUTO budget still fits the whole collect + park, and FlowerPlan.earlyRefusal (within DEPLOY_EARLY_IN, heading,
+     * on the station line, slow enough, never past the station by more than EARLY_MAX_ALONG_IN)
+     */
+    private String earlyRefusal(double t, boolean healthyNow, String latched, AutoField.Pose here, double speed,
+                                double vAlong) {
+        if (!EARLY_DEPLOY) {
+            return "early deploy off";
+        }
+        if (!healthyNow || latched != null || here == null) {
+            return "localization";
+        }
+        if (approach.step() != ParkSequencer.Step.DRIVE || approach.leg() != approachLegs - 1
+                || !approach.legActive()) {
+            return "not on the last leg";
+        }
+        if (t + FlowerCollect.maxSeconds() + parkS > FlowerPlan.PARK_BY_S) {
+            return "past the AUTO deadline";
+        }
+        return FlowerPlan.earlyRefusal(station, here, speed, vAlong);
+    }
+
+    /** why the scoop did not go down early on the last leg (null = it did / not there yet) */
+    public String earlyNote() {
+        return earlyNote;
+    }
+
+    /** when the early deploy was commanded (NaN = never) */
+    public double earlyAt() {
+        return earlyAt;
     }
 
     private void startPark(AutoField.Pose here) {
