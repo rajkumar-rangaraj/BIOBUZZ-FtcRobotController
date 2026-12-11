@@ -88,8 +88,8 @@ public class FlowerCollectTest {
                 problems.add(t + ": rollers " + o.rollers);
             }
             FlowerCollect.State s = fc.state();
-            boolean swing = s == FlowerCollect.State.DEPLOY || s == FlowerCollect.State.STOW
-                    || s == FlowerCollect.State.SETTLE;
+            // 11 Dec coach: the collector keeps running while the scoop LIFTS (STOW); never on the way down
+            boolean swing = s == FlowerCollect.State.DEPLOY || s == FlowerCollect.State.SETTLE;
             if (swing && (o.rollers != 0 || o.indexer != 0)) {
                 problems.add(t + ": feed during a scoop swing (" + s + ")");
             }
@@ -167,6 +167,26 @@ public class FlowerCollectTest {
         assertNull(r.fc.fault());
         assertTrue("back at the deploy station: " + r.sim.pose(), r.sim.pose().distanceTo(station()) < 1.0);
         assertTrue("whole collect " + r.t, r.t <= FlowerCollect.maxSeconds());
+    }
+
+    /** 11 Dec coach: the collector keeps running (store mode) through the settle and the lift, off once DONE */
+    @Test
+    public void theCollectorRunsThroughTheLift() {
+        Run r = new Run(station(), FlowerPlan.APPROACH_TO_CONTACT_IN - 0.3);
+        r.fc.startAuto(0);
+        boolean onInStow = false, offWhenDone = true;
+        while (r.t < 20 && r.fc.state() != FlowerCollect.State.DONE) {
+            FlowerCollect.State before = r.fc.state();
+            FlowerCollect.Out o = r.step();
+            if (before == FlowerCollect.State.STOW && r.fc.state() == FlowerCollect.State.STOW) {
+                onInStow |= o.rollers == FlowerCollect.COLLECTOR_POWER;
+            }
+        }
+        FlowerCollect.Out last = r.step();
+        offWhenDone &= last.rollers == 0 && last.indexer == 0;
+        assertTrue("collector on while the scoop lifts", onInStow);
+        assertTrue("collector off once DONE", offWhenDone);
+        assertTrue(r.problems.toString(), r.problems.isEmpty());
     }
 
     @Test

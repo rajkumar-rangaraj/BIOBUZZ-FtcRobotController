@@ -358,11 +358,12 @@ public final class FlowerCollect {
             poseLostSince = Double.NaN;
         }
         boolean collecting = state == State.IN || state == State.WIGGLE_BACK || state == State.WIGGLE_IN
-                || state == State.DWELL || state == State.HOLD || state == State.BACK_OFF;
+                || state == State.DWELL || state == State.HOLD || state == State.BACK_OFF
+                || state == State.STOW_SETTLE || state == State.STOW;
         if (collecting && !feedOff && (in.rollerJam || in.indexerJam)) {
             feedOff = true;
             fault = (in.rollerJam ? "COLLECTOR" : "INDEXER") + " JAM (stall guard)";
-            if (state != State.BACK_OFF) {
+            if (state != State.BACK_OFF && state != State.STOW_SETTLE && state != State.STOW) {
                 endReason = fault;
                 if (wiggle) {
                     go(State.BACK_OFF, t);
@@ -437,10 +438,10 @@ public final class FlowerCollect {
                 break;                                       // the driver drives
             case BACK_OFF:
                 if (move(o, t, in, targets().length - 1, BACK_OFF_TIMEOUT_S)) {
-                    feedOff = true;
                     if (clear(in.pose)) {
-                        go(State.STOW_SETTLE, t);
+                        go(State.STOW_SETTLE, t);                // 11 Dec coach: keep collecting through the lift
                     } else {
+                        feedOff = true;
                         limp(t);
                     }
                 }
@@ -495,8 +496,11 @@ public final class FlowerCollect {
             default:
                 break;
         }
+        // 11 Dec coach: the collector stopped before the scoop lifted and missed balls - keep collecting (store
+        // mode, gate locked) through the settle and the lift; a jam still turns it off (feedOff)
         boolean feed = !feedOff && (state == State.IN || state == State.WIGGLE_BACK || state == State.WIGGLE_IN
-                || state == State.DWELL || state == State.HOLD || state == State.BACK_OFF);
+                || state == State.DWELL || state == State.HOLD || state == State.BACK_OFF
+                || state == State.STOW_SETTLE || state == State.STOW);
         o.rollers = feed ? COLLECTOR_POWER : 0;
         o.indexer = packRule(t, feed ? STORE_POWER : 0, in.idxVel, feed);
         if (o.drive == null) {
