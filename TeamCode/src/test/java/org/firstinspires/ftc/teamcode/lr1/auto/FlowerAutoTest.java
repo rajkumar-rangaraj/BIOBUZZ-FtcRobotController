@@ -139,6 +139,9 @@ public class FlowerAutoTest {
         boolean startStow = false;
         boolean pedroOn = true, lostFrom = false;
         double loseAt = Double.NaN, loseUntil = Double.POSITIVE_INFINITY;
+        /** after the dropout the localizer reports this instead of the real pose (a rebooted Pinpoint) */
+        AutoField.Pose returnsAs;
+        AutoField.Pose poseAt28;
 
         Sim(AutoField.Alliance a, AutoField.Start s, AutoField.Slot slot, double wait) {
             this.a = a;
@@ -156,7 +159,11 @@ public class FlowerAutoTest {
                 if (pedroOn) {
                     robot.stepLeg(DT);
                 }
-                AutoField.Pose here = healthy ? robot.pose() : null;
+                AutoField.Pose here = !healthy ? null
+                        : returnsAs != null && !Double.isNaN(loseAt) && t >= loseUntil ? returnsAs : robot.pose();
+                if (poseAt28 == null && t >= ParkSequencer.DRIVE_CUT_S) {
+                    poseAt28 = robot.pose();
+                }
                 motion.update(t, here);
                 FlowerAutoSequencer.Out o = seq.update(t, healthy ? null : "Pinpoint not READY", robot.busy(), here, motion.still(),
                         false, false, 0);
@@ -289,6 +296,64 @@ public class FlowerAutoTest {
             assertTrue(id, sim.robot.pose().distanceTo(ParkPlan.park(AutoField.Alliance.RED, AutoField.Slot.A)) < 1.0);
             assertTrue(sim.seq.hadDropout());
             assertNull(sim.seq.localizationLost());
+        }
+    }
+
+    /** review 3: a Pinpoint that comes back REBOOTED (Pedro 0, 0, 0) after a dropout at the FLOWER: hard fault, limp */
+    @Test
+    public void aRebootedPinpointPoseIsRejectedAndTheRobotNeverDrivesAgain() {
+        Sim sim = new Sim(AutoField.Alliance.RED, AutoField.Start.CELL_WALL, AutoField.Slot.A, 0);
+        while (sim.seq.collect().state() != FlowerCollect.State.WIGGLE_IN && sim.t < 20) {
+            sim.run(sim.t + DT / 2);
+        }
+        sim.loseAt = sim.t;
+        sim.loseUntil = sim.t + 0.5;
+        sim.returnsAs = new AutoField.Pose(-72, -72, 0);    // Pedro (0, 0, 0) in the AutoField frame
+        AutoField.Pose at = sim.robot.pose();
+        sim.run(30);
+        assertEquals(FlowerAutoSequencer.Phase.FAULT, sim.seq.phase());
+        assertTrue(sim.seq.localizationLost(), sim.seq.localizationLost().startsWith("POSE JUMP"));
+        assertTrue(sim.robot.pose().distanceTo(at) < 1e-9);  // never drove on the garbage pose
+        assertEquals(0, sim.stows);
+        assertTrue(sim.seq.collect().clearWait());
+        assertTrue(sim.problems.toString(), sim.problems.isEmpty());
+
+        Sim ok = new Sim(AutoField.Alliance.RED, AutoField.Start.CELL_WALL, AutoField.Slot.A, 0);   // a true return
+        while (ok.seq.collect().state() != FlowerCollect.State.WIGGLE_IN && ok.t < 20) {
+            ok.run(ok.t + DT / 2);
+        }
+        ok.loseAt = ok.t;
+        ok.loseUntil = ok.t + 0.5;
+        ok.returnsAs = new AutoField.Pose(ok.robot.x + 1.0, ok.robot.y, ok.robot.hDeg + 3);   // within the envelope
+        ok.run(ok.t + 0.6);
+        assertTrue(ok.seq.collect().poseFault() == null);
+    }
+
+    /** review 3: an outage late in the collect never pushes the park past the cut - parked in time, or limp and put */
+    @Test
+    public void aLateOutageNeverDrivesPastTheCut() {
+        for (AutoField.Slot slot : AutoField.Slot.values()) {
+            for (double lossS : new double[]{0.6, 1.0, 1.5, 1.9}) {
+                Sim sim = new Sim(AutoField.Alliance.RED, AutoField.Start.CELL_WALL, slot,
+                        FlowerPlan.maxWait(AutoField.Start.CELL_WALL, slot));
+                while (sim.seq.collect().state() != FlowerCollect.State.DWELL && sim.t < 25) {
+                    sim.run(sim.t + DT / 2);
+                }
+                sim.loseAt = sim.t;
+                sim.loseUntil = sim.t + lossS;
+                AutoField.Pose at = sim.robot.pose();
+                sim.run(30);
+                String id = slot + " loss " + lossS + " " + sim.seq.collect().fault();
+                if (sim.seq.phase() == FlowerAutoSequencer.Phase.DONE) {
+                    assertTrue(id + " done at " + sim.doneAt, sim.doneAt < ParkSequencer.DRIVE_CUT_S);
+                } else {
+                    assertTrue(id, sim.seq.collect().clearWait());   // limp, robot put, never stowed at the FLOWER
+                    assertTrue(id, sim.robot.pose().distanceTo(at) < 1e-9);
+                    assertEquals(id, 0, sim.stows);
+                }
+                assertTrue(id, sim.robot.pose().distanceTo(sim.poseAt28) < 1e-9);   // nothing moves after the cut
+                assertTrue(id + " " + sim.problems, sim.problems.isEmpty());
+            }
         }
     }
 

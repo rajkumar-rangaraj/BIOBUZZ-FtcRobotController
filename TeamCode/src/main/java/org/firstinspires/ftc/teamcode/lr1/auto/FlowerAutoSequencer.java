@@ -143,9 +143,18 @@ public final class FlowerAutoSequencer {
             cin.indexerJam = indexerJam;
             cin.idxVel = idxVel;
             cin.balls = -1;                                  // no proven ball count yet: the time cap decides
-            cin.deadline = FlowerPlan.PARK_BY_S - parkS - 2 * FlowerCollect.BACK_OFF_TIMEOUT_S
-                    - FlowerCollect.STOW_WAIT_S;
+            // review 3: the stow-settle wait is budgeted too; a recovery (the retried back-off after a pose loss)
+            // may only START while the back-off, the settle, the stow and the park still fit by PARK_BY_S - later the
+            // scoop stays limp and the robot stays put (the drive cut ends the AUTO there: safe, not parked)
+            double tail = FlowerCollect.BACK_OFF_TIMEOUT_S + FlowerCollect.STILL_WAIT_S + FlowerCollect.STOW_WAIT_S;
+            cin.deadline = FlowerPlan.PARK_BY_S - parkS - FlowerCollect.BACK_OFF_TIMEOUT_S - tail;
+            cin.recoverBy = FlowerPlan.PARK_BY_S - parkS - tail;
             FlowerCollect.Out c = collect.update(t, cin);
+            if (phase == Phase.COLLECT && collect.poseFault() != null) {
+                localizationLost = collect.poseFault();      // review 3: a jumped pose = hard fault, limp, no drive
+                fail(collect.poseFault(), t);
+                c.drive = null;
+            }
             o.drive = phase == Phase.COLLECT ? c.drive : null;   // FAULT: never drive
             o.rollers = c.rollers;
             o.indexer = c.indexer;
