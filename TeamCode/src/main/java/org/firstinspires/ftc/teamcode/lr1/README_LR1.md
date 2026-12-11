@@ -261,6 +261,154 @@ dropout, and while it waits after the back-off), = FAULT: it stops and NEVER ski
 cut at 28 s from PLAY on the AUTO's own clock wherever it is (the follower is not updated on / after that loop). The old pose is invalidated at INIT; only a NORMAL, healthy end
 (not an exception) marks the pose as set for the TeleOp (TeleOp INIT HOLD A then is refused - it would overwrite it). Log: `/sdcard/lr1/park_*.csv`. VERIFY on the field: both start poses on the tape, the slot rows.
 
+## FLOWER collect (11 Dec, branch auto-scoop) - AUTO + TeleOp "LR1 Scoop Flower"
+
+The scoop now sits on hard stops both ways. One pure, unit-tested sequence (`auto/FlowerCollect`) is used by a NEW
+AUTO and a NEW TeleOp; the PARK / LEAVE BALLS AUTOs, MANUAL and RED / BLUE are not changed.
+
+**The sequence** (robot square to a FLOWER at the DEPLOY STATION: tracking centre 22.3 in from the FLOWER's wall,
+intake bumper ~6 in from its ring): SETTLE (robot still, max 1 s, else refused) -> DEPLOY (scoop DOWN; PWM off 1.0 s
+later, it rests on the bottom stop) -> IN (collector 0.8 + indexer at the STORE power 0.4 into the LOCKED gate, creep
+in until CONTACT = the scoop's stop face on the FLOWER) -> 3 x WIGGLE (back 2 in, in again; yaw 0 / +4 / -4 deg) ->
+DWELL 0.6 s -> BACK_OFF to the station (collector + indexer still on) -> STOW (collector + indexer OFF, scoop UP).
+Safety, every loop: flywheel 0, kicker 0, gate LOCKED; the indexer only ever gets the store power (never the 0.9 shot
+feed) with MANUAL's packed-stack rule (stalled 0.1 s -> rests 0.3 s, before the 0.3 s stall guard can latch a JAM);
+no feed and no drive while the scoop swings; no wheel above 0.25 (creep 0.15 = ~0.3 m/s under the hub's speed
+control); a move with no progress for 0.3 s (the stop face on the FLOWER) ends - it never keeps pushing. Ends early
+(-> back off, stow): 6 s after IN began (time cap), the AUTO deadline, 4 balls (only when a count is known - none yet,
+see open items), a collector / indexer JAM (feed off at once). Pose lost 0.25 s while driving / cancel near the FLOWER =
+drive 0, scoop DOWN limp until clear (review round 1 below).
+
+**LR1 AUTO COLLECT FLOWER + PARK RED / BLUE** (group LR1, `LR1FlowerAutoBase`, `FlowerAutoSequencer`, `FlowerPlan`).
+The robot starts **EMPTY**: preloads as LEAVE BALLS (all 4 on the floor, each touching the robot, our side). INIT =
+the PARK AUTOs': A / B slot, D-pad LEFT = CELL WALL / RIGHT = ALLIANCE WALL (unconfirmed = never drives), D-pad up /
+down = wait (clamped so the worst case still parks by 27 s; the max is on the INIT screen), HOLD X 1 s = turret zero.
+Route: back straight off the start wall **24 in** (clears a preload touching the rear end of a robot side; ALLIANCE
+WALL then slides along the wall to the FLOWER's row), Pedro to the deploy station, the collect, then the PARK AUTO's
+lane into the slot. FLOWER = **ours on our ALLIANCE WALL** (RED FLOWER_3 x -68.1 y -23.4, column 1 R2/R3 seam; BLUE
+FLOWER_4): nearest to both starts, on our side, at the audience end of our wall - the opposite end from the LOADING
+ZONE where the partner parks - and the park drive from it is the proven lane. The rear-wall FLOWER is behind the HIVE
+next to the LOADING ZONE traffic and ~30 in further. **Tell the partner: we use the alliance-wall FLOWER from ~3 to
+~13 s (+ the INIT wait); stay off the audience half of our wall.** Time (model, worst case = collect to its cap): ~20-21 s with wait 0;
+the full software sim parks at ~10 s. 30 s: the collect starts only if now + its worst case (12.2 s) + the park
+estimate fits 27 s (else skipped: straight to PARK), and its back-off is forced early enough (deadline = 27 s - park
+estimate - 2 back-offs - stow) that the park still ends by 27 s. All ParkSequencer
+rules (6 s leg timeout, 8 in corridor, latched localization loss, 28 s drive cut - also checked at the collect's own
+drive writes). A fault while the scoop is down: drive 0, collector off, scoop limp (UP only if clear of the FLOWER). Log
+`/sdcard/lr1/flower_*.csv`. Tests (`FlowerAutoTest`): every leg + the wiggle at EVERY FLOWER clear of walls / whole
+HIVE / FLOWERs (body 0.5 in from its own FLOWER, also with a 0.5 in overshoot), the preloads never touched after the
+back-off, a partner on the ALLIANCE-wall start >= 1 in, the 30 s budget for every start / slot / max wait, a full
+kinematic sim of all 16 combinations (DONE before 28 s, parked within 1 in, every real pose clear).
+
+**Review round 1 (11 Dec):**
+
+* **AUTO: scoop UP at PLAY** (nothing moves in INIT, as MANUAL's blocker; the AUTO starts on a wall start, never at a
+  FLOWER): the first loop commands STOW and nothing drives for the swing (0.62 s) - a STOP mid-collect may have left
+  it down. (Scoop Flower: see round 2.)
+* **Contact**: the creep and every "in" stroke aim 0.5 in PAST the planned contact (`CONTACT_OVERREACH_IN`) and end
+  only on contact (no progress for 0.3 s = the stop face on the FLOWER), past the planned contact (tolerance 0.15 in
+  - "no stop face", counted), or the 1.5 s timeout - never 0.5 in short. The end reason shows "stop face n/4". DWELL
+  is drive 0 (no push).
+* **Never stow AT the FLOWER**: B / X / a stick takeover / an AUTO fault / a pose loss / the manual cap near the
+  FLOWER = **CLEAR_WAIT: scoop DOWN with its PWM OFF (limp)**, collector + indexer off. It lifts by itself once
+  CLEAR (3 in back from the contact line, or backed 3 in since the stop, `STOW_CLEAR_IN`) and still. AUTO: drive 0;
+  a pose back = one controlled back-off, then stow; no pose / an AUTO FAULT = it stays limp (screen "SCOOP DOWN
+  (limp)"). TeleOp: the driver drives (slow) - back away and stop, or **B / X again = lift now**.
+* Scoop down = **no wheel above 0.35** whatever the input (D-pad 0.85, L3, sticks).
+* `MotorGuard` (shared): an unread current loop (NaN) no longer resets the over-current timer - only a fresh reading
+  below the cut-off or a zero command does. The AUTO / Scoop Flower read every 3rd loop and the web ShootRig every
+  5th, so a 4.5 A load never tripped there; MANUAL / RED / BLUE read every powered loop (unchanged: their timer was
+  never reset by NaN while powered; a zero command resets it as before).
+
+**Review round 2 (11 Dec):**
+
+* **Scoop Flower at PLAY: scoop state UNKNOWN** (a STOP at a FLOWER may have left it down AT the ring): nothing is
+  commanded (it stays limp), the screen says "SCOOP STATE UNKNOWN: drive clear of any FLOWER, then press B to lift",
+  no wheel above 0.35, A / X refused; **B** = lift (robot held still for the swing).
+* The scoop lifts only from **STOW_SETTLE**: the wheels commanded 0 from the loop before, measured still (< 2 in/s,
+  < 10 deg/s) and clear - a robot still reversing after a jam / back-off is never lifted (else limp after 1 s).
+  A pose loss always goes limp (no pose = no "still" / "clear").
+* Scoop Flower: **one button action per loop** (B > X > A > Y); B / X lift a limp scoop only if it was already
+  waiting before that loop (B + X in one sample = one stop, not stop + lift).
+* AUTO: a Pinpoint dropout during the COLLECT is recoverable (drive 0 while missing; limp after 0.25 s; the pose back
+  = one controlled back-off, then it parks); only a loss of 2 s (`COLLECT_LOSS_S`) there is a hard FAULT. On the Pedro
+  legs a 0.1 s loss still latches as before. Any dropout = the pose is not published for the TeleOp.
+* `MotorGuard`: a zero command resets the over-current timer BEFORE the current sample is judged (a high sample on
+  the loop the command goes to 0 belongs to the previous output: no trip).
+
+**Review round 3 (11 Dec):**
+
+* **Pose jump check** (`FlowerCollect.JUMP_*`): while a collect runs, a pose is accepted only within 2 in + 30 in/s x
+  gap and 15 deg + 90 deg/s x gap of the last good one (the robot is commanded still while the pose is missing). A
+  rebooted Pinpoint coming back at (0, 0, 0) = "POSE JUMP" hard fault: scoop limp, never drives or lifts on a pose
+  again (AUTO: FAULT, robot stays; TeleOp: the driver drives, B / X lifts).
+* Every lift (the TeleOp's first B, B / X again in CLEAR_WAIT) goes through the stop-and-settle step: wheels 0 from
+  the loop before (the sticks are ignored meanwhile), measured still (no pose: 0.3 s of wheels 0), then the servo. Not
+  still within 1 s = not lifted ("press B again").
+* AUTO time budget: the collect's deadline now also budgets the stow-settle wait (worst case 12.2 s). A pose outage
+  is NOT budgeted - decision: the one recovery back-off may only START while back-off + settle + stow + the park
+  still fit by 27 s (`Inputs.recoverBy`); a pose back later = **no recovery: scoop limp, robot stays at the FLOWER**
+  (not parked, nothing hits anything; the 28 s cut ends the AUTO). Sim: outages of 0.6-1.9 s at the latest collect
+  either park before 28 s or stay put, never move after the cut.
+**Review round 4 (11 Dec):** while the collect held the wheels (0 or its creep - never the driver) since the last good
+pose, the jump envelope is capped at **4 in / 20 deg whatever the gap** (`JUMP_MAX_IN` / `JUMP_MAX_DEG`, TODO(robot
+tune): coast + a nudge) - a ~2 s reboot to the Pedro origin is rejected on both alliances, every start / slot. Only a
+TeleOp driver driving during the gap gets the speed envelope (2 in + 30 in/s x gap). An ACCEPTED return after a
+dropout (> 0.1 s) may still be up to 4 in off: the back-off goes that much further back and "clear" needs that much
+more room (sim: a 2.5 in / 5 deg return after 1.9 s still parks, the real scoop never lifts within 3 in of contact).
+**Round 5 fixes (11 Dec) - made AFTER the final review round, NOT reviewed:**
+
+* **No park on an uncertain pose:** any pose that comes back after a dropout (> 0.1 s) during the collect may be
+  biased by up to 4 in, so the AUTO does the controlled back-off + stow and then **does NOT park: it stays put**
+  (phase `NO_PARK`; screen / log "!! no park: pose uncertain after dropout"). This supersedes "the pose back = one
+  controlled back-off, then it parks" in rounds 2-3. Sim: 0.15-1.5 s dropouts and +-3.8 in biased returns never
+  cross a wall, the FLOWER or the stow clearance.
+* **No inward stroke on a corrected pose:** an accepted return after a gap > 0.1 s during IN / WIGGLE / DWELL (also
+  a short one, before the 0.25 s limp) ends the inward collection at once and goes straight to the controlled
+  back-off (then the bullet above).
+
+
+| Button | Job |
+|---|---|
+| **START of the OpMode** | scoop state UNKNOWN: drive clear of any FLOWER (no wheel above 0.35), then **B** = lift; A / X only after that |
+| left stick / right stick X, D-pad, HOLD L3 | drive exactly as MANUAL (robot-centric); while the scoop is down no wheel above 0.35 (any input) |
+| **A** | **AUTO COLLECT here**: square to the FLOWER, intake bumper ~6 in from its ring, hands off - the whole sequence above at the current pose (needs the Pinpoint; it is read, never reset). **Any stick / D-pad = stop, you drive**; near the FLOWER the scoop stays DOWN limp until you back away 3 in and stop (or B) |
+| **X** | **MANUAL COLLECT**: scoop DOWN + collector + indexer ON, YOU drive in slowly and back and forth; **X again** = stop (scoop limp: back away 3 in and stop, it lifts), **X / B once more** = lift now (ends by itself after 20 s / a JAM) |
+| **B** | stop: collector + indexer OFF; clear of the FLOWER scoop UP, near it scoop DOWN limp (back away, it lifts); **B again** = lift now |
+| Y | clear a collector / indexer JAM |
+
+Never shoots (flywheel / kicker off, gate locked; shoot in the match TeleOps). Log `/sdcard/lr1/scoopflower_*.csv`.
+
+Tuning constants (`FlowerCollect`, all TODO(robot tune)): `WIGGLE_BACK_IN` 2.0, `WIGGLE_CYCLES` 3, `WIGGLE_YAW_DEG`
+4, `DWELL_S` 0.6, `COLLECT_MAX_S` 6.0, `MANUAL_MAX_S` 20, `CREEP_POWER` 0.15, `TURN_POWER_MAX` 0.15,
+`MAX_WHEEL_POWER` 0.25, `KP_IN` 0.05, `KP_DEG` 0.01, `MIN_POWER` 0.04, `TOL_IN` 0.5, `TOL_DEG` 1.5,
+`MOVE_TIMEOUT_S` 1.5, `BLOCKED_S` 0.3, `CONTACT_OVERREACH_IN` 0.5, `CONTACT_TOL_IN` 0.15, `STOW_CLEAR_IN` 3; powers `COLLECTOR_POWER` = MANUAL's 0.8, `STORE_POWER` = MANUAL's 0.4.
+`FlowerPlan`: `DEPLOY_STATION_IN` 22.3 / `CONTACT_IN` 17.2 (SOFTWARE_PLAN C3r numbers, as the Dry Run),
+`BACK_OFF_CELL_IN` / `BACK_OFF_ALLIANCE_IN` 24, `POLLEN_R_IN` 2.5, `DRIVE_SPEED` 0.6 (the PARK AUTOs').
+
+Robot test checklist (practice FLOWER with 4 POLLEN, robot EMPTY, then on the field):
+
+1. LR1 Scoop Flower, robot on blocks: X -> the scoop swings down and rests on the bottom stop (PWM OFF after 1 s),
+   collector IN, indexer IN slowly, gate stays LOCKED, kicker + flywheel still; X -> scoop UP. B does the same.
+2. On the floor, X: drive in by hand, back and forth - does it take all 4 POLLEN? Note what worked (stroke, yaw).
+3. A at the deploy station (bumper ~6 in, square): it creeps in, the stop face meets the ring without pushing the
+   FLOWER (G418: light contact only), 3 wiggles, backs off, scoop UP. Count the POLLEN taken; tune `WIGGLE_*`,
+   `DWELL_S`, `CONTACT_IN` / `DEPLOY_STATION_IN` (log x / y / heading), `CREEP_POWER`.
+4. A, then a stick at the FLOWER: it stops, the scoop goes limp (screen "SCOOP DOWN (limp)"), back away 3 in and
+   stop: it lifts. A with the Pinpoint unplugged: refused, X still works. Scoop Flower STOP at the FLOWER, re-INIT,
+   PLAY: nothing moves by itself; drive clear, B lifts it. AUTO STOP mid-collect, re-INIT on the start, PLAY: the
+   scoop goes UP before anything drives. AUTO with the Pinpoint unplugged for ~0.5 s at the FLOWER: limp, then
+   backs off, lifts, parks.
+5. Hold a POLLEN in the rollers until the guard trips: feed off at once, back off, scoop UP, "COLLECTOR JAM".
+6. 4 POLLEN collected: the stack packs on the gate, the indexer rests / retries, no INDEXER JAM.
+7. AUTO COLLECT FLOWER + PARK on an empty field, both starts, both slots, wait 0 and max: parked < 28 s (log `t`),
+   never touches the preloads, the HIVE or the FLOWER body; then the TeleOp shoots the 4.
+8. Partner rehearsal: their route keeps off the audience half of our wall.
+
+Open items: no proven ball count (G407 grip / pack counts not verified on LR1) - the collect stops by its 6 s cap
+(AUTO) / X or 20 s (TeleOp), `balls` is wired for when one exists; POLLEN size assumed 5 in; DEPLOY / CONTACT
+distances and the creep gains are design numbers until step 3; the 24 in back-off is longer than the PARK AUTO's 12.
+
 ## LR1 TeleOp MANUAL (backup) (group "LR1")
 
 For testing and as a match fallback when the main TeleOp cannot be used (turret not zeroed, Pinpoint / camera / pose
