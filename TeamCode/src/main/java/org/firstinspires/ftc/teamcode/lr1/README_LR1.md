@@ -34,7 +34,7 @@ Configure exactly these names (Driver Station -> Configure Robot). Expansion Hub
 | `rollers` | Expansion Hub motor 3 | goBILDA 5202/3/4 series motor | 1150 RPM |
 | `kicker` | Control Hub servo **4** (6 Dec, as wired) | **Continuous Rotation Servo** | goBILDA Super Speed servo (3 Dec, was 25-4) - must be programmed to CONTINUOUS mode (Servo Programmer). 6 Dec: shares the 4-5 pair (one 2 A fuse) with the blocker - if either drops out while shooting, move the blocker to a free Expansion Hub pair |
 | `scoop` | Expansion Hub servo **3** (6 Dec, as wired) | Servo | 25-2; servo port 2 stays EMPTY |
-| `blocker` | Control Hub servo **5** (6 Dec, as wired) | Servo | 25-2 drop gate (300° = position 0..1). **Every OpMode (10 Dec): BLOCK / LOCK = servo 65° (65/300 = 0.217, axle about half way in), RETRACT / UNLOCK = servo 0° (0.0, axle fully out)** - `LR1Config.BLOCKER_BLOCK_POS` / `BLOCKER_RETRACT_POS`, so BLOCK > RETRACT now (the old crank was 0.30 / 0.75). Measured with "LR1 Gate Angle Test (web)" at http://192.168.43.1:8080/dash: 0° = fully out, 60° = half way in, 157.5° / 225° = fully in |
+| `blocker` | Control Hub servo **5** (6 Dec, as wired) | Servo | 25-2 drop gate (300° = position 0..1). **Every OpMode (10 Dec): BLOCK / LOCK = servo 75° (75/300 = 0.250; 65 until the 10 Dec evening - may not lock enough), RETRACT / UNLOCK = servo 0° (0.0, axle fully out)** - `LR1Config.BLOCKER_BLOCK_POS` / `BLOCKER_RETRACT_POS`, so BLOCK > RETRACT now (the old crank was 0.30 / 0.75). Measured with "LR1 Gate Angle Test (web)" at http://192.168.43.1:8080/dash: 0° = fully out, 60° = half way in, 157.5° / 225° = fully in |
 | `pinpoint` | Control Hub I2C bus 0 | goBILDA Pinpoint Odometry Computer | 2 x 4-bar pods |
 | `Webcam 1` | Control Hub USB 2.0 | Webcam | C270 on the turret |
 
@@ -682,7 +682,7 @@ TeleOp VERIFY on the robot / field:
 ## v17 blocker (REX stop) - behind `LR1Config.BLOCKER_V17` (default **false**)
 
 The v17 blocker (BioBuzzBot2 `docs/BLOCKER_V17_PROPOSAL.md`, `docs/SOFTWARE_PLAN.md` items 1-7) is designed but NOT
-on the robot yet. With `BLOCKER_V17 = false` every OpMode behaves exactly as v12.1 (drop gate LOCK 65° = 0.217 / UNLOCK 0° = 0.0, no
+on the robot yet. With `BLOCKER_V17 = false` every OpMode behaves exactly as v12.1 (drop gate LOCK 75° = 0.250 / UNLOCK 0° = 0.0, no
 supervisor; the whole lr1 suite runs unchanged). **To switch it on** (only once the v17 blocker is printed, fitted and
 calibrated):
 
@@ -766,7 +766,7 @@ the robot stops the OpMode after about 30 s, and its STOP is the emergency stop)
 raise by 1 and save (💾).
 
 **LR1 Shoot Test (web)** (group ShootTestWeb, `bench/LR1BenchShootWeb.java`): after START the flywheel (RPM),
-collector, kicker and indexer run; the drop gate stays LOCKED (65). The indexer pushes the stack onto the gate at
+collector, kicker and indexer run; the drop gate stays LOCKED (75). The indexer pushes the stack onto the gate at
 INDEXER_HOLD_POWER and stops once packed. FIRE +1 or gamepad RB = one volley: wait for speed, indexer backs off,
 gate unlocks (0), feed OPEN_S, feed stops, kicker stops, gate locks. ABORT / LB stops it, CLEAR / X clears a JAM,
 RUN false = all off. GATE_SPEED_DEG_S 0 = jump; try 60 if the gate does not move at full speed.

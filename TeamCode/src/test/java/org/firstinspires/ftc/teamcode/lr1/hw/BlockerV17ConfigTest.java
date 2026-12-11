@@ -11,9 +11,9 @@ public class BlockerV17ConfigTest {
     @Test
     public void theFlagIsOffByDefaultAndTheV12PositionsAreTheDropGates() {
         assertFalse("v17 is not on the robot yet", LR1Config.BLOCKER_V17);
-        assertEquals(65.0 / 300.0, LR1Config.BLOCKER_BLOCK_POS, 1e-12);
+        assertEquals(75.0 / 300.0, LR1Config.BLOCKER_BLOCK_POS, 1e-12);
         assertEquals(0.0, LR1Config.BLOCKER_RETRACT_POS, 0);
-        assertEquals("v12.1 drop gate: LOCK 65 deg (pos 0.217), UNLOCK 0 deg (pos 0.000)", LR1Config.blockerLine());
+        assertEquals("v12.1 drop gate: LOCK 75 deg (pos 0.250), UNLOCK 0 deg (pos 0.000)", LR1Config.blockerLine());
     }
 
     @Test
