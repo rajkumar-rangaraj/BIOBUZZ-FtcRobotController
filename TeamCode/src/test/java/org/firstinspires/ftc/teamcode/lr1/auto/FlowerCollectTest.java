@@ -90,7 +90,9 @@ public class FlowerCollectTest {
             FlowerCollect.State s = fc.state();
             boolean swing = s == FlowerCollect.State.DEPLOY || s == FlowerCollect.State.STOW
                     || s == FlowerCollect.State.SETTLE;
-            if (swing && (o.rollers != 0 || o.indexer != 0)) {
+            // 11 Dec coach: the feed keeps running through the LIFT (STOW) after a normal end; never while going DOWN
+            boolean down = s == FlowerCollect.State.DEPLOY || s == FlowerCollect.State.SETTLE;
+            if (down && (o.rollers != 0 || o.indexer != 0)) {
                 problems.add(t + ": feed during a scoop swing (" + s + ")");
             }
             if (swing && (o.drive == null || maxAbs(o.drive) != 0)) {
@@ -427,6 +429,101 @@ public class FlowerCollectTest {
             assertTrue("face " + face + " in " + took, took.get(FlowerCollect.State.WIGGLE_IN) <= 0.7);
             assertEquals(2, r.fc.contacts());
             assertTrue(r.problems.toString(), r.problems.isEmpty());
+        }
+    }
+
+    /** review 1 (GPT): Pedro arriving AFTER the PWM-off (1.12 s after the early deploy) goes straight to IN; an early
+     *  arrival waits the rest of the swing */
+    @Test
+    public void anEarlyDeployArrivalAfterThePwmOffGoesToIn() {
+        for (double arrive : new double[]{1.12, 0.3}) {
+            FlowerCollect fc = new FlowerCollect(new TeleOpConfig());
+            FlowerCollect.Inputs in = new FlowerCollect.Inputs();
+            in.pose = station();
+            assertNull(fc.startEarly(0));
+            boolean pwmOff = false;
+            double t = 0;
+            for (; t < arrive - 1e-9; t += DT) {
+                FlowerCollect.Out o = fc.update(t, in);
+                pwmOff |= o.scoop == ScoopControl.Cmd.PWM_OFF;
+                assertNull(o.drive);                         // Pedro's
+            }
+            assertEquals(arrive > LR1Config.SCOOP_PWM_OFF_S, pwmOff);
+            fc.arrived(t, station());
+            assertEquals("arrive " + arrive, arrive >= LR1Config.SCOOP_MOVE_S ? FlowerCollect.State.IN
+                    : FlowerCollect.State.DEPLOY, fc.state());
+            for (; t < Math.max(arrive, LR1Config.SCOOP_MOVE_S) + 0.06; t += DT) {
+                fc.update(t, in);
+            }
+            assertEquals("arrive " + arrive, FlowerCollect.State.IN, fc.state());
+        }
+    }
+
+    /** review 1 (GPT): a heading correction with no forward travel is no contact; a stroke stalling 3 in short is a
+     *  failed stroke - both end the collect through the normal back-off, logged */
+    @Test
+    public void aStallShortOfTheContactIsAFailedStrokeNotAContact() {
+        for (double face : new double[]{0.05, FlowerPlan.APPROACH_TO_CONTACT_IN - 3.0}) {
+            Run r = new Run(station(), face);
+            r.fc.startAuto(0);
+            boolean rotated = false;
+            while (r.t < 15 && r.fc.state() != FlowerCollect.State.DONE) {
+                r.step();
+                if (!rotated && r.fc.state() == FlowerCollect.State.IN) {
+                    r.sim.hDeg += 3.0;                       // a heading correction to make
+                    rotated = true;
+                }
+                assertTrue(r.fc.state() != FlowerCollect.State.WIGGLE_BACK);
+            }
+            assertEquals(FlowerCollect.State.DONE, r.fc.state());
+            assertEquals("face " + face, 0, r.fc.contacts());
+            assertTrue(r.fc.endReason(), r.fc.endReason().startsWith("stroke stalled"));
+            assertEquals(1, r.stows);
+            assertTrue(r.problems.toString(), r.problems.isEmpty());
+        }
+    }
+
+    /** 11 Dec coach: after a normal end the collector + indexer (store) run through the settle, the lift and
+     *  COLLECT_TAIL_S after the STOW command, then stop; a jam in the tail or a cancel stops them at once */
+    @Test
+    public void theCollectorRunsThroughTheLiftAndTheTail() {
+        Run r = new Run(station(), FlowerPlan.APPROACH_TO_CONTACT_IN - 0.25);
+        r.fc.startAuto(0);
+        double stowAt = Double.NaN, lastOn = Double.NaN;
+        boolean onInSettle = false, onInStow = false;
+        while (r.t < 15) {
+            FlowerCollect.Out o = r.step();
+            if (o.scoop == ScoopControl.Cmd.STOW) {
+                stowAt = r.t - DT;
+            }
+            onInSettle |= r.fc.state() == FlowerCollect.State.STOW_SETTLE && o.rollers == FlowerCollect.COLLECTOR_POWER;
+            onInStow |= r.fc.state() == FlowerCollect.State.STOW && o.rollers == FlowerCollect.COLLECTOR_POWER;
+            assertTrue(o.indexer <= FlowerCollect.STORE_POWER + 1e-9 && o.kicker == 0 && o.gateLocked);
+            if (o.rollers > 0) {
+                lastOn = r.t - DT;
+            }
+        }
+        assertTrue(onInSettle && onInStow);
+        assertEquals(FlowerCollect.COLLECT_TAIL_S, lastOn - stowAt, 2 * DT);
+        assertFalse(r.fc.tailActive(r.t));
+        assertTrue(r.problems.toString(), r.problems.isEmpty());
+
+        for (int k = 0; k < 2; k++) {                        // a jam in the tail / a B (cancel) in the tail
+            Run j = new Run(station(), FlowerPlan.APPROACH_TO_CONTACT_IN - 0.25);
+            j.fc.startAuto(0);
+            while (j.t < 15 && !j.fc.tailActive(j.t)) {
+                j.step();
+            }
+            assertTrue(j.fc.tailActive(j.t));
+            if (k == 0) {
+                j.in.rollerJam = true;
+            } else {
+                j.fc.cancel(j.t, "B");
+            }
+            FlowerCollect.Out o = j.step();
+            assertEquals(0, o.rollers, 0);
+            assertEquals(0, o.indexer, 0);
+            assertFalse(j.fc.tailActive(j.t));
         }
     }
 
