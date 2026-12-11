@@ -1,0 +1,269 @@
+# Morning report, 11 Dec (overnight work for the 13 Dec event)
+
+Robot LR1, team 37102. The robot was off: nothing was installed, pushed or merged into `driver-map`.
+
+## Summary
+
+- **Gate hang fixed everywhere.** The indexer now counts as still below **45 ticks/s** in every OpMode (it was 20).
+  A parked encoder reads -20 / 0 / +20, so the old test never passed. Every CLOSING now has a **1.0 s cap**, after
+  which the gate locks anyway and the screen says why. This covers RED/BLUE, MANUAL, AUTO and the crash shutdown.
+- **MANUAL: hold-to-shoot, the same as ShootRig.** Hold RB with the flywheel on: the gate opens at once, and the
+  indexer (**0.9**) and kicker run once the flywheel is at speed. Release RB: the gate locks, and the indexer and
+  kicker stop in the same loop. The kicker never runs while the gate is locked.
+- **RED/BLUE:** only the 45 t/s threshold and the 1 s cap were changed. Hold-to-shoot for RED/BLUE is a written
+  proposal (section 4) for the team to decide.
+- **AUTO:** only the threshold and the cap. The shooting AUTO stays `@Disabled`.
+- **Loop time:** measured on the sims only. No code change (section 5).
+- **OpMode list:** 33 more OpModes hidden with `@Disabled` (36 hidden in all, no code deleted). 23 are kept. Lists are in section 6 and in
+  README_LR1.md.
+- **Tests:** 855 unit tests, 0 failures. `assembleDebug` succeeded.
+
+## 1. Branch and commits
+
+Branch **`event-13dec`** (from `shoot-web`, with `driver-map` merged in). Not pushed.
+
+| Commit | What |
+|---|---|
+| 083244b | Add overnight plan for 13 Dec event |
+| af9c049 | Merge branch 'driver-map' (brings 80e5e89 + 72b2e6c, LR1 Turret Swing 90) |
+| 24723e6 | Still threshold 45 t/s + 1 s CLOSING cap in every gate (task 2) |
+| f0764e4 | MANUAL: hold-to-shoot as ShootRig, feed 0.9, kicker only while shooting (tasks 3 + 4) |
+| ec291d5 | Loop time: count the hub commands per loop on the sims (task 7, measure only) |
+| d5b81ec | Cleanup: LOCK 85 comments, README (hold-to-shoot, kicker, still 45, caps) (task 8) |
+| 8b23e7d | OpMode list cleanup: hide BIOBUZZ / old v1 and finished LR1 benches (task 9) |
+| (this file) | Morning report |
+
+What changed, by task:
+
+- **Task 2: still threshold and caps.** New constants: `LR1Config.INDEXER_STILL_TPS = 45`,
+  `TeleOpConfig.idxStillTicksPerS = 45` and `LR1Config.GATE_CLOSING_CAP_S = 1.0`. They are used in:
+  - `DriverMapLogic`: idxMoving, lastIdxFwdT, fresh forward readings, and the store pack rule.
+  - `ManualLogic`: feedMoving and the pack rule.
+  - `LR1AutoBase.indexerStill` and `ShootControl`.
+  - `LR1Hardware.blockWhenFeedStill`.
+
+  The value stays at 20 in three places:
+  - MotorGuard (stall detection).
+  - The back-off direction tests.
+  - The RED/BLUE pack rule while the gate is **open**. With 45 there, a slow indexer spin-up after each ball read as
+    a stall and rested the feed. In the sim a slow indexer fired only 1 of 3 balls. I decided to keep 20 there.
+
+  The 1 s cap is in `DriverMapLogic` CLOSING, `ManualFeed` CLOSING (it used to only warn "held open") and
+  `BlockerSequence` CLOSING. Each one shows or logs the reason.
+- **Tasks 3 and 4: MANUAL.** See the summary. The flywheel sag rule is **kept**: the feed pauses below 85 % of the
+  preset and starts again at 90 %. It does not fight hold-to-shoot: the gate stays open while it waits. On the
+  robot a 4-ball volley sagged to about 56 %, so the last balls wait about 1 s for the speed (more accurate, a bit
+  slower). To turn the pause off, set `ManualLogic.FEED_HOLD_FRACTION` to 0.
+  - Removed from MANUAL: RB TAP SHOOT ALL, STACK EMPTY by travel, the 1.5 s no-ball fallback, the 8 s cap, and
+    "RB again = stop". LB (pause), B (stop + flywheel off) and all fault paths still work.
+  - The README button map, the INIT help lines, the "Last button" texts and the telemetry are updated.
+- **Task 6: AUTO.** Only task 2 applied. The shooting AUTO stays `@Disabled`.
+- **Task 8: cleanup.** The LR1Config javadoc now says LOCK 85 (it said 70). The BL0 comment says 85 (it said 65).
+  The README covers the LOCK value, the kicker reverse, "kicker only while shooting", the 45 threshold and the caps.
+
+## 2. Test results
+
+`.\gradlew.bat -q :TeamCode:testDebugUnitTest assembleDebug`: **855 tests, 0 failures, 0 errors** (115 result
+files). The APK built (`TeamCode-debug.apk`). The baseline before the work was 858 tests, 0 failures. MANUAL lost the
+tests for the removed tap-volley features, and new tests were added.
+
+New or changed tests:
+- **±20 noise and cap cases** in `DriverMapLogicTest`, `ManualFeedTest`, `ManualLogicTest`, `BlockerSequenceTest`
+  and `StillWaitTest`. Each noise case shows the gate reaching CLOSED, IDLE or BLOCKED, or the store pack rule
+  resting.
+- **MANUAL hold-to-shoot** cases in `ManualLogicTest`, `ManualFeedTest` and `ManualSimTest`.
+- **Round tests adjusted:**
+  - Rounds 33, 35 and 37: their "forward blip" speeds of 30 t/s are raised to 60, so a blip is still motion above
+    the new 45 threshold.
+  - Round 21: every tap now starts on an open gate. With the faster close, an RB press on a CLOSED gate stored while
+    the volley waited, which is a real "maybe loaded" and not the roller-lag effect that test checks.
+
+**Full simulation, all passing:**
+
+| Sim | Tests | Result / numbers |
+|---|---|---|
+| ManualSimTest (MANUAL on SimRobot) | 5 | Hold at speed: press to feed **0.02 s**, 4 balls out 0.42 s after the feed starts. Held before speed: feed starts at 0.96 s, ball 4 at 1.38 s. Ball 1 stays behind the locked gate (kicker off). Release or B locks in the same loop. |
+| DriverMapSimTest (RED/BLUE) | 11 | pass (incl. shoot while sliding, both alliances) |
+| DriverMapShootAllTest | 10 | pass |
+| DriverMapPedroAimTest | 3 | pass |
+| DriverMapRound2..38 (36 classes) | 145 | pass |
+| DriverMapLogicTest | 40 | pass (3 new: ±20 noise closes on time, 1 s cap, store on a noisy packed stack rests) |
+| SimMatchTest (old TeleOpLogic) | 3 | pass |
+| ParkPlanTest / AutoWrappersTest / AutoAimTest / AutoFlowTest (AUTO) | 18 / 2 / 3 / 4 | pass |
+| TourPlanTest (Field Tour) | 21 | pass |
+| BlockerSequenceTest (AUTO shooting sequence) | 17 | pass (2 new: noise, cap) |
+| LoopCostSimTest (new) | 2 | see section 5 |
+
+By design, ManualSimTest counts and prints the sim's "lock on a coasting feed" rule but does not fail on it. MANUAL
+now locks at once on release, as ShootRig did. The sim records 2 such locks per volley.
+
+## 3. Robot test checklist
+
+Do all of this with the robot on blocks first, then on the field. Watch the gate and the kicker.
+
+### MANUAL (`LR1 TeleOp MANUAL (backup)`)
+1. X (flywheel on). Wait for READY. The **kicker must stay still** and the gate locked (no RB). Watch for 10 s.
+2. **Hold RB:** the gate opens at once, then the indexer (0.9) and kicker run, and 4 balls go out. The "Last button"
+   line reads "SHOOTING: gate open, feeding".
+3. **Release RB mid-volley:** the gate locks at once and the kicker and indexer stop in the same moment. Check that
+   no ball gets pinched in the gate (the gate now closes on a stack that may still move, as ShootRig did).
+4. Hold RB, then hold LB: the feed and kicker pause and the gate stays open. Release LB: it goes on. Press B: the
+   gate locks and the flywheel turns off.
+5. Hold RB with the flywheel off: it only stores (gate locked). A full stack shows "stack packed" with no INDEXER JAM.
+6. Sag: a 4-ball volley pauses below 85 % and goes on at 90 %. If that is too slow, decide on `FEED_HOLD_FRACTION`.
+7. **Two runs with a Driver Hub STOP in between** (the servo PWM fix): run 1 shoots, then press STOP. In run 2 the
+   gate and kicker must answer normally (gate locks and unlocks, kicker spins only while RB is held).
+
+### RED / BLUE (`LR1 TeleOp RED`, `LR1 TeleOp BLUE`)
+1. Run `LR1 Roller Calibrate (rollers EMPTY)` first. RED/BLUE need it for STACK EMPTY.
+2. X (aim on), then tap RB: SHOOT ALL. After STACK EMPTY, B or aim lost: **the gate locks within about 0.3 s, and
+   never later than 1.0 s**. If "CLOSING cap 1.0 s: gate LOCKED although ..." appears on the "!!" line, write down
+   the reason. Shot logs are in `/sdcard/lr1/teleop_*.csv` (gate column).
+3. The **kicker stays still while the gate is CLOSED**: aim on, flywheel ready, no RB, for 10 s.
+4. RB store into a full stack: "stack packed", no INDEXER JAM, and the stack must not keep pushing on the lock.
+5. **Two runs with a STOP in between**, as for MANUAL.
+
+### PARK AUTOs (`LR1 PARK RED / BLUE`, `LR1 LEAVE BALLS + PARK RED / BLUE`)
+1. Each one parks as before. They do not shoot, and the gate stays LOCKED all through the AUTO.
+2. The AUTO to TeleOp hand-off: the TeleOp INIT shows the carried pose. After PLAY the gate is written to LOCK once.
+3. **Two runs with a STOP in between** (AUTO, STOP, AUTO again): the gate holds LOCK in run 2.
+
+### Bench (optional)
+- `LR1 Shoot Test (web)` is unchanged and is still the reference. Compare its feel with MANUAL hold-to-shoot.
+
+## 4. Proposal: hold-to-shoot for RED / BLUE (`DriverMapLogic`), for the team to decide
+
+**Today in RED/BLUE:** tap RB for SHOOT ALL, which latches. The sequence is: the gate waits for aim, range, ready
+and slow speed; BACK_OFF (40 ticks); OPENING with a 0.71 s dwell; then OPEN with a feed of **0.19**
+(`cfg.feedIndexerPower` = `LR1Config.INDEX_LOAD_POWER`, shared with AUTO). The feed pauses in every flywheel dip
+until the speed is back, about 1 s per ball: accurate but slow. STACK EMPTY uses verified indexer distance plus
+roller-grip windows. CLOSING waits for stillness (now capped at 1 s).
+
+**What hold-to-shoot would take:**
+- Skip BACK_OFF and the OPENING dwell (gate open at once while RB is held and every aim gate passes). On release go
+  straight to CLOSED (no CLOSING).
+- That touches:
+  - the back-off reference, "ball at the kicker" and the first-dip retry (rounds 30-38);
+  - FEED STUCK;
+  - the pause grace;
+  - the settle;
+  - STACK EMPTY and the roller "gentle pull" windows, which assume a latched volley (rounds 18-31).
+- The RB store-while-waiting rule (BB01 F1) also conflicts: today, RB held while the gates wait means store.
+- About 40 test classes (about 210 tests: DriverMapLogicTest, ShootAll, Sim and Rounds 2-38) encode the tap-volley
+  semantics. Most would need rewriting. **Estimate: 1-2 days with reviews. Too risky before 13 Dec.**
+
+**Feed 0.19 to 0.9 (separately):**
+- Option A, smaller, about half a day: keep tap / SHOOT ALL, set `cfg.feedIndexerPower` to 0.9 for TeleOp only (not
+  AUTO). Let the feed run non-stop through ball dips above 85 % RPM, as MANUAL does (`volleyFeeding` / `feedLow`).
+- Risks:
+  - **Aim gates:** a pushed ball may still leave after a gate is lost (the stack moves about 4.7× faster).
+  - **STACK EMPTY and FEED STUCK:** the distance, the 5-tick / 1 s window and the 0.4 s first-dip clock were tuned at
+    0.19.
+  - **Dip counting:** several balls share one dip.
+  - **Pack rule while open:** the stack stalls behind the kicker at 0.9.
+- Tests needed:
+  - sim volleys at 0.9, 1-4 balls, both alliances: all fired, no violations, no false STACK EMPTY;
+  - aim lost mid-volley: no shot after the loss;
+  - ±20 encoder noise;
+  - slow spin-up (round 7);
+  - lagged readings (rounds 21 / 33);
+  - shoot while sliding.
+
+**Recommendation:** keep RED/BLUE as they are for 13 Dec (accurate). Use MANUAL when fast volleys matter. If the
+team wants faster RED/BLUE, do option A on Friday with the sims and test it on the robot on Saturday morning.
+
+## 5. Loop-time findings (task 7)
+
+No robot was available, so the per-loop hub commands were **counted** on the sims (`LoopCostSimTest`). They are
+priced at an assumed 2.5 ms per bulk read and per `getCurrent`, with 2 hubs.
+
+| Situation | Current reads per loop | Hub I/O per loop (est.) |
+|---|---|---|
+| RED, idle (aim off) | turret 0.2 | ~5.5 ms |
+| RED, RT intake | roller 1.0 + turret 0.2 | **~13 ms (5 ms of it the roller `freshen`)** |
+| RED, SHOOT ALL volley | roller 0.25, indexer 0.55, turret 0.2, shooter 0.2 | ~9.2 ms (1.2 ms freshen) |
+| RED volley, currents every 5th loop (proposal) | /5 | ~6.2 ms |
+| MANUAL hold-to-shoot | indexer 1.0, shooter 0.2 | ~8 ms |
+
+How each part costs:
+- **`rollers.freshen = hw::refresh`:** each roller current read clears **both** hubs' bulk caches, so it costs an
+  extra bulk read on the roller hub and one more on the other hub at the next getter. That is about 5 ms per read.
+  During RT intake it runs every loop, so it is the biggest single item.
+- **Indexer:** reads its current every loop it is commanded.
+- **Turret:** every 5th loop, and every loop while powered or in the slow zone.
+- **Shooter:** every 5th update, and every update while its guard watches.
+- **Not in the sim:** the Pinpoint I2C read (several ms, every loop in RED/BLUE), the AprilTag camera processing,
+  telemetry and the CSV log.
+
+The 11 ms to 51 ms jump in the 10 Dec **web** runs is **not explained by hub reads**. ShootRig already reads
+currents only every 5th loop. The likely causes (not proven) are:
+1. `WebCfg`: ShootRig reads about 15 dashboard config values **every loop**. Each read takes the dashboard's config
+   lock, which competes with the browser's web socket while the browser is connected.
+2. Dashboard telemetry every 4th loop.
+3. A CSV row with about 20 `String.format` calls every loop.
+
+To check: compare the loop time (from the `t` column of `shoottest_*.csv`) with the browser closed and open.
+
+**No change made.** Reading roller currents every 5th loop would cut about 3 ms in a volley and up to about 8 ms
+during intake. But the roller readings and their paired fresh speed drive the grip and STACK EMPTY logic (rounds
+20-31, dwell credit per reading). Thinning them out is not proven safe, and no test shows it keeps jam and grip
+detection. I propose it as a post-event change, with grip-window tests at a 5-loop cadence.
+
+## 6. OpMode list (task 9): KEPT and DISABLED
+
+All hiding is done with `@Disabled` (each line says why). No code was deleted. Unit tests and other classes still
+use the BIOBUZZ classes. The other agent's FLOWER-scoop AUTO and "scoop from flowers" OpMode are not affected. When
+merging that branch, keep its new OpModes enabled.
+
+**KEPT (visible, 23):**
+
+| OpMode | Why |
+|---|---|
+| LR1 TeleOp RED / BLUE | competition TeleOp |
+| LR1 TeleOp MANUAL (backup) | backup TeleOp (hold-to-shoot) |
+| LR1 PARK RED / BLUE, LR1 LEAVE BALLS + PARK RED / BLUE | event AUTOs |
+| LR1 Field Tour (every tile) | pose / drive check on the field |
+| LR1 Shoot Test (web) | ShootRig, the shooting reference |
+| LR1 Shot Table Builder (web) | uses the same ShootRig; the shot table is still being tuned |
+| LR1 Kicker Test (only kicker) | current kicker debugging |
+| LR1 Turret Swing 90 (slow) | current turret debugging |
+| LR1 Scoop Jog, LR1 Blocker Jog (port 5), LR1 Kicker Jog (dead space) | pit adjustments |
+| LR1 Roller Calibrate (rollers EMPTY) | required before matches (RED/BLUE STACK EMPTY) |
+| LR1 System Check (wiring) | pit wiring check |
+| LR1 Component Test, LR1 Auto Check | pit component checks |
+| LR1 Localization + AprilTag Test | the TeleOp uses the camera (`LocalizerProvider.USE_CAMERA`) |
+| LR1 Pedro Line / Localization / Strafe Test | the PARK AUTOs drive with Pedro |
+
+**DISABLED (hidden, 36: 33 new + 3 that were already hidden):**
+
+| OpMode | Why |
+|---|---|
+| BioBuzz TeleOp, BioBuzz AUTO RED / BLUE, OLD AUTO RED / BLUE, BioBuzz Arm Setup / Calibration / Field Tour / Pinpoint Setup / Shot Log / System Check / Tune / Vision Test / Wiring Check | old v1 (BIOBUZZ) robot |
+| Hello World, Motor Test, TEST Indexer + Flywheel, StarterBot Mecanum Chassis Teleop | old v1 code outside lr1 (groups "Test" / "StarterBot"). I treated them as BIOBUZZ ("old v1 code outside lr1"). |
+| Mec BioBuzz StarterBot Teleop | was already hidden |
+| LR1 AUTO RED / BLUE (skeleton) | was already hidden (shooting AUTO, 8 Dec) |
+| LR1 BL0 Blocker Back-drive Torque, LR1 BL1 Blocker 200 Cycles | old blocker crank benches, done |
+| LR1 Blocker v17 Cal | v17 not fitted; re-enable when it is (the README says so) |
+| LR1 Servo PWM-off Test (per servo) | done; the PWM fix is global |
+| LR1 Wheel Friction, LR1 Wheel Deep, LR1 Wheel Ratio Check, LR1 Straight Line Test | drive diagnosis done |
+| LR1 Motor + Drive Test (all motors) | first wiring test done; covered by System Check / Component Test |
+| LR1 S-cal Shooter Speed + Scatter, LR1 Flywheel 6000 FULL SPEED | old shooter benches |
+| LR1 I6 Indexer Run-in + Speed Step, LR1 S2 Ball Count | old indexer benches, done |
+| LR1 Gate Angle Test (web) | LOCK 85 decided, done |
+| LR1 Pinpoint Test | superseded by Pedro Localization / Pinpoint tuner and the Field Tour |
+
+## 7. Decided without asking (please check)
+
+1. **The 45 threshold is not applied to the RED/BLUE pack rule while the gate is open** (20 kept there). The sim
+   showed that a slow spin-up stalls the volley at 45. With the gate locked (storing), 45 is used, as the plan asks.
+2. **MANUAL locks at once on release, even on a coasting stack** (as ShootRig and the plan say). This breaks the old
+   rule "never close on a moving feed". Watch for pinched balls (checklist step 3).
+3. **MANUAL keeps the 85 % / 90 % pause.** The first feed of a hold also waits for "at speed, settled 0.15 s", as
+   the old SHOOT ALL did.
+4. **MANUAL's old tap-volley features are removed:** STACK EMPTY, the no-dip fallback and the 8 s cap. A held RB
+   with an empty robot just keeps the gate open until release.
+5. **v17 (flag off) still hooks MANUAL's `volley()`, which now means "RB held".** This was not tested with
+   `BLOCKER_V17 = true`. Re-check before the v17 blocker is fitted.
+6. **The old v1 OpModes in groups "Test" and "StarterBot" are hidden as BIOBUZZ.**
+7. **Kept:** LR1 Auto Check, Shot Table Builder (web) and Localization + AprilTag Test. Remove them later if the
+   list is still too long.
