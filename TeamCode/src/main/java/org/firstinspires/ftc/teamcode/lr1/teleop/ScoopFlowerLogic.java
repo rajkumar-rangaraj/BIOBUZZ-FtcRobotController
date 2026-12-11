@@ -1,0 +1,188 @@
+package org.firstinspires.ftc.teamcode.lr1.teleop;
+
+import org.firstinspires.ftc.teamcode.auto.AutoField;
+import org.firstinspires.ftc.teamcode.lr1.auto.FlowerCollect;
+
+/**
+ * Brain of the TeleOp "LR1 Scoop Flower" (pure Java, unit tested). One driver, gamepad 1 or 2 ({@link DriverPad}).
+ * <pre>
+ * left stick / right stick X   drive ROBOT-centric / turn (MANUAL's mapping); HOLD L3 = slow
+ * D-pad (hold)                 85 % drive + right stick X turn (MANUAL's DpadDrive)
+ * A                            AUTO COLLECT here: robot square to the FLOWER, intake bumper ~6 in from its ring -
+ *                              scoop DOWN, collector + indexer ON, creep in, wiggle 3x, back off, scoop UP (needs the
+ *                              Pinpoint; the robot drives itself - any stick / D-pad = cancel)
+ * X                            MANUAL COLLECT: scoop DOWN + collector + indexer ON, YOU drive (slow: x slowScale while
+ *                              the scoop is down); X again = stop + scoop UP
+ * B                            CANCEL: robot still, collector + indexer OFF, scoop UP
+ * Y                            clear a collector / indexer JAM
+ * </pre>
+ * Never shoots: flywheel 0, kicker 0, gate LOCKED ({@link FlowerCollect.Out}). The robot is held still while the scoop
+ * swings (~0.6 s).
+ */
+public class ScoopFlowerLogic {
+    /** sticks idle this long (no pose) = still enough to swing the scoop */
+    public static final double IDLE_STILL_S = 0.3;
+
+    public static final class Out {
+        public final double[] drive = new double[4];
+        public double rollers, indexer;
+        public ScoopControl.Cmd scoop = ScoopControl.Cmd.NONE;
+        public boolean clearJams;
+        public int rumbleMs;
+        public final double kicker = 0, shooterRpm = 0;
+        public final boolean gateLocked = true;
+    }
+
+    public final TeleOpConfig cfg;
+    public final FlowerCollect collect;
+    private final DpadDrive dpadDrive = new DpadDrive();
+    private final FlowerCollect.Motion motion = new FlowerCollect.Motion();
+    private final FlowerCollect.Inputs cin = new FlowerCollect.Inputs();
+    private final Out out = new Out();
+    private boolean first = true, lastA, lastB, lastX, lastY;
+    private double idleSince = Double.NaN;
+    private String lastButton = "-";
+
+    public ScoopFlowerLogic(TeleOpConfig cfg) {
+        this.cfg = cfg;
+        collect = new FlowerCollect(cfg);
+    }
+
+    /**
+     * @param in        the pad (DriverPad.read) and in.t
+     * @param pose      the Pinpoint pose in its own frame (null = none / unhealthy)
+     * @param balls     balls held (-1 = unknown)
+     */
+    public Out update(TeleOpLogic.Inputs in, AutoField.Pose pose, boolean rollerJam, boolean indexerJam,
+                      double idxVel, boolean hasScoop, int balls) {
+        Out o = out;
+        double t = in.t;
+        o.scoop = ScoopControl.Cmd.NONE;
+        o.clearJams = false;
+        o.rumbleMs = 0;
+        if (first) {                                        // a button held from INIT is no press
+            lastA = in.a;
+            lastB = in.b;
+            lastX = in.x;
+            lastY = in.y;
+            first = false;
+        }
+        boolean live = !in.start;                           // START + A / B = Driver Station chords
+        boolean aP = live && in.a && !lastA, bP = live && in.b && !lastB, xP = live && in.x && !lastX;
+        boolean yP = live && in.y && !lastY;
+        lastA = in.a;
+        lastB = in.b;
+        lastX = in.x;
+        lastY = in.y;
+        boolean anyDpad = in.up || in.down || in.left || in.right;
+        boolean sticks = DriveMath.deadband(in.lx, cfg.stickDeadband) != 0
+                || DriveMath.deadband(in.ly, cfg.stickDeadband) != 0 || DriveMath.deadband(in.rx, cfg.stickDeadband) != 0;
+        motion.update(t, pose);
+        if (sticks || anyDpad) {
+            idleSince = Double.NaN;
+        } else if (Double.isNaN(idleSince)) {
+            idleSince = t;
+        }
+        boolean idleLong = !Double.isNaN(idleSince) && t - idleSince >= IDLE_STILL_S;
+
+        if (bP) {
+            dpadDrive.stop();
+            if (collect.active()) {
+                collect.cancel(t, "B");
+                lastButton = "B -> cancel: scoop UP, collector + indexer OFF";
+            } else {
+                lastButton = "B -> nothing running";
+            }
+            o.rumbleMs = 150;
+        }
+        if (yP) {
+            o.clearJams = true;
+            lastButton = "Y -> clear collector / indexer JAM";
+        }
+        if (aP) {
+            if (collect.active()) {
+                lastButton = "A -> busy (" + collect.state() + ") - B cancels";
+            } else if (!hasScoop) {
+                lastButton = "A -> can't: scoop not configured";
+            } else if (pose == null) {
+                lastButton = "A -> can't: no Pinpoint pose - use X (manual collect)";
+            } else {
+                collect.startAuto(t);
+                lastButton = "A -> AUTO COLLECT: hands off the sticks (any stick = cancel)";
+                o.rumbleMs = 150;
+            }
+        }
+        if (xP) {
+            if (collect.active() && !collect.drives()) {
+                collect.cancel(t, "X");
+                lastButton = "X -> stop: scoop UP, collector + indexer OFF";
+            } else if (collect.active()) {
+                lastButton = "X -> busy (" + collect.state() + ") - B cancels";
+            } else if (!hasScoop) {
+                lastButton = "X -> can't: scoop not configured";
+            } else {
+                collect.startManual(t);
+                lastButton = "X -> MANUAL COLLECT: scoop DOWN, drive in slowly (X / B = stop)";
+                o.rumbleMs = 150;
+            }
+        }
+        if (collect.active() && collect.drives() && (sticks || anyDpad)
+                && collect.state() != FlowerCollect.State.STOW) {
+            collect.cancel(t, "driver took over (stick / D-pad)");
+            lastButton = "sticks -> AUTO COLLECT cancelled: scoop UP";
+        }
+
+        cin.pose = pose;
+        // the scoop swings only with the robot still: sticks idle 0.3 s and (with a pose) measured still
+        cin.still = idleLong && (pose == null || motion.still());
+        cin.rollerJam = rollerJam;
+        cin.indexerJam = indexerJam;
+        cin.idxVel = idxVel;
+        cin.balls = balls;
+        FlowerCollect.State before = collect.state();
+        FlowerCollect.Out c = collect.update(t, cin);
+        if (before != FlowerCollect.State.DONE && collect.state() == FlowerCollect.State.DONE) {
+            o.rumbleMs = Math.max(o.rumbleMs, 300);
+            lastButton = "collect ended: " + collect.endReason();
+        }
+        o.rollers = c.rollers;
+        o.indexer = c.indexer;
+        o.scoop = c.scoop;
+
+        // ---------- drive ----------
+        if (!live) {
+            dpadDrive.stop();
+        }
+        if (c.drive != null) {
+            dpadDrive.stop();
+            System.arraycopy(c.drive, 0, o.drive, 0, 4);
+        } else {
+            boolean leftStick = DriveMath.deadband(in.lx, cfg.stickDeadband) != 0
+                    || DriveMath.deadband(in.ly, cfg.stickDeadband) != 0;
+            dpadDrive.update(t, live && in.up, live && in.down, live && in.left, live && in.right, anyDpad, leftStick);
+            double[] d = dpadDrive.engaged() ? dpadDrive.powers(in.rx, false, Double.NaN, Double.NaN, cfg)
+                    : DriveMath.drive(in.lx, in.ly, in.rx, false, Double.NaN, 0, live && in.l3, cfg);
+            // scoop down (manual collect): always slow
+            double k = collect.active() && !in.l3 ? cfg.slowScale : 1.0;
+            for (int i = 0; i < 4; i++) {
+                o.drive[i] = d[i] * k;
+            }
+        }
+        return o;
+    }
+
+    /** what the last press did */
+    public String lastButton() {
+        return lastButton;
+    }
+
+    public static String[] help() {
+        return new String[]{
+                "Sticks / D-pad: drive (robot-centric), HOLD L3 = slow",
+                "A = AUTO COLLECT: square to the FLOWER, bumper ~6 in from it, hands off",
+                "X = MANUAL COLLECT (scoop down + collector + indexer, you drive slowly), X again = stop",
+                "B = CANCEL (scoop UP, all off)   Y = clear JAM",
+                "Never shoots: flywheel / kicker off, gate locked"
+        };
+    }
+}
