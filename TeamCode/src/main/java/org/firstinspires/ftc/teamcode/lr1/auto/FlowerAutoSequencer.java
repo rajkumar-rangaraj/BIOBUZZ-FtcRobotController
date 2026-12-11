@@ -43,6 +43,7 @@ public final class FlowerAutoSequencer {
     private final List<AutoField.Pose> parkLegs;
     private final double parkS;
     private Phase phase = Phase.APPROACH;
+    private double startT = Double.NaN;
     private String fault = null, note = "";
     private final Out out = new Out();
     private final FlowerCollect.Inputs cin = new FlowerCollect.Inputs();
@@ -72,6 +73,19 @@ public final class FlowerAutoSequencer {
         o.follow = null;
         o.stopPedro = false;
         o.drive = null;
+        o.scoop = org.firstinspires.ftc.teamcode.lr1.teleop.ScoopControl.Cmd.NONE;
+        // review 1: the scoop UP right after PLAY (an earlier STOP mid-collect may have left it down; nothing moves in
+        // INIT) and NO drive until the swing time has passed
+        if (Double.isNaN(startT)) {
+            startT = t;
+            o.scoop = org.firstinspires.ftc.teamcode.lr1.teleop.ScoopControl.Cmd.STOW;
+        }
+        if (t - startT < FlowerCollect.STOW_WAIT_S) {
+            o.rollers = 0;
+            o.indexer = 0;
+            o.pedroDrives = false;
+            return o;
+        }
         Phase before = phase;
         AutoField.Pose pedroHere = healthyNow ? here : null;
         if (phase == Phase.APPROACH) {
@@ -103,7 +117,8 @@ public final class FlowerAutoSequencer {
             cin.indexerJam = indexerJam;
             cin.idxVel = idxVel;
             cin.balls = -1;                                  // no proven ball count yet: the time cap decides
-            cin.deadline = FlowerPlan.PARK_BY_S - parkS - FlowerCollect.BACK_OFF_TIMEOUT_S - FlowerCollect.STOW_WAIT_S;
+            cin.deadline = FlowerPlan.PARK_BY_S - parkS - 2 * FlowerCollect.BACK_OFF_TIMEOUT_S
+                    - FlowerCollect.STOW_WAIT_S;
             FlowerCollect.Out c = collect.update(t, cin);
             o.drive = phase == Phase.COLLECT ? c.drive : null;   // FAULT: never drive
             o.rollers = c.rollers;
@@ -116,7 +131,6 @@ public final class FlowerAutoSequencer {
         } else {
             o.rollers = 0;
             o.indexer = 0;
-            o.scoop = org.firstinspires.ftc.teamcode.lr1.teleop.ScoopControl.Cmd.NONE;
         }
         if (phase == Phase.PARK) {
             boolean wasActive = park.legActive();
@@ -179,6 +193,9 @@ public final class FlowerAutoSequencer {
         }
         if (phase == Phase.PARK && park != null) {
             return "PARK " + park.step() + " leg " + (park.leg() + 1);
+        }
+        if (phase == Phase.FAULT && collect.active()) {
+            return "FAULT - " + collect.status();
         }
         return phase == Phase.COLLECT ? "COLLECT " + collect.status() : phase.toString();
     }

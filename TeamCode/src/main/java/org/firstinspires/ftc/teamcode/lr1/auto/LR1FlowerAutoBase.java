@@ -131,7 +131,7 @@ public abstract class LR1FlowerAutoBase extends LinearOpMode {
             if (start == AutoField.Start.ALLIANCE_WALL) {
                 telemetry.addLine("ALLIANCE WALL start: it backs 24 in off the wall before moving toward the FLOWER");
             }
-            telemetry.addLine("Scoop STOWED (up), scoop + collector + indexer + gate configured");
+            telemetry.addLine("Scoop: commanded UP right after PLAY (no drive for 0.6 s); nothing moves in INIT");
             telemetry.addData("Turret", turret.zeroCarried() ? "zero carried (HOLD X 1 s to re-zero)"
                     : turret.zeroed() ? "zeroed on the mark" : "turn it onto the mark, HOLD X 1 s (for the TeleOp)");
             if (pedroProblem != null) {
@@ -166,7 +166,7 @@ public abstract class LR1FlowerAutoBase extends LinearOpMode {
         log = new CsvLog("flower", "t", "phase", "step", "x", "y", "headingDeg", "busy", "health", "rollers",
                 "indexer", "idxVel", "scoop", "drive0", "note");
         String fault = null;
-        boolean cutDone = false, pedroRan = true;
+        boolean cutDone = false, pedroRan = false;   // review 1: no Pedro before the scoop is up
         int loop = 0;
         while (opModeIsActive()) {
             double t = clock.seconds();

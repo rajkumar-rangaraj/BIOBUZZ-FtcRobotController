@@ -135,7 +135,8 @@ public class FlowerAutoTest {
         final AutoField.Alliance a;
         final List<String> problems = new ArrayList<>();
         double t = 0, collectOn = 0, doneAt = Double.NaN;
-        int deploys = 0, stows = 0;
+        int deploys = 0, stows = 0, pwmOffs = 0;
+        boolean startStow = false;
         boolean pedroOn = true, lostFrom = false;
         double loseAt = Double.NaN;
 
@@ -175,8 +176,20 @@ public class FlowerAutoTest {
                 }
                 if (o.scoop == ScoopControl.Cmd.DEPLOY) {
                     deploys++;
+                } else if (o.scoop == ScoopControl.Cmd.STOW && t < 1e-9) {
+                    startStow = true;                        // review 1: scoop UP at PLAY
                 } else if (o.scoop == ScoopControl.Cmd.STOW) {
                     stows++;
+                    if (FlowerCollect.along(FlowerPlan.approach(a), robot.pose())
+                            > FlowerPlan.APPROACH_TO_CONTACT_IN - FlowerCollect.STOW_CLEAR_IN + 1e-6) {
+                        problems.add(t + ": STOW near the FLOWER");
+                    }
+                } else if (o.scoop == ScoopControl.Cmd.PWM_OFF) {
+                    pwmOffs++;
+                }
+                if (t < FlowerCollect.STOW_WAIT_S - 1e-9 && (o.follow != null || o.pedroDrives
+                        || (o.drive != null && FlowerCollectTest.maxAbs(o.drive) > 0))) {
+                    problems.add(t + ": drives before the scoop is up");
                 }
                 if (o.rollers > 0) {
                     collectOn += DT;
@@ -215,6 +228,7 @@ public class FlowerAutoTest {
                         assertTrue(id + " " + sim.problems, sim.problems.isEmpty());
                         assertEquals(id, 1, sim.deploys);
                         assertEquals(id, 1, sim.stows);
+                        assertTrue(id, sim.startStow);
                         assertTrue(id + " collected " + sim.collectOn, sim.collectOn > 3.0);
                         assertTrue(id + " parked at " + sim.robot.pose(),
                                 sim.robot.pose().distanceTo(ParkPlan.park(a, slot)) < 1.0);
@@ -234,18 +248,47 @@ public class FlowerAutoTest {
         assertEquals(0, sim.collectOn, 0);
     }
 
+    /** review 1 (Opus): a localization loss ON the FLOWER = FAULT, scoop left down limp, never stowed there, no drive */
     @Test
-    public void aLocalizationLossWhileCollectingStowsInPlaceAndNeverDrivesAgain() {
+    public void aLocalizationLossAtTheFlowerLeavesTheScoopLimpAndNeverDrivesAgain() {
         Sim sim = new Sim(AutoField.Alliance.RED, AutoField.Start.CELL_WALL, AutoField.Slot.A, 0);
-        sim.run(6.5);
-        assertEquals(FlowerAutoSequencer.Phase.COLLECT, sim.seq.phase());
+        while (sim.seq.collect().state() != FlowerCollect.State.DWELL && sim.t < 20) {
+            sim.run(sim.t + DT / 2);
+        }
         sim.loseAt = sim.t;
         AutoField.Pose at = sim.robot.pose();
-        sim.run(12);
+        int pwmBefore = sim.pwmOffs;
+        sim.run(sim.t + 10);
         assertEquals(FlowerAutoSequencer.Phase.FAULT, sim.seq.phase());
-        assertEquals(1, sim.stows);
-        assertFalse(sim.seq.collect().active());
-        assertTrue(sim.robot.pose().distanceTo(at) < 1.0);
+        assertEquals(0, sim.stows);
+        assertTrue(sim.seq.collect().clearWait());
+        assertTrue(sim.pwmOffs > pwmBefore);                 // limp
+        assertTrue(sim.seq.step(), sim.seq.step().contains("SCOOP DOWN (limp)"));
+        assertTrue(sim.robot.pose().distanceTo(at) < 0.01);
+    }
+
+    /** review 1 (GPT): the scoop is commanded UP on the first loop after PLAY and nothing drives during its swing */
+    @Test
+    public void theScoopGoesUpAtPlayBeforeAnyDrive() {
+        FlowerAutoSequencer seq = new FlowerAutoSequencer(AutoField.Alliance.RED, AutoField.Start.CELL_WALL,
+                AutoField.Slot.A, 0, new TeleOpConfig());
+        AutoField.Pose st = ParkPlan.start(AutoField.Alliance.RED, AutoField.Start.CELL_WALL);
+        FlowerAutoSequencer.Out o = seq.update(0, true, null, false, st, true, false, false, 0);
+        assertEquals(ScoopControl.Cmd.STOW, o.scoop);
+        assertFalse(o.pedroDrives);
+        double t = DT;
+        for (; t < FlowerCollect.STOW_WAIT_S - 1e-9; t += DT) {
+            o = seq.update(t, true, null, false, st, true, false, false, 0);
+            assertNull(o.follow);
+            assertFalse(o.pedroDrives);
+            assertEquals(ScoopControl.Cmd.NONE, o.scoop);
+        }
+        o = seq.update(t, true, null, false, st, true, false, false, 0);
+        assertTrue(o.follow != null && o.pedroDrives);       // then the back-off starts
+        Sim sim = new Sim(AutoField.Alliance.RED, AutoField.Start.CELL_WALL, AutoField.Slot.A, 0);
+        sim.run(2);
+        assertTrue(sim.startStow);
+        assertTrue(sim.problems.toString(), sim.problems.isEmpty());
     }
 
     // ---------------- helpers ----------------

@@ -32,8 +32,11 @@ public class FlowerCollectTest {
         int deploys, stows, pwmOffs;
         double t = 0, deployT = Double.NaN, pwmOffT = Double.NaN, collectOnS = 0;
         double speedScale = 1.0;
+        boolean allowForced = false;
+        final AutoField.Pose start;
 
         Run(AutoField.Pose start, double blockAt) {
+            this.start = start;
             sim = new FlowerSim(start);
             if (!Double.isNaN(blockAt)) {
                 sim.blockFrom = start;
@@ -90,6 +93,11 @@ public class FlowerCollectTest {
                 deployT = t;
             } else if (o.scoop == ScoopControl.Cmd.STOW) {
                 stows++;
+                // review 1: never swing the scoop up near the FLOWER (unless the driver forced it)
+                if (!allowForced && FlowerCollect.along(start, sim.pose())
+                        > FlowerPlan.APPROACH_TO_CONTACT_IN - FlowerCollect.STOW_CLEAR_IN + 1e-6) {
+                    problems.add(t + ": STOW near the FLOWER at " + sim.pose());
+                }
             } else if (o.scoop == ScoopControl.Cmd.PWM_OFF) {
                 pwmOffs++;
                 pwmOffT = t;
@@ -142,7 +150,8 @@ public class FlowerCollectTest {
         assertEquals(1, r.pwmOffs);
         assertEquals(LR1Config.SCOOP_PWM_OFF_S, r.pwmOffT - r.deployT, DT + 1e-9);
         assertTrue("collector ran " + r.collectOnS, r.collectOnS > 2.0);
-        assertEquals("wiggle done", r.fc.endReason());
+        assertEquals("wiggle done, stop face 4/4", r.fc.endReason());
+        assertEquals(4, r.fc.contacts());
         assertNull(r.fc.fault());
         assertTrue("back at the deploy station: " + r.sim.pose(), r.sim.pose().distanceTo(station()) < 1.0);
         assertTrue("whole collect " + r.t, r.t <= FlowerCollect.maxSeconds());
@@ -163,10 +172,40 @@ public class FlowerCollectTest {
             minYaw = Math.min(minYaw, yaw);
             maxYaw = Math.max(maxYaw, yaw);
         }
-        assertEquals(FlowerPlan.APPROACH_TO_CONTACT_IN, maxIn, 0.6);
+        // no FLOWER here: every contact move goes PAST the planned contact (never short of it) and is reported
+        assertTrue("reached " + maxIn, maxIn >= FlowerPlan.APPROACH_TO_CONTACT_IN + FlowerCollect.CONTACT_OVERREACH_IN
+                - FlowerCollect.CONTACT_TOL_IN - 0.01);
+        assertTrue(maxIn <= FlowerPlan.APPROACH_TO_CONTACT_IN + FlowerCollect.CONTACT_OVERREACH_IN + 0.05);
+        assertEquals(0, r.fc.contacts());
+        assertEquals(1 + FlowerCollect.WIGGLE_CYCLES, r.fc.noContacts());
+        assertEquals("wiggle done, stop face 0/4", r.fc.endReason());
         assertTrue("yaw " + minYaw + ".." + maxYaw, maxYaw > FlowerCollect.WIGGLE_YAW_DEG - 2
                 && minYaw < -FlowerCollect.WIGGLE_YAW_DEG + 2);
         assertTrue(maxYaw < FlowerCollect.WIGGLE_YAW_DEG + 2 && minYaw > -FlowerCollect.WIGGLE_YAW_DEG - 2);
+    }
+
+    /** review 1 (GPT): the creep ends ON the stop face, wherever it is, not up to a waypoint tolerance short of it */
+    @Test
+    public void everyContactMoveEndsOnTheStopFace() {
+        for (double face : new double[]{-0.8, -0.3, 0.0, 0.3}) {
+            double at = FlowerPlan.APPROACH_TO_CONTACT_IN + face;
+            Run r = new Run(station(), at);
+            r.fc.startAuto(0);
+            List<Double> ends = new ArrayList<>();
+            FlowerCollect.State last = r.fc.state();
+            while (r.t < 20 && r.fc.state() != FlowerCollect.State.DONE) {
+                r.step();
+                if ((last == FlowerCollect.State.IN || last == FlowerCollect.State.WIGGLE_IN) && r.fc.state() != last) {
+                    ends.add(FlowerCollect.along(station(), r.sim.pose()));
+                }
+                last = r.fc.state();
+            }
+            assertEquals(1 + FlowerCollect.WIGGLE_CYCLES, ends.size());
+            for (double e : ends) {
+                assertEquals("stop face at " + face, at, e, 0.05);
+            }
+            assertEquals("stop face at " + face, 1 + FlowerCollect.WIGGLE_CYCLES, r.fc.contacts());
+        }
     }
 
     @Test
@@ -213,32 +252,69 @@ public class FlowerCollectTest {
         assertEquals("4 balls", b.fc.endReason());
     }
 
+    /** review 1 (Opus): a stop at the FLOWER leaves the scoop DOWN and limp; it lifts only once backed off and still */
     @Test
-    public void cancelStopsTheDriveAndTheFeedAndStowsInPlace() {
+    public void cancelAtTheFlowerLeavesTheScoopDownLimpUntilClear() {
         Run r = new Run(station(), Double.NaN);
         r.fc.startAuto(0);
         while (r.fc.state() != FlowerCollect.State.WIGGLE_IN && r.t < 10) {
             r.step();
         }
         r.fc.cancel(r.t, "B");
-        AutoField.Pose at = r.sim.pose();
         FlowerCollect.Out o = r.step();
-        assertEquals(FlowerCollect.State.STOW, r.fc.state());
-        assertEquals(ScoopControl.Cmd.STOW, o.scoop);
-        assertEquals(0, maxAbs(o.drive), 0);
+        assertEquals(FlowerCollect.State.CLEAR_WAIT, r.fc.state());
+        assertEquals(ScoopControl.Cmd.PWM_OFF, o.scoop);     // limp on its bottom stop
+        assertNull(o.drive);                                 // the driver has the robot
         assertEquals(0, o.rollers, 0);
         assertEquals(0, o.indexer, 0);
-        r.runUntilDone(20);
+        assertTrue(r.fc.status(), r.fc.status().startsWith("SCOOP DOWN (limp)"));
+        for (int i = 0; i < 100; i++) {                      // sitting at the FLOWER: never stows
+            r.step();
+        }
+        assertEquals(0, r.stows);
+        // the driver backs away 1 in at a time; it stows once clear and still
+        while (FlowerCollect.along(station(), r.sim.pose()) > FlowerPlan.APPROACH_TO_CONTACT_IN - FlowerCollect.STOW_CLEAR_IN - 0.5) {
+            assertEquals(FlowerCollect.State.CLEAR_WAIT, r.fc.state());
+            r.sim.drive(new double[]{-0.1, -0.1, -0.1, -0.1}, DT);
+            r.step();
+        }
+        r.runUntilDone(40);
         assertEquals(FlowerCollect.State.DONE, r.fc.state());
-        assertTrue(r.sim.pose().distanceTo(at) < 0.3);
         assertEquals(1, r.stows);
-        assertEquals("B", r.fc.endReason());
+        assertTrue(r.problems.toString(), r.problems.isEmpty());   // includes: no STOW near the FLOWER
+
+        Run d = new Run(station(), Double.NaN);             // cancelled while swinging down at the station: stows
+        d.fc.startAuto(0);
+        while (d.fc.state() != FlowerCollect.State.DEPLOY) {
+            d.step();
+        }
+        d.fc.cancel(d.t, "B");
+        d.runUntilDone(5);
+        assertEquals(1, d.stows);
 
         Run s = new Run(station(), Double.NaN);             // cancelled before the scoop moved: no scoop command
         s.fc.startAuto(0);
         s.fc.cancel(0, "B");
         s.runUntilDone(2);
         assertEquals(0, s.deploys + s.stows);
+    }
+
+    @Test
+    public void forceStowIsTheDriversCallAndOnlyFromClearWait() {
+        Run r = new Run(station(), Double.NaN);
+        r.allowForced = true;
+        r.fc.startAuto(0);
+        while (r.fc.state() != FlowerCollect.State.DWELL && r.t < 10) {
+            r.step();
+        }
+        r.fc.forceStow(r.t);                                 // not waiting: ignored
+        assertEquals(FlowerCollect.State.DWELL, r.fc.state());
+        r.fc.cancel(r.t, "B");
+        r.step();
+        r.fc.forceStow(r.t);
+        assertEquals(ScoopControl.Cmd.STOW, r.step().scoop);
+        r.runUntilDone(5);
+        assertEquals(FlowerCollect.State.DONE, r.fc.state());
     }
 
     @Test
@@ -284,21 +360,51 @@ public class FlowerCollectTest {
         assertTrue(guard.state() != MotorGuard.State.JAM && guard.totalTrips() == 0);
     }
 
+    /** review 1 (Opus): pose lost at the FLOWER = limp, never a stow there; the pose back = a controlled back-off */
     @Test
-    public void poseLostWhileDrivingStowsInPlace() {
+    public void poseLostAtTheFlowerGoesLimpThenBacksOffWhenThePoseReturns() {
         Run r = new Run(station(), Double.NaN);
         r.fc.startAuto(0);
         while (r.fc.state() != FlowerCollect.State.WIGGLE_BACK && r.t < 10) {
             r.step();
         }
-        for (int i = 0; i < 20; i++) {
+        r.step();                                            // just leaving the FLOWER
+        boolean pwmOff = false;
+        for (int i = 0; i < 50; i++) {
             r.in.pose = null;
             FlowerCollect.Out o = r.fc.update(r.t, r.in);
             assertEquals(0, maxAbs(o.drive), 0);
+            assertTrue(o.scoop != ScoopControl.Cmd.STOW);
+            pwmOff |= o.scoop == ScoopControl.Cmd.PWM_OFF;
             r.t += DT;
         }
-        assertTrue(r.fc.state() == FlowerCollect.State.STOW || r.fc.state() == FlowerCollect.State.DONE);
+        assertEquals(FlowerCollect.State.CLEAR_WAIT, r.fc.state());
+        assertTrue(pwmOff);
         assertEquals("pose lost", r.fc.fault());
+        r.runUntilDone(20);                                  // the pose is back
+        assertEquals(FlowerCollect.State.DONE, r.fc.state());
+        assertEquals(1, r.stows);
+        assertTrue(r.problems.toString(), r.problems.isEmpty());
+        assertTrue(r.sim.pose().distanceTo(station()) < 1.0);
+
+        Run n = new Run(station(), Double.NaN);             // an AUTO fault meanwhile: never drives, stays limp
+        n.fc.startAuto(0);
+        while (n.fc.state() != FlowerCollect.State.WIGGLE_IN && n.t < 10) {
+            n.step();
+        }
+        for (int i = 0; i < 20; i++) {
+            n.in.pose = null;
+            n.fc.update(n.t, n.in);
+            n.t += DT;
+        }
+        n.fc.cancel(n.t, "AUTO fault");
+        for (int i = 0; i < 200; i++) {
+            n.in.pose = null;
+            FlowerCollect.Out o = n.fc.update(n.t, n.in);
+            assertTrue(o.scoop != ScoopControl.Cmd.STOW);
+            n.t += DT;
+        }
+        assertTrue(n.fc.clearWait());
     }
 
     @Test
@@ -319,7 +425,7 @@ public class FlowerCollectTest {
     }
 
     @Test
-    public void manualCollectLetsTheDriverDriveAndStopsAtItsCap() {
+    public void manualCollectLetsTheDriverDriveAndStopsAtItsCapWithTheScoopLimp() {
         Run r = new Run(station(), Double.NaN);
         assertNull(r.fc.startManual(0));
         while (r.fc.state() != FlowerCollect.State.HOLD && r.t < 5) {
@@ -329,10 +435,20 @@ public class FlowerCollectTest {
         assertNull(o.drive);
         assertEquals(FlowerCollect.COLLECTOR_POWER, o.rollers, 0);
         assertFalse(r.fc.drives());
-        r.runUntilDone(40);
+        while (r.fc.state() == FlowerCollect.State.HOLD && r.t < 40) {
+            r.step();
+        }
         assertTrue(r.fc.endReason(), r.fc.endReason().startsWith("time cap 20"));
-        assertTrue(r.problems.toString(), r.problems.isEmpty());
+        assertEquals(FlowerCollect.State.CLEAR_WAIT, r.fc.state());
+        assertEquals(0, r.stows);
+        while (FlowerCollect.along(station(), r.sim.pose()) > -FlowerCollect.STOW_CLEAR_IN - 0.5) {
+            assertEquals(FlowerCollect.State.CLEAR_WAIT, r.fc.state());
+            r.sim.drive(new double[]{-0.1, -0.1, -0.1, -0.1}, DT);    // the driver backs away
+            r.step();
+        }
+        r.runUntilDone(70);
         assertEquals(1, r.stows);
+        assertTrue(r.problems.toString(), r.problems.isEmpty());
     }
 
     @Test
