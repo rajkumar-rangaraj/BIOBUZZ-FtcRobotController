@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.lr1.logic;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -39,5 +40,20 @@ public class MotorGuardSparseTest {
         }
         assertEquals(MotorGuard.State.OK, h.state());
         assertEquals(0, h.totalTrips());
+    }
+
+    /** review 2 (GPT): a high sample on the very loop the command goes to 0 is no trip (the zero is judged first) */
+    @Test
+    public void aHighSampleOnTheZeroCommandLoopDoesNotTrip() {
+        MotorGuard g = new MotorGuard();
+        double t = 0;
+        for (; t < 0.28; t += DT) {
+            g.update(t, 0.8, 4.5, 500);
+        }
+        for (int i = 0; i < 10; i++, t += DT) {
+            assertEquals(0, g.update(t, 0, 4.5, 0), 0);
+        }
+        assertTrue(g.state() != MotorGuard.State.OFF_RETRY && g.state() != MotorGuard.State.JAM);
+        assertEquals(0, g.totalTrips());
     }
 }
