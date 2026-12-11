@@ -126,8 +126,14 @@ public class TeleOpConfig {
     public double ballPitchMm = 72.0;
     /** ball travel from the count edge (shaft-0 nip) to the kicker for the FIRST ball, in pitches. VERIFY */
     public double nipToKickerPitches = 3.6;
-    /** stall = |indexer velocity| below this (ticks/s) for {@link #packStallS} (must be < MotorGuard's 0.3 s) */
+    /** stall = |indexer velocity| below this (ticks/s) for {@link #packStallS} (must be < MotorGuard's 0.3 s) - the
+     *  old IntakeControl pack rule and the back-off DIRECTION test (DriverMapLogic) */
     public double packStallTicksPerS = 20.0;
+    /**
+     * 11 Dec: the indexer is STILL below this |velocity| (ticks/s) - every still / moving decision of the gate and the
+     * pack rule of RED / BLUE / MANUAL (a parked indexer reads -20 / 0 / +20, so 20 never read still)
+     */
+    public double idxStillTicksPerS = LR1Config.INDEXER_STILL_TPS;
     public double packStallS = 0.10;
     /** a run must last this long before a stall counts (start-up) */
     public double packMinRunS = 0.10;

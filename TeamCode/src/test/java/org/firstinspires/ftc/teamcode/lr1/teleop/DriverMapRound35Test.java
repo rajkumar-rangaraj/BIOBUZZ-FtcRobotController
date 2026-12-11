@@ -146,10 +146,10 @@ public class DriverMapRound35Test {
             double tb = i.t - t0[0] + 1e-9, ref = s.logic.backOffRefTicks();
             if (tb < 0.44) {
                 i.idxTicks = ref - 10;                       // reversing, not there yet ...
-                i.idxVel = tb >= 0.40 ? 30 : -300;           // ... with a forward blip (a settling stack) at the end
+                i.idxVel = tb >= 0.40 ? 60 : -300;           // ... with a forward blip (a settling stack) at the end
             } else if (tb < 0.54) {
                 i.idxTicks = ref - 45;                       // the clearance reported just before the deadline; one
-                i.idxVel = tb >= 0.48 && tb < 0.50 ? 30 : 0; // more blip: fresh readings stay pending (verify state)
+                i.idxVel = tb >= 0.48 && tb < 0.50 ? 60 : 0; // more blip: fresh readings stay pending (verify state)
             } else if (tb < 0.58) {
                 i.idxTicks = ref - 30;                       // a shortfall just after the old 0.5 s deadline
                 i.idxVel = -300;

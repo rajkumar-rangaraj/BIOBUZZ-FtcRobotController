@@ -70,28 +70,27 @@ public class ManualFeedTest {
         f.update(2.0, true, true);
         f.update(2.2, true, true);
         f.update(2.7, true, true);
-        for (int i = 0; i <= 75; i++) {                      // 3.0 .. 4.5: review 10 Dec - moving = the gate stays OPEN
+        for (int i = 0; i < 50; i++) {                       // 3.0 .. 3.98: moving = the gate stays OPEN ...
             f.update(3.0 + i * DT, false, true, true);
             assertEquals(ManualFeed.State.CLOSING, f.state());
             assertTrue(f.blockerRetract);
             assertEquals(0.0, f.indexer + f.kicker, E);
         }
-        assertTrue("reported", f.heldOpen());
-        run(f, 4.52, 15, false);                             // still from 4.52: the close is retried ...
-        assertEquals(ManualFeed.State.CLOSING, f.state());
-        f.update(4.82, false, true, false);                  // ... and happens after CLOSE_S of stillness
+        assertFalse(f.closeCapped());
+        f.update(4.0, false, true, true);                    // ... 11 Dec: but never longer than the 1 s cap
         assertEquals(ManualFeed.State.IDLE, f.state());
         assertFalse(f.blockerRetract);
-        assertFalse(f.heldOpen());
+        assertTrue("reported", f.closeCapped());
     }
 
     @Test
-    public void closingEndsAfterExactlyCloseSStillAndIsHeldOpenPastCloseMaxS() {
+    public void closingEndsAfterExactlyCloseSStillAndLocksAtTheCapPastCloseMaxS() {
         ManualFeed f = feeding();
         run(f, 1.0, 15, false);                              // CLOSING from 1.0, still .. 1.28
         assertEquals(ManualFeed.State.CLOSING, f.state());
         f.update(1.30, false, true, false);
         assertEquals("still 0.3 s", ManualFeed.State.IDLE, f.state());
+        assertFalse(f.closeCapped());
         f.update(2.0, true, true);
         f.update(2.2, true, true);
         f.update(2.7, true, true);
@@ -99,11 +98,12 @@ public class ManualFeedTest {
             f.update(3.0 + i * DT, false, true, true);
             assertEquals(ManualFeed.State.CLOSING, f.state());
         }
-        assertFalse(f.heldOpen());
         f.update(4.0, false, true, true);
-        assertEquals("never closed on a moving feed", ManualFeed.State.CLOSING, f.state());
-        assertTrue("held open from closeMaxS after the close started", f.heldOpen());
-        assertTrue(f.blockerRetract);
+        assertEquals("11 Dec: LOCKED by the cap", ManualFeed.State.IDLE, f.state());
+        assertTrue(f.closeCapped());
+        assertFalse(f.blockerRetract);
+        f.update(4.5, true, true);
+        assertFalse("a new SHOOT clears the report", f.closeCapped());
     }
 
     @Test
@@ -124,15 +124,16 @@ public class ManualFeedTest {
             f.update(3.0 + i * DT, false, true, true);
             assertEquals(ManualFeed.State.CLOSING, f.state());
         }
-        assertFalse(f.heldOpen());
+        assertFalse(f.closeCapped());
         f.update(4.1, false, true, true);
-        assertTrue("closeMaxS after the real write", f.heldOpen());
-        assertEquals(ManualFeed.State.CLOSING, f.state());
+        assertTrue("the cap counts from the real write", f.closeCapped());
+        assertEquals(ManualFeed.State.IDLE, f.state());
     }
 
     @Test
     public void reviewTheStillClockStartsAtTheFirstStillSampleAndRestartsAfterAStaleGap() {
         ManualFeed f = feeding();
+        f.closeMaxS = 10;                                    // the still clock alone (the 1 s cap is tested above)
         run(f, 1.0, 11, true);                               // moving .. 1.20
         f.update(1.51, false, true, false);                  // 310 ms later the FIRST still sample: no close yet
         assertEquals(ManualFeed.State.CLOSING, f.state());
@@ -169,15 +170,15 @@ public class ManualFeedTest {
     @Test
     public void reviewRestartStillCountsFromTheNextRealZeroWrite() {
         ManualFeed f = feeding();
-        run(f, 1.0, 60, true);                               // held open, moving .. 2.18
-        assertTrue(f.heldOpen());
-        f.restartStill(2.20);                                // power taken off again in the 2.20 loop ...
-        f.update(2.20, false, true, false);
-        f.feedWritten(2.275);                                // ... and the zero write really went out 75 ms later
-        run(f, 2.22, 17, false);                             // still samples .. 2.54 (< 0.3 s after 2.275)
+        run(f, 1.0, 26, true);                               // moving .. 1.50
+        f.restartStill(1.52);                                // power taken off again in the 1.52 loop ...
+        f.update(1.52, false, true, false);
+        f.feedWritten(1.595);                                // ... and the zero write really went out 75 ms later
+        run(f, 1.54, 17, false);                             // still samples .. 1.86 (< 0.3 s after 1.595)
         assertEquals(ManualFeed.State.CLOSING, f.state());
-        f.update(2.58, false, true, false);                  // 0.305 s after the write
+        f.update(1.90, false, true, false);                  // 0.305 s after the write
         assertEquals(ManualFeed.State.IDLE, f.state());
+        assertFalse("closed by the still rule, not the cap", f.closeCapped());
     }
 
     @Test
@@ -193,20 +194,19 @@ public class ManualFeedTest {
         now[0] = 1.30 + 0.12;                                // the 1.30 sample completes the window, but a slow read
         f.update(1.30, false, true, false, 1.30);            // after it makes it 120 ms old at the decision
         assertEquals("no LOCK on a 120 ms old sample", ManualFeed.State.CLOSING, f.state());
-        assertFalse(f.heldOpen());
+        assertFalse(f.closeCapped());
         now[0] = 1.33;                                       // the next sample is fresh: it decides
         f.update(1.32, false, true, false, 1.32);
         assertEquals(ManualFeed.State.IDLE, f.state());
     }
 
     @Test
-    public void aGateHeldOpenReopensOnANewShootRequest() {
+    public void aClosingGateReopensOnANewShootRequest() {
         ManualFeed f = feeding();
-        run(f, 1.0, 60, true);                               // .. 2.18
-        assertTrue(f.heldOpen());
-        f.update(2.25, true, true, true);                    // RB again: back to OPEN, the fault clears
+        run(f, 1.0, 30, true);                               // closing, moving .. 1.58
+        f.update(1.60, true, true, true);                    // RB again: back to OPEN
         assertEquals(ManualFeed.State.OPEN, f.state());
-        assertFalse(f.heldOpen());
+        assertFalse(f.closeCapped());
         assertTrue(f.blockerRetract);
     }
 

@@ -76,8 +76,6 @@ public class ManualLogic {
     private boolean volley = false, rbStart = false, rbNoStore = false, kickOk = false, volleyEndPending = false;
     /** SHOOT ALL: the feed started at speed in this FEED phase - it now runs continuously (no pause per dip) */
     private boolean volleyFeeding = false, feedLow = false;
-    /** last loop: LB reversed the indexer while the gate was held open */
-    private boolean reversedLast = false;
     private double volleyDeadline = Double.POSITIVE_INFINITY, inBandSince = Double.NaN, bandTarget = 0;
     private double noDipFeedS = 0, emptyTicks = 0, emptyMax = Double.NaN, dipT = -1e9;
     private double lastKicker = 0, lastT = Double.NaN, lastFeedIdx = 0, feedOnSince = Double.NaN;
@@ -330,16 +328,9 @@ public class ManualLogic {
         boolean settlingBefore = t - closedT < ManualFeed.CLOSE_S;
         boolean shootHeld = volley
                 && (feed.state() != ManualFeed.State.IDLE || (kickOk && !scoopBusy && !settlingBefore));
-        boolean feedMoving = dip || (Double.isFinite(in.idxVel) && Math.abs(in.idxVel) >= cfg.packStallTicksPerS);
-        // review 10 Dec: gate HELD OPEN (feed seen moving, e.g. a noisy encoder) - LB may reverse the indexer (kicker
-        // stays off in CLOSING); while it reverses the feed counts as moving, so the still check restarts on release
-        boolean heldOpenReverse = lb && !rb && feed.state() == ManualFeed.State.CLOSING && feed.heldOpen();
-        feedMoving |= heldOpenReverse;
+        boolean feedMoving = dip || (Double.isFinite(in.idxVel) && Math.abs(in.idxVel) >= cfg.idxStillTicksPerS);
         if (!in.idxValid) {
             feedMoving = true;                              // a failed bulk read is no still sample: the window restarts
-        }
-        if (reversedLast && !heldOpenReverse) {
-            feed.restartStill(t);                           // the still window starts at this loop's zero write
         }
         // 10 Dec (driver): SHOOT ALL feeds CONTINUOUSLY - the at-speed check (kickOk) gates only the START of the feed
         // (the first FEED loop); from then on indexer + kicker keep running through every ball's flywheel dip until
@@ -366,9 +357,6 @@ public class ManualLogic {
         lastRetract = feed.blockerRetract;
         boolean blockerSettling = t - closedT < ManualFeed.CLOSE_S;
         double idx = feed.indexer;
-        if (heldOpenReverse && feed.state() == ManualFeed.State.CLOSING) {
-            idx = -UNJAM_POWER;
-        }
         if (feed.state() == ManualFeed.State.IDLE) {
             // store (0.4 into the CLOSED gate) only with the flywheel commanded OFF AND measured below STORE_MAX_RPM
             // (review 10 Dec: B zeroes the target, not the wheel); an invalid speed reading = no store. No shooter
@@ -384,7 +372,6 @@ public class ManualLogic {
         }
         idx = packRule(t, idx, in.idxVel, feed.state() == ManualFeed.State.IDLE && idx > 0);
         o.indexer = idx;
-        reversedLast = heldOpenReverse;
         o.readIndexerAmps = idx != 0;
         // the kicker stops for the whole CLOSING and the settle after it (the blocker never moves on a moving kicker),
         // and while LB pauses a volley (review 10 Dec: no launch from a paused volley)
@@ -480,8 +467,8 @@ public class ManualLogic {
         }
 
         // ---------- warnings ----------
-        if (feed.heldOpen()) {
-            o.warnings.add("GATE HELD OPEN: feed still moving - closes by itself once still (indexer + kicker off)");
+        if (feed.closeCapped()) {
+            o.warnings.add("GATE LOCKED BY THE 1 s CAP: the indexer still read moving (encoder noise?) - check the log");
         }
         if (in.shooterFault != null) {
             o.warnings.add(in.shooterFault + " (Y / B clears)");
@@ -549,7 +536,7 @@ public class ManualLogic {
 
     /**
      * 8 Dec bug bash (BB03 #1): RB STORE on a full stack - the same packed-stack rule as RED / BLUE (DriverMapLogic):
-     * stalled (|vel| < packStallTicksPerS) for packStallS after packMinRunS of running = PACKED: power 0, rest
+     * stalled (|vel| < idxStillTicksPerS, 11 Dec: 45) for packStallS after packMinRunS of running = PACKED: power 0, rest
      * packRestS, then try again - before MotorGuard's 0.3 s stall rule can latch an INDEXER JAM.
      */
     private double packRule(double t, double idx, double vel, boolean storing) {
@@ -569,7 +556,7 @@ public class ManualLogic {
         if (Double.isNaN(idxRunSince)) {
             idxRunSince = t;
         }
-        boolean stalled = Double.isFinite(vel) && Math.abs(vel) < cfg.packStallTicksPerS;
+        boolean stalled = Double.isFinite(vel) && Math.abs(vel) < cfg.idxStillTicksPerS;
         if (!stalled) {
             idxStallSince = Double.NaN;
             if (t - idxRunSince >= cfg.packMinRunS) {
@@ -663,7 +650,7 @@ public class ManualLogic {
             return "waits: scoop moving";
         }
         if (feed.state() == ManualFeed.State.CLOSING) {
-            return feed.heldOpen() ? "waits: GATE HELD OPEN, feed still moving" : "waits: blocker closing";
+            return "waits: blocker closing";
         }
         if (target > 0 && !rbNoStore && !blockerSettling) {
             return "indexer holds: no store with the flywheel ON - release RB, tap it = SHOOT ALL (B = flywheel OFF)";

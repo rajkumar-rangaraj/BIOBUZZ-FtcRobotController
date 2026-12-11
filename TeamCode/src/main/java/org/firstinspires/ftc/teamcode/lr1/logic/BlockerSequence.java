@@ -18,7 +18,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  *       ends the volley, as does ballsLeft 0 after a dip. Aim lost = kicker and indexer stop in the same loop
  *       (FEEDING pauses, the blocker stays RETRACTED);</li>
  *   <li>CLOSING / FAULT_CLOSING: kicker and indexer stopped FIRST; wait until both are still for 0.30 s and no dip
- *       for 0.30 s, then BLOCK (-> BLOCKED / FAULT).</li>
+ *       for 0.30 s, then BLOCK (-> BLOCKED / FAULT). 11 Dec: at most {@link #closeCapS} (1.0 s), then BLOCK anyway.</li>
  * </ol>
  * INIT / idle / fault / stop: BLOCK. The blocker never moves while the kicker runs. Pure Java (unit tested); the
  * caller turns the outputs into servo / motor commands and must set the kicker / indexer outputs BEFORE the blocker.
@@ -32,6 +32,8 @@ public class BlockerSequence {
     public double dwellS = LR1Config.BLOCKER_DWELL_S;
     public double firstDipS = 0.40;
     public double stillS = 0.30;
+    /** 11 Dec: CLOSING / FAULT_CLOSING never lasts longer than this - then BLOCK anyway ({@link #capNote()} says why) */
+    public double closeCapS = LR1Config.GATE_CLOSING_CAP_S;
     public double noDipCloseS = 1.0;
     public int retries = 1;
 
@@ -41,7 +43,17 @@ public class BlockerSequence {
     private double kickRunS = 0, kickSinceDipS = 0;
     private boolean requested = false, cancelRequested = false, firstDipSeen = false;
     private int tries = 0, shots = 0;
-    private String fault = "";
+    private String fault = "", capNote = "";
+
+    private String capWhy(double t) {
+        return String.format(java.util.Locale.US, "CLOSING cap %.1f s: BLOCKED although %s", closeCapS,
+                t - lastDipT < stillS ? "a flywheel dip was recent" : "the kicker / indexer read moving");
+    }
+
+    /** why the last close was forced by the cap ("" = none since the last request) */
+    public String capNote() {
+        return capNote;
+    }
 
     // outputs of the last update
     private boolean retract = false, kicker = false;
@@ -99,6 +111,7 @@ public class BlockerSequence {
                     tries = 0;
                     shots = 0;
                     firstDipSeen = false;
+                    capNote = "";
                     enter(State.BACK_OFF, t);
                 }
                 break;
@@ -153,11 +166,19 @@ public class BlockerSequence {
                     cancelRequested = false;
                     requested = false;
                     enter(State.BLOCKED, t);
+                } else if (t - stateT >= closeCapS) {
+                    capNote = capWhy(t);
+                    cancelRequested = false;
+                    requested = false;
+                    enter(State.BLOCKED, t);
                 }
                 break;
             case FAULT_CLOSING:
                 requested = false;
                 if (t - lastMoveT >= stillS && t - lastDipT >= stillS) {
+                    enter(State.FAULT, t);
+                } else if (t - stateT >= closeCapS) {
+                    capNote = capWhy(t);
                     enter(State.FAULT, t);
                 }
                 break;
@@ -225,6 +246,7 @@ public class BlockerSequence {
         kicker = false;
         indexer = IndexerCmd.HOLD;
         fault = "";
+        capNote = "";
         tries = 0;
         kickRunS = 0;
         kickSinceDipS = 0;

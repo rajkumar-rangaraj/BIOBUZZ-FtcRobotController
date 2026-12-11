@@ -333,64 +333,6 @@ public class ManualLogicTest {
         m.feedWritten(t0 + writeDelay);
     }
 
-    /** volley stopped by B with a noisy encoder, gate HELD OPEN, LB reversing (every write 75 ms late) */
-    private void heldOpenAndReversing() {
-        atSpeed();
-        tapRb();
-        run(0.8);
-        in.idxVel = 300;
-        in.b = true;
-        stepWritten(0.075);
-        in.b = false;
-        for (int i = 0; i < 60; i++) {
-            stepWritten(0.075);
-        }
-        assertTrue(m.feed.heldOpen());
-        in.lb = true;
-        for (int i = 0; i < 10; i++) {
-            stepWritten(0.075);
-        }
-        assertEquals(-ManualLogic.UNJAM_POWER, out.indexer, EPS);
-    }
-
-    @Test
-    public void reviewAfterLbReleaseTheStillWindowStartsAtTheRealZeroWrite() {
-        heldOpenAndReversing();
-        in.idxVel = 0;                                       // reads still - under reverse power still applied
-        in.lb = false;
-        double release = t;
-        stepWritten(0.075);                                  // the zero power really goes out at release + 0.075
-        assertEquals(0, out.indexer, EPS);
-        double zeroWrite = release + 0.075;
-        while (t - zeroWrite < 0.29) {
-            stepWritten(0.075);
-            assertTrue("no LOCK " + (t - 0.02 - zeroWrite) + " s after the zero write", out.blockerRetract);
-        }
-        run(0.06);
-        assertFalse("closes 0.3 s after the zero write", out.blockerRetract);
-    }
-
-    @Test
-    public void reviewTheCloseUsesTheIndexerSampleTimeNotTheLoopStart() {
-        heldOpenAndReversing();
-        in.lb = false;
-        in.idxVel = 0;
-        double rel = t;
-        for (int i = 0; i < 18; i++) {                       // loops rel .. rel + 0.34
-            in.idxT = t + (i >= 5 ? 0.15 : 0.0);             // from loop 5 a slow read delays every sample 150 ms
-            step();
-        }
-        assertTrue("the 170 ms sample gap restarted the window (loop times would have closed at +0.30)",
-                out.blockerRetract);
-        for (int i = 0; i < 5; i++) {                        // .. rel + 0.44: 0.3 s of samples after the gap
-            in.idxT = t + 0.15;
-            step();
-        }
-        assertFalse(out.blockerRetract);
-        assertTrue(t - rel > 0.4);
-        in.idxT = Double.NaN;
-    }
-
     @Test
     public void reviewOnlyTheFailedHubsSamplesAreInvalid() {
         // the shooter's hub read fails every loop, the indexer's hub is healthy: the gate still closes on time
@@ -474,37 +416,6 @@ public class ManualLogicTest {
     }
 
     @Test
-    public void reviewLbReversesTheIndexerWhileTheGateIsHeldOpenAndTheStillCheckRestarts() {
-        atSpeed();
-        tapRb();
-        run(0.8);
-        assertEquals(ManualFeed.State.FEED, m.feed.state());
-        in.idxVel = 300;                                     // a noisy encoder: always "moving"
-        in.b = true;                                         // B stops the volley (flywheel off)
-        step();
-        in.b = false;
-        run(1.2);
-        assertTrue(m.feed.heldOpen());
-        in.lb = true;
-        for (int i = 0; i < 10; i++) {
-            step();
-            assertEquals("LB reverses while held open", -ManualLogic.UNJAM_POWER, out.indexer, EPS);
-            assertEquals("kicker off", 0, out.kicker, EPS);
-            assertTrue(out.blockerRetract);
-        }
-        in.idxVel = 0;                                       // the encoder now reads still - LB still held
-        run(0.5);
-        assertTrue("no close while LB reverses", out.blockerRetract);
-        in.lb = false;                                       // released: the still check starts again from here
-        run(0.26);
-        assertTrue("0.3 s still after the release not yet over", out.blockerRetract);
-        assertEquals(0, out.indexer, EPS);
-        run(0.1);
-        assertFalse("closes after 0.3 s still", out.blockerRetract);
-        assertEquals(ManualFeed.State.IDLE, m.feed.state());
-    }
-
-    @Test
     public void reviewRbPressedUnderLbThenLbReleasedNeverStoresIntoTheLockedGate() {
         atSpeed();
         in.lb = true;
@@ -547,7 +458,7 @@ public class ManualLogicTest {
     }
 
     @Test
-    public void reviewRbStopWithAFeedThatKeepsMovingHoldsTheGateOpenUntilStill() {
+    public void reviewRbStopWithAFeedThatKeepsMovingLocksAtTheOneSecondCap() {
         atSpeed();
         tapRb();
         run(0.8);
@@ -555,18 +466,38 @@ public class ManualLogicTest {
         in.idxVel = 300;                                     // the feed keeps moving (coasting stack / noisy encoder)
         tapRb();                                             // RB again = stop
         assertFalse(m.volley());
-        for (int i = 0; i < 100; i++) {                      // 2 s, well past the 1 s close limit
+        double stop = t - 0.02;
+        while (out.blockerRetract && t - stop < 2) {
             step();
-            assertTrue("never LOCK on a moving feed", out.blockerRetract);
             assertEquals(0, out.indexer, EPS);
             assertEquals(0, out.kicker, EPS);
         }
-        assertTrue(out.warnings.toString(), out.warnings.toString().contains("GATE HELD OPEN: feed still moving"));
-        in.idxVel = 0;                                       // still: the close is retried and happens
-        run(0.4);
-        assertFalse(out.blockerRetract);
+        assertFalse("11 Dec: LOCKED by the cap", out.blockerRetract);
+        assertEquals(LR1Config.GATE_CLOSING_CAP_S, t - 0.02 - stop, 0.05);
         assertEquals(ManualFeed.State.IDLE, m.feed.state());
-        assertFalse(out.warnings.toString().contains("GATE HELD OPEN"));
+        assertTrue(out.warnings.toString(), out.warnings.toString().contains("GATE LOCKED BY THE 1 s CAP"));
+        in.idxVel = 0;
+    }
+
+    /** 11 Dec: a parked indexer reads -20 / 0 / +20 - that is still (45 t/s): the gate locks 0.3 s after the stop */
+    @Test
+    public void aParkedEncoderReadingPlusMinus20LocksTheGateOnTime() {
+        atSpeed();
+        tapRb();
+        run(0.8);
+        assertEquals(ManualFeed.State.FEED, m.feed.state());
+        double[] noise = {-20, 0, 20};
+        in.idxVel = noise[0];
+        tapRb();                                             // RB again = stop
+        double stop = t - 0.02;
+        for (int i = 1; out.blockerRetract && t - stop < 2; i++) {
+            in.idxVel = noise[i % 3];
+            step();
+        }
+        assertFalse(out.blockerRetract);
+        assertTrue("locked after " + (t - 0.02 - stop) + " s", t - 0.02 - stop <= ManualFeed.CLOSE_S + 0.05);
+        assertFalse(m.feed.closeCapped());
+        in.idxVel = 0;
     }
 
     @Test

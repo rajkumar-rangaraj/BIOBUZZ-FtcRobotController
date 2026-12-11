@@ -119,6 +119,11 @@ public class DriverMapRound21Test {
             s.shootEmpty();
             assertTrue(s.aimAndOpen(6));
             for (int loops : new int[]{1, 2, 3, 5}) {
+                // 11 Dec: every tap on an OPEN gate (an RB press on a CLOSED gate stores while the volley waits - a
+                // real "maybe loaded"; the faster close with the 45 t/s still test made tap 3 land after the settle)
+                if (s.logic.gate() != DriverMapLogic.Gate.OPEN) {
+                    assertTrue(s.aimAndOpen(6));
+                }
                 s.in.rb = true;
                 for (int k = 0; k < loops; k++) {
                     s.step();

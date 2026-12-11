@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.logic.BlockerSequence.IndexerCmd;
 import org.firstinspires.ftc.teamcode.lr1.logic.BlockerSequence.State;
 import org.junit.Test;
@@ -159,6 +160,7 @@ public class BlockerSequenceTest {
     @Test
     public void closesOnlyWhenEverythingIsStill() {
         Sim s = new Sim();
+        s.b.closeCapS = 10;                             // the still rule alone (the 1 s cap: closingIsCappedAtOneSecond)
         s.backOffDone = true;
         s.dipAfterKick = new double[]{0.1};
         s.balls = 1;
@@ -385,5 +387,47 @@ public class BlockerSequenceTest {
         s.b.cancel();                                   // driver release / AUTO timeout
         s.run(4.5);
         assertEquals(State.BLOCKED, s.b.state());
+    }
+
+    /** BACK_OFF -> RETRACTING -> cancel: CLOSING entered at t = 0.04 */
+    private static BlockerSequence closingAt004() {
+        BlockerSequence b = new BlockerSequence();
+        b.request();
+        b.update(0.0, true, false, false, true, true, 4);
+        b.update(0.02, true, false, true, true, true, 4);
+        assertEquals(State.RETRACTING, b.state());
+        b.cancel();
+        b.update(0.04, true, false, false, true, true, 4);
+        assertEquals(State.CLOSING, b.state());
+        return b;
+    }
+
+    /** 11 Dec: the callers' still test (|vel| < INDEXER_STILL_TPS = 45) passes for a parked encoder's -20 / 0 / +20 */
+    @Test
+    public void aParkedEncoderReadingPlusMinus20IsStillAndClosingBlocks() {
+        BlockerSequence b = closingAt004();
+        double[] noise = {-20, 0, 20};
+        double t = 0.06;
+        for (int i = 0; b.state() == State.CLOSING && t < 2; i++, t += DT) {
+            b.update(t, true, false, false, true, Math.abs(noise[i % 3]) < LR1Config.INDEXER_STILL_TPS, 4);
+        }
+        assertEquals(State.BLOCKED, b.state());
+        assertTrue("blocked at " + t, t - DT <= 0.04 + b.stillS + 0.03);
+        assertEquals("", b.capNote());
+    }
+
+    /** 11 Dec: CLOSING with the feed read moving for good BLOCKs at the 1 s cap and says why */
+    @Test
+    public void closingIsCappedAtOneSecond() {
+        BlockerSequence b = closingAt004();
+        double t = 0.06;
+        for (; b.state() == State.CLOSING && t < 3; t += DT) {
+            b.update(t, true, false, false, true, false, 4);
+            assertTrue(b.retract() || b.state() == State.BLOCKED);
+        }
+        assertEquals(State.BLOCKED, b.state());
+        assertEquals(0.04 + b.closeCapS, t - DT, 0.021);
+        assertFalse(b.retract());
+        assertTrue(b.capNote(), b.capNote().startsWith("CLOSING cap"));
     }
 }

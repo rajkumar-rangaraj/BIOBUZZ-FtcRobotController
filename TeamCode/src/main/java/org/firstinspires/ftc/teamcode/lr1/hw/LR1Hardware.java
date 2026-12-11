@@ -425,7 +425,7 @@ public class LR1Hardware {
 
     /**
      * After {@code stopAll(false)} with the blocker RETRACTED: wait until the indexer encoder has been still
-     * (< 20 ticks/s) for {@code stillS} - the kicker has no feedback, so the same wait covers its coast - and BLOCK
+     * (< LR1Config.INDEXER_STILL_TPS = 45 ticks/s; 11 Dec: a parked encoder reads +-20) for {@code stillS} - the kicker has no feedback, so the same wait covers its coast - and BLOCK
      * ONLY when that stillness was confirmed AND the SDK still accepts servo writes. If the deadline ({@code maxS})
      * comes first the blocker is LEFT RETRACTED (closing on a feed that may still move could pinch a ball; a limp /
      * open blocker is the lesser evil - see the BENCH CHECK in README_LR1.md). The interrupt does not cut the wait
@@ -440,7 +440,7 @@ public class LR1Hardware {
             return Thread.interrupted();
         }
         StillWait.Result r = StillWait.blockWhenStill(StillWait.SYSTEM, StillWait.PARK, this::refresh,
-                () -> indexer == null ? 0 : indexer.getVelocity(), 20, stillS, maxS, LR1Hardware::dangerousWritesBlocked,
+                () -> indexer == null ? 0 : indexer.getVelocity(), LR1Config.INDEXER_STILL_TPS, stillS, maxS, LR1Hardware::dangerousWritesBlocked,
                 () -> blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS));
         return r.interrupted | Thread.interrupted();
     }

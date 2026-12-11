@@ -65,9 +65,9 @@ public class DriverMapRound37Test {
     public void thePausedReverseTimeIsCarriedForward() {
         double[] r = backOff(tb -> {
             if (tb < 0.44) {
-                return new double[]{10, tb >= 0.40 ? 30 : -300};
+                return new double[]{10, tb >= 0.40 ? 60 : -300};   // 11 Dec: a blip must beat the 45 t/s still test
             } else if (tb < 0.54) {
-                return new double[]{45, tb >= 0.48 && tb < 0.50 ? 30 : 0};   // verify state (fresh readings pending)
+                return new double[]{45, tb >= 0.48 && tb < 0.50 ? 60 : 0};   // verify state (fresh readings pending)
             }
             return new double[]{30, -300};                                     // short from here on
         }, x -> 0.02);
@@ -80,7 +80,7 @@ public class DriverMapRound37Test {
     @Test
     public void theCapIsNeverPaused() {
         double[] r = backOff(tb -> tb < 0.2 ? new double[]{10, -300}
-                : new double[]{45, ((int) Math.round(tb / 0.02)) % 2 == 0 ? 30 : 0}, x -> 0.02);
+                : new double[]{45, ((int) Math.round(tb / 0.02)) % 2 == 0 ? 60 : 0}, x -> 0.02);
         assertTrue("a FAULT at the cap", !Double.isNaN(r[0]));
         assertTrue("FAULT after " + r[0] + " s", r[0] >= 1.2 - 0.04 && r[0] <= 1.2 + 0.06);
     }

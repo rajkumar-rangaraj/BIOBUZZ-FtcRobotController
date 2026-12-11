@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode.lr1.logic;
 
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+
 /**
  * Backup (manual) TeleOp feed sequence: SHOOT -> indexer backs off the stack -> blocker RETRACT -> dwell ->
  * indexer feeds while the flywheel is up to speed. SHOOT off -> feed stops at once, the blocker closes once
@@ -14,10 +16,11 @@ public class ManualFeed {
 
     public double feedPower = 0.8, backoffPower = 0.2, kickerPower = 1.0;
     /**
-     * CLOSING: the blocker closes only once the feed has been still CLOSE_S; still moving this long after the close
-     * started = {@link #heldOpen()} (gate held open, reported; the close is retried every loop)
+     * CLOSING: the blocker closes once the feed has been still CLOSE_S; 11 Dec: CLOSING never lasts longer than this
+     * (from the real zero write) - past it the gate LOCKs anyway and {@link #closeCapped()} reports it (before, a feed
+     * read as moving - a noisy encoder - held the gate open for good, only warning)
      */
-    public double closeMaxS = 1.0;
+    public double closeMaxS = LR1Config.GATE_CLOSING_CAP_S;
 
     /** CLOSING: two samples further apart than this = a stale reading, the still clock starts again (review 10 Dec) */
     public double stillMaxGapS = 0.10;
@@ -44,18 +47,18 @@ public class ManualFeed {
             stillSince = Double.NaN;
             lastSampleT = Double.NaN;
         }
-        if (s != State.CLOSING) {
-            heldOpen = false;
+        if (s != State.IDLE) {
+            closeCapped = false;
         }
         state = s;
         since = t;
     }
 
-    private boolean stopPending = false, heldOpen = false;
+    private boolean stopPending = false, closeCapped = false;
 
-    /** CLOSING longer than closeMaxS with the feed still moving: the gate is held OPEN (a fault to show) */
-    public boolean heldOpen() {
-        return heldOpen;
+    /** 11 Dec: the last close was forced by the {@link #closeMaxS} cap (the feed still read moving); cleared by SHOOT */
+    public boolean closeCapped() {
+        return closeCapped;
     }
 
     /**
@@ -100,8 +103,8 @@ public class ManualFeed {
 
     /**
      * @param feedMoving the feed is still seen moving (a ball just left / the indexer encoder turns): CLOSING keeps the
-     *                   blocker out until it has been still for CLOSE_S - never closed on a moving feed (a dead encoder
-     *                   reads 0 = still; a feed that keeps moving holds it open and sets {@link #heldOpen()})
+     *                   blocker out until it has been still for CLOSE_S, at most closeMaxS (11 Dec cap: then it LOCKs
+     *                   and sets {@link #closeCapped()})
      */
     public void update(double t, boolean shootHeld, boolean flywheelOk, boolean feedMoving) {
         update(t, shootHeld, flywheelOk, feedMoving, t);
@@ -148,14 +151,15 @@ public class ManualFeed {
                 } else {
                     trackStill(ts, feedMoving);
                     // close only once still for CLOSE_S, counted from the first still sample (never from the last
-                    // moving one) to the newest sample, and not before the real zero write; past closeMaxS the gate is
-                    // HELD OPEN and reported - the close is retried every loop, indexer + kicker stay 0
+                    // moving one) to the newest sample, and not before the real zero write; 11 Dec: past closeMaxS
+                    // (from the real zero write) the gate LOCKs anyway - indexer + kicker have been 0 all along
                     boolean stillEnough = !Double.isNaN(stillSince)
                             && ts - Math.max(stillSince, since) >= CLOSE_S - 1e-9;
                     if (stillEnough && sampleFresh(ts)) {
                         go(State.IDLE, t);
-                    } else if (!stillEnough && t - closingT0 >= closeMaxS - 1e-9) {
-                        heldOpen = true;
+                    } else if (t - closingT0 >= closeMaxS - 1e-9) {
+                        go(State.IDLE, t);
+                        closeCapped = true;
                     }
                 }
                 break;

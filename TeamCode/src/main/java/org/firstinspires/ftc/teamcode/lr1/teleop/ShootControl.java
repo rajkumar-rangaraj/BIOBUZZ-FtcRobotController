@@ -80,7 +80,7 @@ public class ShootControl {
         boolean idxOk = Double.isFinite(idxTicks);
         boolean backOffDone = !Double.isNaN(backOffStart) && idxOk
                 && backOffStart - idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS;
-        boolean indexerStill = !idxOk || !Double.isFinite(idxVel) || Math.abs(idxVel) < 20;
+        boolean indexerStill = !idxOk || !Double.isFinite(idxVel) || Math.abs(idxVel) < LR1Config.INDEXER_STILL_TPS;
         // the count is honoured: 0 left after a dip ends the volley (no "at least one more")
         int ballsLeft = trigger ? g407.held() : 0;
         // review 4 #6: feeding (re)starts only when the dip detector has a settled baseline - ReadyGate's 60 ms alone

@@ -88,6 +88,12 @@ public class DriverMapLogic implements TeleOpBrain {
     public double closeStillS = 0.30;
     /** CLOSING waits for fresh stationary indexer readings at most this long, then BLOCKs anyway (a dead encoder) */
     public double closeMaxWaitS = 1.0;
+    /**
+     * 11 Dec: CLOSING / FAULT_CLOSING never lasts longer than this - the gate LOCKs whatever motion / dips say (the
+     * reason goes to the notes). Before, "kicker / indexer / dips still for closeStillS" had no cap: a noisy encoder
+     * (-20 / 0 / +20) or repeated dips could hold the gate open indefinitely
+     */
+    public double closeCapS = LR1Config.GATE_CLOSING_CAP_S;
     /** a ball known at the kicker must give a dip within this much kicker-RUNNING time (BlockerSequence.firstDipS) */
     public double firstDipS = 0.40;
     /** RB tap = SHOOT ALL: a volley ends at most this long after its tap (s; waiting / paused counts), then closes */
@@ -920,7 +926,7 @@ public class DriverMapLogic implements TeleOpBrain {
         boolean keepOpen = aimMode && interlock == null && aimed && inRange && loadRange && !emptyLatch && !stopLatch;
         boolean hardClose = !(aimMode && interlock == null && inRange);
         boolean feedOk = keepOpen && readyNow && shotGeomOk && dips.baselineValid() && !dip;
-        boolean idxMoving = Double.isFinite(in.idxVel) && Math.abs(in.idxVel) >= cfg.packStallTicksPerS;
+        boolean idxMoving = Double.isFinite(in.idxVel) && Math.abs(in.idxVel) >= cfg.idxStillTicksPerS;   // 11 Dec: 45, not 20
         if (lastKicker != 0 || lastIndexer != 0 || idxMoving) {
             lastMoveT = t;
         }
@@ -932,12 +938,12 @@ public class DriverMapLogic implements TeleOpBrain {
         } else {
             idxFreshN++;                                    // round 33: one more fresh (post-command) encoder reading
         }
-        if (Double.isFinite(in.idxVel) && in.idxVel > cfg.packStallTicksPerS) {
+        if (Double.isFinite(in.idxVel) && in.idxVel > cfg.idxStillTicksPerS) {
             lastIdxFwdT = t;
         }
         // round 34: fresh readings since the last FORWARD command / forward motion (a reverse back-off command does not
         // reset it: those readings are fresh evidence that nothing advances any more)
-        if (lastIndexer > 0 || !Double.isFinite(in.idxVel) || in.idxVel > cfg.packStallTicksPerS) {
+        if (lastIndexer > 0 || !Double.isFinite(in.idxVel) || in.idxVel > cfg.idxStillTicksPerS) {
             idxFwdFreshN = 0;
         } else {
             idxFwdFreshN++;
@@ -1204,6 +1210,13 @@ public class DriverMapLogic implements TeleOpBrain {
                         && (idxStill || t - gateT >= closeMaxWaitS)) {
                     enter(gate == Gate.CLOSING ? Gate.CLOSED : Gate.FAULT, t);
                     closedT = t;
+                } else if (t - gateT >= closeCapS) {
+                    // 11 Dec: the cap - the gate always LOCKs in the end (kicker + indexer have been off all along)
+                    note(t, String.format(Locale.US, "CLOSING cap %.1f s: gate LOCKED although %s", closeCapS,
+                            t - lastDipT < closeStillS ? "a flywheel dip was recent"
+                                    : t - lastMoveT < closeStillS ? "the indexer read moving" : "no still readings"));
+                    enter(gate == Gate.CLOSING ? Gate.CLOSED : Gate.FAULT, t);
+                    closedT = t;
                 }
                 break;
             default:
@@ -1261,7 +1274,12 @@ public class DriverMapLogic implements TeleOpBrain {
             if (Double.isNaN(idxRunSince)) {
                 idxRunSince = t;
             }
-            boolean stalled = Double.isFinite(in.idxVel) && Math.abs(in.idxVel) < cfg.packStallTicksPerS;
+            // 11 Dec: into the LOCKED gate (storing) a parked encoder's -20 / 0 / +20 must read as a stall (45 t/s: it
+            // pushed the stack onto the lock); with the gate OPEN the stack only waits behind the kicker - there the
+            // old 20 t/s stays, or every slow spin-up after a ball (< 45 for > 0.1 s) would rest the feed (sim: a slow
+            // indexer fired 1 ball of 3)
+            double packTps = gate == Gate.OPEN ? cfg.packStallTicksPerS : cfg.idxStillTicksPerS;
+            boolean stalled = Double.isFinite(in.idxVel) && Math.abs(in.idxVel) < packTps;
             if (!stalled) {
                 idxStallSince = Double.NaN;
                 if (t - idxRunSince >= cfg.packMinRunS) {

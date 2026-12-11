@@ -41,7 +41,7 @@ public class DriverMapRound33Test {
         boolean[] cmd = {false}, gapDone = {false};
         int[] q = {0}, qAtOpening = {-1};
         double[] prevCmd = {0};
-        double stall = s.cfg.packStallTicksPerS;
+        double stall = s.cfg.idxStillTicksPerS;           // 11 Dec: the still test is 45 t/s
         // round 34: qualifying readings counted like the logic, from the stop-command update on: a reading after an
         // update without an indexer command, finite and not moving
         s.beforeSim = o -> {

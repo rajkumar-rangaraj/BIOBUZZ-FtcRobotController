@@ -341,7 +341,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
                     turret.guard().reason());
             telemetry.addData("Shot", "%s CELL  table dist %.1f in  %s", AutoAim.teleOpAlliance(alliance()),
                     solver.distanceIn, solver.geometryOk() ? "geometry ok" : solver.geometryProblem());
-            telemetry.addData("Blocker", "%s  shots %d  %s", blocker.state(), blocker.shots(), blocker.fault());
+            telemetry.addData("Blocker", "%s  shots %d  %s %s", blocker.state(), blocker.shots(), blocker.fault(),
+                    blocker.capNote());
             telemetry.addData("Aimed", aimed);
             telemetry.addData("Indexer", "%s  %.2f A", indexer.guard.state(), indexer.lastAmps());
             telemetry.update();
@@ -425,7 +426,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
         // signed: the back-off turns the indexer the NEGATIVE way; a missing indexer never "backs off"
         boolean backOffDone = !Double.isNaN(backOffStart) && !Double.isNaN(idxTicks)
                 && backOffStart - idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS;
-        boolean indexerStill = !indexer.present() || Math.abs(indexer.vel()) < 20;
+        boolean indexerStill = !indexer.present() || Math.abs(indexer.vel()) < LR1Config.INDEXER_STILL_TPS;
         // flywheel readiness (with the dip grace) and the turret aim (no grace) are separate inputs
         // the ready flag is from the last shooter update: THIS sample must be in the band too (review 2 #4)
         boolean bandNow = org.firstinspires.ftc.teamcode.lr1.logic.ReadyGate.shooterInBand(rpm, shooter.targetRpm());

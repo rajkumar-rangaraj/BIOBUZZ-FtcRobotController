@@ -296,6 +296,15 @@ public final class LR1Config {
     public static final double BLOCKER_RETRACT_POS = BLOCKER_V17 ? BLOCKER_V17_RETRACT_POS
             : BLOCKER_V12_UNLOCK_DEG / SERVO_RANGE_DEG;
     public static final double BLOCKER_DWELL_S = 0.71;        // kick only >= 0.71 s after RETRACT
+    /**
+     * 11 Dec: the indexer counts as STILL below this |velocity| (ticks/s) wherever stillness decides the gate or the
+     * packing. 10 Dec log: a parked indexer reads -20 / 0 / +20 (one encoder count), so a "< 20" still test never
+     * passed and the gate hung open for 7 s; ShootRig uses 45. Stall detection (MotorGuard) and the back-off direction
+     * keep 20.
+     */
+    public static final double INDEXER_STILL_TPS = 45.0;
+    /** 11 Dec: a gate CLOSING never lasts longer than this (s): past it the gate LOCKs whatever the still check says */
+    public static final double GATE_CLOSING_CAP_S = 1.0;
     // TODO(robot tuning, review 4 #8): dwell 0.71 -> ~0.30 s (1 Dec sim) - change only after BL1 shows the crank is out by then
     public static final double BLOCKER_CRANK_R_M = 0.0273;    // crank pin radius = BL0 string radius
     public static final double BLOCKER_BACKDRIVE_MAX_NM = 0.06;

@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.lr1.logic;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.junit.Test;
 
 /** review round 2 #1: the STOP interrupt must not cut the end-of-OpMode waits short */
@@ -83,6 +84,28 @@ public class StillWaitTest {
         }, () -> 0, 20, 0.30, 0.35, () -> false, () -> blocked[0] = true);
         assertFalse(r.still);
         assertFalse(blocked[0]);
+    }
+
+    /** 11 Dec: a parked indexer reads -20 / 0 / +20 (one count): still at INDEXER_STILL_TPS (the old 20 never was) */
+    @Test
+    public void aParkedEncoderReadingPlusMinus20IsStill() {
+        long[] now = {0};
+        double[] noise = {-20, 0, 20};
+        int[] n = {0};
+        boolean[] blocked = {false};
+        StillWait.Result r = StillWait.blockWhenStill(() -> now[0], nanos -> {
+            now[0] += nanos;
+            return false;
+        }, () -> { }, () -> noise[n[0]++ % 3], LR1Config.INDEXER_STILL_TPS, 0.30, 0.35, () -> false,
+                () -> blocked[0] = true);
+        assertTrue(r.still);
+        assertTrue("LOCKED", blocked[0]);
+        n[0] = 0;
+        StillWait.Result old = StillWait.waitStill(() -> now[0], nanos -> {
+            now[0] += nanos;
+            return false;
+        }, () -> { }, () -> noise[n[0]++ % 3], 20, 0.30, 0.35);
+        assertFalse("the old 20 t/s threshold never read still", old.still);
     }
 
     /** review round 5 #1: the still window starts at the first still reading; an invalid reading restarts it */

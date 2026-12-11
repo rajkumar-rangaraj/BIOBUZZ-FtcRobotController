@@ -938,4 +938,62 @@ public class DriverMapLogicTest {
         s.run(0.1);
         assertEquals("the feed stopped", 0, s.out.indexer, EPS);
     }
+
+    /** closes the gate (B = aim off) with the indexer speed replaced by {@code vel} from the CLOSING loop on */
+    private static double closeWith(DriverMapHarness s, java.util.function.IntToDoubleFunction vel) {
+        s.sim.balls.clear();
+        assertTrue(s.aimAndOpen(6));
+        s.run(0.5);
+        boolean[] on = {false};
+        int[] n = {0};
+        s.extra = i -> {
+            if (on[0]) {
+                i.idxVel = vel.applyAsDouble(n[0]++);
+            }
+        };
+        on[0] = true;
+        s.set("b", true);
+        assertTrue(s.runUntil(1, () -> s.logic.gate() == DriverMapLogic.Gate.CLOSING));
+        double t0 = s.in.t;
+        s.set("b", false);
+        assertTrue(s.gateLog.toString(), s.runUntil(3, () -> s.logic.gate() != DriverMapLogic.Gate.CLOSING));
+        assertEquals(DriverMapLogic.Gate.CLOSED, s.logic.gate());
+        return s.in.t - t0;
+    }
+
+    /** 11 Dec: a parked indexer reads -20 / 0 / +20 (one count) - that is STILL (45 t/s): the gate locks on time */
+    @Test
+    public void aParkedEncoderReadingPlusMinus20IsStillAndTheGateLocks() {
+        DriverMapHarness s = new DriverMapHarness();
+        double[] noise = {-20, 0, 20};
+        double waited = closeWith(s, k -> noise[k % 3]);
+        assertTrue("locked after " + waited + " s", waited <= s.logic.closeStillS + 0.1);
+    }
+
+    /** 11 Dec: an indexer read as moving for good no longer holds CLOSING open: the cap LOCKs it after 1 s */
+    @Test
+    public void closingIsCappedAtOneSecondEvenIfTheIndexerReadsMoving() {
+        DriverMapHarness s = new DriverMapHarness();
+        double waited = closeWith(s, k -> 300);
+        assertEquals(LR1Config.GATE_CLOSING_CAP_S, s.logic.closeCapS, EPS);
+        assertTrue("locked after " + waited + " s", waited >= s.logic.closeCapS - 1e-9);
+        assertTrue("locked after " + waited + " s", waited <= s.logic.closeCapS + 0.05);
+        assertTrue("the reason is shown", s.warning("CLOSING cap"));
+    }
+
+    /** 11 Dec: RB storing into the LOCKED gate on a packed stack whose encoder reads -20 / 0 / +20: it packs and rests */
+    @Test
+    public void aStoreOnAPackedStackWithAPlusMinus20EncoderRests() {
+        DriverMapHarness s = new DriverMapHarness();
+        s.preload(4);
+        double[] noise = {-20, 0, 20};
+        int[] n = {0};
+        s.extra = i -> i.idxVel = noise[n[0]++ % 3];
+        s.in.rb = true;
+        assertTrue(s.runUntil(0.1, () -> s.out.indexer > 0));
+        assertTrue("packed within 0.3 s (MotorGuard's stall time)",
+                s.runUntil(0.3, () -> s.out.indexer == 0 && s.warning("stack packed")));
+        assertEquals(DriverMapLogic.Gate.CLOSED, s.logic.gate());
+        s.in.rb = false;
+    }
 }
