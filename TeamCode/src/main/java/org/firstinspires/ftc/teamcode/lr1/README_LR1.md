@@ -308,7 +308,17 @@ tune): coast + a nudge) - a ~2 s reboot to the Pedro origin is rejected on both 
 TeleOp driver driving during the gap gets the speed envelope (2 in + 30 in/s x gap). An ACCEPTED return after a
 dropout (> 0.1 s) may still be up to 4 in off: the back-off goes that much further back and "clear" needs that much
 more room (sim: a 2.5 in / 5 deg return after 1.9 s still parks, the real scoop never lifts within 3 in of contact).
-**LR1 Scoop Flower** (TeleOp, group LR1, `ScoopFlowerLogic`) - one driver, gamepad 1 or 2:
+**Round 5 fixes (11 Dec) - made AFTER the final review round, NOT reviewed:**
+
+* **No park on an uncertain pose:** any pose that comes back after a dropout (> 0.1 s) during the collect may be
+  biased by up to 4 in, so the AUTO does the controlled back-off + stow and then **does NOT park: it stays put**
+  (phase `NO_PARK`; screen / log "!! no park: pose uncertain after dropout"). This supersedes "the pose back = one
+  controlled back-off, then it parks" in rounds 2-3. Sim: 0.15-1.5 s dropouts and +-3.8 in biased returns never
+  cross a wall, the FLOWER or the stow clearance.
+* **No inward stroke on a corrected pose:** an accepted return after a gap > 0.1 s during IN / WIGGLE / DWELL (also
+  a short one, before the 0.25 s limp) ends the inward collection at once and goes straight to the controlled
+  back-off (then the bullet above).
+
 
 | Button | Job |
 |---|---|
