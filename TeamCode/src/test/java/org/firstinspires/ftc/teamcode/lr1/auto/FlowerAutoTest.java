@@ -139,7 +139,9 @@ public class FlowerAutoTest {
         boolean startStow = false;
         /** 11 Dec: the collect states seen, the deploy time, a lateral Pedro error on the last approach leg */
         final java.util.List<FlowerCollect.State> states = new ArrayList<>();
-        double deployCmdT = Double.NaN, lastLegShift = 0;
+        double deployCmdT = Double.NaN, lastLegShift = 0, creepPast = 0, maxAlong = -1e9;
+        /** 11 Dec: the collector running during PARK (s) and the last time it ran */
+        double parkFeedS = 0, lastFeedT = Double.NaN;
         boolean pedroOn = true, lostFrom = false;
         double loseAt = Double.NaN, loseUntil = Double.POSITIVE_INFINITY;
         /** after the dropout the localizer reports this instead of the real pose (a rebooted Pinpoint) */
@@ -161,8 +163,16 @@ public class FlowerAutoTest {
         void run(double maxS) {
             while (t < maxS) {
                 boolean healthy = Double.isNaN(loseAt) || t < loseAt || t >= loseUntil;
-                if (pedroOn) {
+                if (pedroOn && creepPast > 0 && !Double.isNaN(deployCmdT) && robot.busy()) {
+                    // review 1 replay: Pedro keeps creeping on past the station after the early deploy
+                    double hs = Math.toRadians(FlowerPlan.approach(a).headingDeg);
+                    robot.x += creepPast * DT * Math.cos(hs);
+                    robot.y += creepPast * DT * Math.sin(hs);
+                } else if (pedroOn) {
                     robot.stepLeg(DT);
+                }
+                if (seq.collect().early() && seq.collect().active()) {
+                    maxAlong = Math.max(maxAlong, FlowerCollect.along(FlowerPlan.approach(a), robot.pose()));
                 }
                 AutoField.Pose here = !healthy ? null
                         : returnsAs != null && !Double.isNaN(loseAt) && t >= loseUntil ? returnsAs
@@ -228,6 +238,16 @@ public class FlowerAutoTest {
                 }
                 if (o.rollers > 0) {
                     collectOn += DT;
+                    lastFeedT = t;
+                    if (seq.phase() == FlowerAutoSequencer.Phase.PARK) {
+                        parkFeedS += DT;
+                    }
+                }
+                if (o.rollers > 0 && seq.phase() == FlowerAutoSequencer.Phase.FAULT) {
+                    problems.add(t + ": collector on in FAULT");
+                }
+                if (o.rollers > 0 && t >= ParkSequencer.DRIVE_CUT_S) {
+                    problems.add(t + ": collector on after the 28 s cut");
                 }
                 if (o.indexer > FlowerCollect.STORE_POWER + 1e-9 || o.indexer < 0) {
                     problems.add(t + ": indexer " + o.indexer);
@@ -629,6 +649,62 @@ public class FlowerAutoTest {
         assertTrue(sim.pwmOffs > pwm || pwm > 0);
         assertTrue(sim.robot.pose().distanceTo(at) < 1e-9);
         assertTrue(sim.problems.toString(), sim.problems.isEmpty());
+    }
+
+    /** review 1 (GPT): Pedro creeping on past the station after the early deploy (2-15 in/s): stopped at once, never
+     *  more than 1 in past the station, the scoop left DOWN limp, never stowed, no drive afterwards */
+    @Test
+    public void aGradualOvershootAfterTheEarlyDeployStopsPedroAndLeavesTheScoopLimp() {
+        for (double v : new double[]{2, 5, 10, 15}) {
+            Sim sim = new Sim(AutoField.Alliance.RED, AutoField.Start.ALLIANCE_WALL, AutoField.Slot.A, 0);
+            sim.creepPast = v;
+            while (sim.seq.phase() != FlowerAutoSequencer.Phase.FAULT && sim.t < 15) {
+                sim.run(sim.t + DT / 2);
+            }
+            String id = "creep " + v;
+            assertEquals(id, FlowerAutoSequencer.Phase.FAULT, sim.seq.phase());
+            assertTrue(id + " " + sim.seq.fault(), sim.seq.fault().startsWith("early deploy aborted"));
+            assertFalse(id, sim.robot.busy());
+            AutoField.Pose at = sim.robot.pose();
+            sim.run(30);
+            assertTrue(id + " max " + sim.maxAlong, sim.maxAlong <= FlowerPlan.EARLY_MAX_ALONG_IN + 1e-6);
+            assertTrue(id, sim.seq.collect().clearWait());
+            assertEquals(id, 0, sim.stows);
+            assertTrue(id, sim.robot.pose().distanceTo(at) < 1e-9);
+            assertTrue(id + " " + sim.problems, sim.problems.isEmpty());
+        }
+    }
+
+    @Test
+    public void theEarlyHoldRule() {
+        AutoField.Pose st = FlowerPlan.approach(AutoField.Alliance.RED);
+        assertNull(FlowerPlan.earlyHoldRefusal(st, FlowerPlan.offset(st, -2, 0), 10));
+        assertNull(FlowerPlan.earlyHoldRefusal(st, FlowerPlan.offset(st, 0.9, 0), -5));
+        assertTrue(FlowerPlan.earlyHoldRefusal(st, FlowerPlan.offset(st, 1.2, 0), Double.NaN).contains("past"));
+        assertTrue(FlowerPlan.earlyHoldRefusal(st, FlowerPlan.offset(st, 0.5, 0), 10).startsWith("would stop"));
+        assertEquals("heading", FlowerPlan.earlyHoldRefusal(st, FlowerPlan.offset(st, -1, 3), 0));
+    }
+
+    /** 11 Dec coach: the collector + indexer keep running into the first PARK leg (COLLECT_TAIL_S after the STOW),
+     *  then stop; a fault in the tail stops them at once */
+    @Test
+    public void theCollectorTailRunsIntoTheParkLeg() {
+        Sim sim = new Sim(AutoField.Alliance.RED, AutoField.Start.ALLIANCE_WALL, AutoField.Slot.A, 0);
+        sim.run(30);
+        assertEquals(FlowerAutoSequencer.Phase.DONE, sim.seq.phase());
+        assertTrue("park feed " + sim.parkFeedS, sim.parkFeedS > 0.3);
+        assertTrue(sim.lastFeedT < sim.doneAt);
+        assertTrue(sim.problems.toString(), sim.problems.isEmpty());
+
+        Sim f = new Sim(AutoField.Alliance.RED, AutoField.Start.ALLIANCE_WALL, AutoField.Slot.A, 0);
+        while (!(f.seq.phase() == FlowerAutoSequencer.Phase.PARK && f.seq.collect().tailActive(f.t)) && f.t < 20) {
+            f.run(f.t + DT / 2);
+        }
+        assertEquals(FlowerAutoSequencer.Phase.PARK, f.seq.phase());
+        f.loseAt = f.t;                                      // a localization loss on the PARK leg: FAULT
+        f.run(30);
+        assertEquals(FlowerAutoSequencer.Phase.FAULT, f.seq.phase());
+        assertTrue(f.problems.toString(), f.problems.isEmpty());   // incl. "collector on in FAULT"
     }
 
     @Test

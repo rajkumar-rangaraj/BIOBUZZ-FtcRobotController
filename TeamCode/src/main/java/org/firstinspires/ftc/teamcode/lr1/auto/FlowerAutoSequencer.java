@@ -143,6 +143,14 @@ public final class FlowerAutoSequencer {
                             parkS, FlowerPlan.PARK_BY_S);
                     startPark(here);
                 }
+            } else if (collect.state() == FlowerCollect.State.EARLY && pedroHere != null) {
+                // review 1: the window is enforced EVERY loop until the arrival - out of it (past the station by more
+                // than EARLY_MAX_ALONG_IN now or predicted, off the line, off heading) = Pedro stopped at once, wheels
+                // 0, the scoop left DOWN limp (FlowerCollect CLEAR_WAIT via the fault), never stowed there
+                String out = FlowerPlan.earlyHoldRefusal(station, pedroHere, vAlong);
+                if (out != null) {
+                    fail("early deploy aborted: " + out, t);
+                }
             } else if (!collect.active()) {
                 earlyNote = earlyRefusal(t, healthyNow, latchedFault, pedroHere, speed, vAlong);
                 if (earlyNote == null && collect.startEarly(t) == null) {
@@ -166,9 +174,11 @@ public final class FlowerAutoSequencer {
                 fail(ParkSequencer.driveRefusal(t), t);
             }
         }
+        // 11 Dec coach: after a normal stow the collector + indexer keep running COLLECT_TAIL_S (into the first PARK leg)
+        boolean feedTail = (phase == Phase.PARK || phase == Phase.NO_PARK || phase == Phase.DONE) && collect.tailActive(t);
         if (phase == Phase.COLLECT || (phase == Phase.FAULT && collect.active())
-                || (phase == Phase.APPROACH && collect.active())) {
-            cin.pose = phase != Phase.FAULT && healthyNow ? here : null;
+                || (phase == Phase.APPROACH && collect.active()) || feedTail) {
+            cin.pose = phase != Phase.FAULT && !feedTail && healthyNow ? here : null;
             cin.still = still;
             cin.rollerJam = rollerJam;
             cin.indexerJam = indexerJam;
@@ -221,6 +231,11 @@ public final class FlowerAutoSequencer {
             o.follow = null;
         }
         o.pedroDrives = (phase == Phase.APPROACH || phase == Phase.PARK) && ParkSequencer.driveRefusal(t) == null;
+        if (ParkSequencer.driveRefusal(t) != null || phase == Phase.FAULT) {
+            collect.stopTail();                              // the 28 s cut / a fault: collector + indexer off at once
+            o.rollers = 0;
+            o.indexer = 0;
+        }
         return o;
     }
 
@@ -271,6 +286,7 @@ public final class FlowerAutoSequencer {
         fault = why;
         phase = Phase.FAULT;
         collect.cancel(t, "AUTO fault: " + why);
+        collect.stopTail();                                  // collector + indexer off at once
     }
 
     public Phase phase() {

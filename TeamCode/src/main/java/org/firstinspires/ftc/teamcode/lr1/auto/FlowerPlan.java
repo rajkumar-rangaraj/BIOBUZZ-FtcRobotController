@@ -365,6 +365,30 @@ public final class FlowerPlan {
         return null;
     }
 
+    /**
+     * review 1: checked every loop from the early DEPLOY to the arrival - null = still inside, else why not (the AUTO
+     * then stops Pedro and leaves the scoop limp). Past the station by more than EARLY_MAX_ALONG_IN (now, or with the
+     * stopping distance at {@code vAlongInS}; NaN = now only), off the line or off heading.
+     */
+    public static String earlyHoldRefusal(AutoField.Pose station, AutoField.Pose here, double vAlongInS) {
+        double h = Math.toRadians(station.headingDeg), dx = here.x - station.x, dy = here.y - station.y;
+        double along = dx * Math.cos(h) + dy * Math.sin(h), lateral = -dx * Math.sin(h) + dy * Math.cos(h);
+        if (along > EARLY_MAX_ALONG_IN) {
+            return String.format(java.util.Locale.US, "%.1f in past the station", along);
+        }
+        if (Double.isFinite(vAlongInS) && along + earlyStopIn(vAlongInS) > EARLY_MAX_ALONG_IN) {
+            return String.format(java.util.Locale.US, "would stop %.1f in past the station",
+                    along + earlyStopIn(vAlongInS));
+        }
+        if (Math.abs(lateral) > EARLY_MAX_LATERAL_IN) {
+            return String.format(java.util.Locale.US, "%.1f in off the station line", lateral);
+        }
+        if (Math.abs(AutoField.normalizeDeg(here.headingDeg - station.headingDeg)) > EARLY_HEADING_DEG) {
+            return "heading";
+        }
+        return null;
+    }
+
     /** TODO(robot tune): time-model numbers for the saving (Pedro's deceleration near a leg end, the settle wait) */
     public static final double PEDRO_DECEL_MODEL_IN_S2 = 60.0, SETTLE_NOMINAL_S = 0.15;
 
