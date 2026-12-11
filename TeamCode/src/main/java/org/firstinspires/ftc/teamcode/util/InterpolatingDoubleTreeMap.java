@@ -1,6 +1,5 @@
 package org.firstinspires.ftc.teamcode.util;
 
-import java.util.Comparator;
 import java.util.TreeMap;
 
 public class InterpolatingDoubleTreeMap {
@@ -10,11 +9,10 @@ public class InterpolatingDoubleTreeMap {
         map = new TreeMap<>();
     }
 
-    public InterpolatingDoubleTreeMap(Comparator<Double> comparator) {
-        map = new TreeMap<>(comparator);
-    }
-
     public void put(Double key, Double value) {
+        if (key == null || value == null) {
+            return;
+        }
         map.put(key, value);
     }
 
@@ -37,6 +35,10 @@ public class InterpolatingDoubleTreeMap {
 
             Double floor = map.get(floorKey);
             Double ceiling = map.get(ceilingKey);
+
+            if (floor == null || ceiling == null) {
+                return null;
+            }
 
             double t = (key - floorKey) / (ceilingKey - floorKey);
             return floor + t * (ceiling - floor);
