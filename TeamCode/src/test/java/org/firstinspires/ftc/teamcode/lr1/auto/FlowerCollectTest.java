@@ -252,13 +252,13 @@ public class FlowerCollectTest {
     @Test
     public void deadlineAndFourBallsEndTheCollectEarly() {
         Run r = new Run(station(), Double.NaN);
-        r.in.deadline = 2.5;
+        r.in.deadline = 1.0;                                 // 11 Dec strokes are faster: a deadline during IN
         r.fc.startAuto(0);
         while (r.fc.state() != FlowerCollect.State.BACK_OFF && r.t < 10) {
             r.step();
         }
         assertEquals("AUTO deadline", r.fc.endReason());
-        assertEquals(2.5, r.t, 2 * DT + 1e-9);
+        assertEquals(1.0, r.t, 2 * DT + 1e-9);
 
         Run b = new Run(station(), Double.NaN);
         b.fc.startAuto(0);
@@ -389,6 +389,45 @@ public class FlowerCollectTest {
         assertTrue("lifted at " + stowAt + " while coasting until " + r.coastUntil, stowAt > r.coastUntil);
         assertEquals(1, r.stows);
         assertTrue(r.problems.toString(), r.problems.isEmpty());
+    }
+
+    /**
+     * 11 Dec robot log flower_131435: WIGGLE_BACK took 1.03 s and WIGGLE_IN 0.90 s (P 0.05 / in crawled at 1-3 in/s
+     * near the targets, the back stroke waited for the heading drift to get back inside 1.5 deg, the contact for 0.3 s).
+     * Stop face 0.25 in short (as on the robot), a 2.5 deg drift, the robot moving only 50 % of the command (drag
+     * backing out of the FLOWER): each stroke ends promptly, the back stroke is 2 in from where the face stopped it
+     */
+    @Test
+    public void theStrokesEndPromptly() {
+        for (double face : new double[]{-0.25, -0.9}) {
+            Run r = new Run(station(), FlowerPlan.APPROACH_TO_CONTACT_IN + face);
+            r.speedScale = 0.5;
+            r.fc.startAuto(0);
+            FlowerCollect.State last = r.fc.state();
+            double since = 0, contactAt = Double.NaN;
+            java.util.Map<FlowerCollect.State, Double> took = new java.util.EnumMap<>(FlowerCollect.State.class);
+            while (r.t < 15 && r.fc.state() != FlowerCollect.State.DONE) {
+                r.step();
+                FlowerCollect.State s = r.fc.state();
+                if (s != last) {
+                    took.put(last, r.t - since);
+                    since = r.t;
+                    if (last == FlowerCollect.State.IN) {
+                        contactAt = FlowerCollect.along(station(), r.sim.pose());
+                        r.sim.hDeg += 2.5;                   // the heading drift seen in the log
+                    }
+                    if (last == FlowerCollect.State.WIGGLE_BACK) {
+                        double stroke = contactAt - FlowerCollect.along(station(), r.sim.pose());
+                        assertEquals("face " + face + " back stroke", FlowerCollect.WIGGLE_BACK_IN, stroke, 0.35);
+                    }
+                    last = s;
+                }
+            }
+            assertTrue("face " + face + " back " + took, took.get(FlowerCollect.State.WIGGLE_BACK) <= 0.6);
+            assertTrue("face " + face + " in " + took, took.get(FlowerCollect.State.WIGGLE_IN) <= 0.7);
+            assertEquals(2, r.fc.contacts());
+            assertTrue(r.problems.toString(), r.problems.isEmpty());
+        }
     }
 
     @Test
