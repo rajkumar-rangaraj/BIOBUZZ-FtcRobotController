@@ -33,8 +33,6 @@ public final class FlowerPlan {
     public static final double FLOWER_GAP_IN = TourPlan.FLOWER_GAP_IN, FLOWER_R_IN = TourPlan.FLOWER_R_IN;
     /** the robot BODY to its own FLOWER's ring (the scoop reaches past the bumper to it) */
     public static final double OWN_FLOWER_GAP_IN = 0.5;
-    /** POLLEN radius used for the preload clearance (5 in ball). TODO(robot tune): measure a POLLEN */
-    public static final double POLLEN_R_IN = 2.5;
 
     /**
      * Pinpoint tracking centre to the FLOWER's wall, robot square to it: the DEPLOY STATION (scoop swings down here,
@@ -51,10 +49,15 @@ public final class FlowerPlan {
 
     public static final FieldMap.Place FLOWER_RED = FieldMap.Place.FLOWER_3;
 
-    /** LEAVE BALLS start back-offs: CELL WALL = ParkPlan's 12 in; ALLIANCE WALL far enough that the bumper clears a
-     *  preload touching the rear end of a robot side before the robot moves sideways */
-    public static final double BACK_OFF_CELL_IN = 24.0;
-    public static final double BACK_OFF_ALLIANCE_IN = 24.0;
+    /**
+     * Straight back-off off the start wall before the first turn (11 Dec coach: the robot starts EMPTY, no balls are
+     * placed around it - no preload clearance). FlowerAutoTest.theBackOffIsTheSmallestClearOnePlusMargin: 5 in is the
+     * smallest whole inch that keeps every approach leg clear of the walls / HIVE / FLOWERs / a partner on the other
+     * start AND lets the robot turn in place to any heading there; + 1 in margin. (Was 24 in for the LEAVE BALLS
+     * preloads.)
+     */
+    public static final double BACK_OFF_CELL_IN = 6.0;
+    public static final double BACK_OFF_ALLIANCE_IN = 6.0;
 
     /** the AUTO estimate must have the robot parked by this (s from PLAY); the drive is cut at ParkSequencer's 28 s */
     public static final double PARK_BY_S = 27.0;
@@ -101,23 +104,19 @@ public final class FlowerPlan {
         return station(flower(a));
     }
 
-    /** leg 0 = straight back off the start wall (LEAVE BALLS: never pushes the preloads), then to the approach */
+    /** leg 0 = straight back off the start wall, then to the approach */
     public static List<AutoField.Pose> approachLegs(AutoField.Alliance a, AutoField.Start s) {
+        return approachLegs(a, s, s == AutoField.Start.CELL_WALL ? BACK_OFF_CELL_IN : BACK_OFF_ALLIANCE_IN);
+    }
+
+    /** the same with a {@code back} in straight back-off (the tests search the smallest clear one) */
+    static List<AutoField.Pose> approachLegs(AutoField.Alliance a, AutoField.Start s, double back) {
         AutoField.Pose st = ParkPlan.start(AutoField.Alliance.RED, s);
         AutoField.Pose ap = approach(AutoField.Alliance.RED);
-        double back = s == AutoField.Start.CELL_WALL ? BACK_OFF_CELL_IN : BACK_OFF_ALLIANCE_IN;
         double h = Math.toRadians(st.headingDeg);
         AutoField.Pose b = new AutoField.Pose(st.x - back * Math.cos(h), st.y - back * Math.sin(h), st.headingDeg);
         List<AutoField.Pose> red = new ArrayList<>();
         red.add(b);
-        if (s == AutoField.Start.ALLIANCE_WALL) {
-            red.add(new AutoField.Pose(b.x, ap.y, b.headingDeg));     // sideways along the wall, out of the preloads
-        } else if (DEPLOY_STATION_BACK_IN > 0) {
-            // 11 Dec: the diagonal to the moved-back station clips the HIVE corner - go via the old (proven) station,
-            // then straight back DEPLOY_STATION_BACK_IN (scoop still UP)
-            AutoField.Pose old = stationAt(flower(AutoField.Alliance.RED), DEPLOY_STATION_IN - DEPLOY_STATION_BACK_IN);
-            red.add(old);
-        }
         red.add(ap);
         return forAlliance(red, a);
     }

@@ -8,7 +8,8 @@ import java.util.Locale;
 
 /**
  * Step machine of "LR1 COLLECT FLOWER + PARK" (pure Java, unit tested + simulated in FlowerAutoSimTest):
- * APPROACH (a {@link ParkSequencer} in LEAVE BALLS mode: back straight off the start wall at once, wait the INIT wait,
+ * APPROACH (a {@link ParkSequencer} in LEAVE BALLS mode - only its order: back straight off the start wall at once
+ * (the robot starts EMPTY, no balls around it), wait the INIT wait,
  * then Pedro legs to our FLOWER's deploy station) -> COLLECT ({@link FlowerCollect}, the creep controller drives) ->
  * PARK (a second ParkSequencer: the PARK AUTO's lane into the slot) -> DONE.
  *
