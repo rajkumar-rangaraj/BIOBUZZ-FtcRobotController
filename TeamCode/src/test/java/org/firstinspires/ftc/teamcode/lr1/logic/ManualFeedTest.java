@@ -1,0 +1,56 @@
+package org.firstinspires.ftc.teamcode.lr1.logic;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+public class ManualFeedTest {
+    private static final double E = 1e-9;
+
+    @Test
+    public void holdBacksOffOpensThenFeedsOnlyWithTheFlywheelAtSpeed() {
+        ManualFeed f = new ManualFeed();
+        f.update(0.0, true, true);
+        assertEquals(ManualFeed.State.BACKOFF, f.state());
+        assertTrue(f.indexer < 0);
+        assertFalse("never retract while backing off", f.blockerRetract);
+        f.update(0.2, true, true);
+        assertEquals(ManualFeed.State.OPEN, f.state());
+        assertTrue(f.blockerRetract);
+        assertEquals(0.0, f.kicker, E);
+        f.update(0.7, true, false);
+        assertEquals(ManualFeed.State.FEED, f.state());
+        assertEquals("flywheel not ready: feed paused", 0.0, f.indexer + f.kicker, E);
+        f.update(0.75, true, true);
+        assertTrue(f.indexer > 0 && f.kicker > 0);
+    }
+
+    @Test
+    public void releaseStopsTheFeedAtOnceAndClosesTheBlockerLater() {
+        ManualFeed f = new ManualFeed();
+        f.update(0.0, true, true);
+        f.update(0.2, true, true);
+        f.update(0.7, true, true);
+        f.update(1.0, false, true);
+        assertEquals(ManualFeed.State.CLOSING, f.state());
+        assertEquals(0.0, f.indexer + f.kicker, E);
+        assertTrue("blocker stays open until the feed is still", f.blockerRetract);
+        f.update(1.35, false, true);
+        assertEquals(ManualFeed.State.IDLE, f.state());
+        assertFalse(f.blockerRetract);
+    }
+
+    @Test
+    public void abortClosesEverythingAtOnce() {
+        ManualFeed f = new ManualFeed();
+        f.update(0.0, true, true);
+        f.update(0.2, true, true);
+        f.update(0.7, true, true);
+        f.abort(0.8);
+        assertEquals(ManualFeed.State.IDLE, f.state());
+        assertFalse(f.blockerRetract);
+        assertEquals(0.0, f.indexer + f.kicker, E);
+    }
+}

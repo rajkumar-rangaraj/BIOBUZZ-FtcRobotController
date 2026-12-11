@@ -1,0 +1,293 @@
+package org.firstinspires.ftc.teamcode.lr1.teleop;
+
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
+import org.firstinspires.ftc.teamcode.lr1.localization.LR1Localizer;
+import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
+import org.firstinspires.ftc.teamcode.lr1.logic.HoldToConfirm;
+import org.firstinspires.ftc.teamcode.lr1.logic.TurretZeroMemory;
+import org.firstinspires.ftc.teamcode.lr1.logic.ShotTable;
+import org.firstinspires.ftc.teamcode.lr1.subsystems.ProtectedMotor;
+import org.firstinspires.ftc.teamcode.lr1.subsystems.Shooter;
+import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
+
+/**
+ * LR1 competition TeleOp (one driver, gamepad 1; layout in {@link TeleOpLogic} and README_LR1.md). This class only
+ * moves values between the hardware and {@link TeleOpLogic} (pure, unit tested):
+ * <ul>
+ *   <li>loop: clear the bulk cache (MANUAL), update the localizer, read inputs, run the logic, write the outputs in
+ *       the safe order: kicker + indexer FIRST, the blocker LAST;</li>
+ *   <li>turret through {@link Turret} (no move before the zero, soft limits, slow zone, guard), flywheel through
+ *       {@link Shooter} (4000 RPM cap, ShooterGuard), indexer + rollers through {@link ProtectedMotor} (MotorGuard);
+ *       currents only when the logic asks (each is a hub command), battery every 10th loop, telemetry every 4th;</li>
+ *   <li>{@link LR1Hardware#stopAll()} in finally (also on a crash).</li>
+ * </ul>
+ * INIT: turret by hand onto the alignment mark + X (zero). Robot STILL on the start mark + A = Pinpoint IMU
+ * calibration + start pose (otherwise the Pinpoint keeps the pose it has, e.g. from AUTO - VERIFY).
+ */
+public abstract class LR1TeleOpBase extends LinearOpMode {
+    protected abstract FieldConstants.Alliance alliance();
+
+    private LR1Hardware hw;
+    private LR1Localizer loc;
+    private Turret turret;
+    private CsvLog log;
+
+    @Override
+    public void runOpMode() {
+        hw = new LR1Hardware(hardwareMap);
+        try {
+            runTeleOp();
+        } finally {
+            hw.stopAll();                                   // feed first, motors, blocker to BLOCK, scoop safe
+            if (turret != null) {
+                turret.settleAndRemember(hw::refresh, 0.3); // the zero for the next OpMode = a settled reading
+            }
+            if (loc != null) {
+                loc.close();                                // the vision portal on every exit (review 1 Dec #9)
+            }
+            if (log != null) {
+                log.close();
+            }
+        }
+    }
+
+    private void runTeleOp() {
+        hw.driveSpeedControl();                                // 4 Dec: equal wheel speeds (robot curved right)
+        TeleOpConfig cfg = new TeleOpConfig();
+        turret = new Turret(hw.turret);
+        Shooter shooter = new Shooter(hw.shooter);
+        ProtectedMotor indexer = new ProtectedMotor(LR1Config.INDEXER, hw.indexer);
+        indexer.guard.stallPower = LR1Config.INDEXER_STALL_POWER;
+        ProtectedMotor rollers = new ProtectedMotor(LR1Config.ROLLERS, hw.rollers);
+        loc = LocalizerProvider.create(hw, turret, alliance());
+        TeleOpLogic logic = new TeleOpLogic(alliance(), cfg, ShotTable.lr1());
+        TeleOpLogic.Inputs in = new TeleOpLogic.Inputs();
+        if (hw.blocker != null) {
+            hw.blocker.setPosition(LR1Config.BLOCKER_BLOCK_POS);
+        }
+        telemetry.setMsTransmissionInterval(100);
+
+        // INIT holds (review 1 Dec): a button already held when INIT starts must be released first
+        HoldToConfirm zeroHold = new HoldToConfirm(1.0), poseHold = new HoldToConfirm(1.0);
+        while (opModeInInit()) {
+            hw.refresh();
+            loc.update();
+            double now = getRuntime();
+            boolean turretStill = Math.abs(turret.velDegS()) < cfg.zeroStillDegS;
+            // X: only when the turret has NO zero in this power cycle (AUTO's zero is carried) and it is still
+            if (zeroHold.update(now, gamepad1.x, !turret.zeroed() && turretStill)) {
+                turret.zeroOnMark(hw::refresh);
+                gamepad1.rumble(300);
+            }
+            // A: robot STILL (measured speed when there is one) - IMU recalibration, then the start pose (review 4 #4)
+            double v = Math.hypot(loc.vxInPerS(), loc.vyInPerS());
+            boolean robotStill = !Double.isFinite(v) || v <= cfg.stillSpeedInPerS;
+            if (poseHold.update(now, gamepad1.a, robotStill)) {
+                loc.calibrateAtStart();
+                PoseSession.markValid("start mark confirmed in TeleOp INIT");
+                gamepad1.rumble(300);
+            }
+            telemetry.addLine("LR1 TeleOp " + alliance() + "  - one driver, gamepad 1");
+            for (String l : TeleOpLogic.gamepadDiagram()) {
+                telemetry.addLine(l);
+            }
+            telemetry.addLine("INIT: HOLD X 1 s = turret ON THE MARK (zero, only if none)   HOLD A 1 s = robot STILL "
+                    + "on the start mark (IMU calibration + start pose)");
+            telemetry.addData("Turret", !turret.present() ? "missing" : turret.zeroCarried() ? String.format(
+                    java.util.Locale.US, "zero carried from AUTO / earlier OpMode (encoder moved %.1f deg since)",
+                    TurretZeroMemory.lastCarryDiffDeg()) : turret.zeroed() ? "zeroed" : "NOT ZEROED - turn onto the mark, HOLD X"
+                    + (turretStill ? "" : " (turret moving)"));
+            telemetry.addData("Pose", "%.1f, %.1f in  %.0f deg  %s  (%s)", loc.xIn(), loc.yIn(),
+                    Math.toDegrees(loc.headingRad()), loc.isHealthy() ? "healthy" : "UNHEALTHY", PoseSession.source());
+            if (!PoseSession.valid()) {
+                telemetry.addLine("!! POSE NOT SET: robot on the start mark, HOLD A (else robot-centric, no auto-aim)");
+            }
+            telemetry.addData("Start mark", FieldConstants.start(alliance()).toString());
+            telemetry.addData("Localizer", loc.status());
+            telemetry.addData("Not configured", hw.missingText());
+            for (String w : hw.warnings) {
+                telemetry.addLine("!! " + w);
+            }
+            telemetry.addData("Battery", "%.2f V", hw.volts());
+            telemetry.update();
+        }
+        if (isStopRequested()) {
+            return;
+        }
+
+        log = new CsvLog("teleop", "t", "loopMs", "x", "y", "headingDeg", "healthy", "dist", "virtDist", "turretDeg",
+                "turretTarget", "rpm", "targetRpm", "ready", "aimed", "shoot", "held", "intake", "kicker", "indexer",
+                "rollers", "shots", "dip", "dipBaseValid", "gate");
+        ElapsedTime clock = new ElapsedTime();
+        DcMotorEx[] wheels = {hw.fl, hw.fr, hw.bl, hw.br};
+        double volts = hw.volts(), lastLoopT = 0;
+        int loop = 0;
+        boolean limp = false;
+        while (opModeIsActive()) {
+            hw.refresh();
+            double t = clock.seconds();
+            double loopMs = (t - lastLoopT) * 1000;
+            lastLoopT = t;
+            if (loop++ % cfg.batteryEvery == 0) {
+                volts = hw.volts();
+            }
+            loc.update();
+
+            // ---------- inputs ----------
+            in.t = t;
+            in.lx = gamepad1.left_stick_x;
+            in.ly = gamepad1.left_stick_y;
+            in.rx = gamepad1.right_stick_x;
+            in.lt = gamepad1.left_trigger;
+            in.rt = gamepad1.right_trigger;
+            in.a = gamepad1.a;
+            in.b = gamepad1.b;
+            in.x = gamepad1.x;
+            in.y = gamepad1.y;
+            in.lb = gamepad1.left_bumper;
+            in.rb = gamepad1.right_bumper;
+            in.up = gamepad1.dpad_up;
+            in.down = gamepad1.dpad_down;
+            in.left = gamepad1.dpad_left;
+            in.right = gamepad1.dpad_right;
+            in.back = gamepad1.back;
+            in.start = gamepad1.start;
+            in.l3 = gamepad1.left_stick_button;
+            in.r3 = gamepad1.right_stick_button;
+            in.poseX = loc.xIn();
+            in.poseY = loc.yIn();
+            in.heading = loc.headingRad();
+            in.vx = loc.vxInPerS();
+            in.vy = loc.vyInPerS();
+            // a "healthy" pose that was never set in this power cycle is (0, 0, 0): not usable (review 1 Dec #7)
+            in.poseHealthy = loc.isHealthy() && PoseSession.valid();
+            in.hasTurret = turret.present();
+            in.hasShooter = shooter.present();
+            in.hasIndexer = indexer.present();
+            in.hasRollers = rollers.present();
+            in.hasKicker = hw.kicker != null;
+            in.hasBlocker = hw.blocker != null;
+            in.hasScoop = hw.scoop != null;
+            in.turretZeroed = turret.zeroed();
+            in.turretDeg = turret.deg();
+            in.turretVelDegS = turret.velDegS();
+            in.turretFault = turret.guard().faulted() ? turret.guard().reason() : null;
+            in.turretFaultKind = turret.guard().fault();
+            in.turretZeroTrusted = turret.zeroTrusted();
+            in.shooterRpm = shooter.rpm();
+            in.shooterTargetRpm = shooter.targetRpm();
+            in.shooterReady = shooter.ready();
+            in.shooterFault = shooter.faulted() ? shooter.faultReason() : null;
+            in.idxTicks = indexer.ticks();
+            in.idxVel = indexer.vel();
+            in.idxAmps = indexer.lastAmps();                 // read in last loop's set() when the logic asked
+            in.idxSent = indexer.lastOut();
+            in.indexerFault = indexer.jammed() ? "INDEXER JAM: " + indexer.guard.lastReason() : null;
+            in.rollerAmps = rollers.lastAmps();
+            in.rollerVel = rollers.vel();
+            in.rollerFault = rollers.jammed() ? "ROLLER JAM: " + rollers.guard.lastReason() : null;
+
+            TeleOpLogic.Outputs out = logic.update(in);
+
+            // ---------- one-shot requests ----------
+            if (out.resetPoseToStart) {
+                loc.resetToStart();
+                PoseSession.markValid("pose reset on the start mark (L3 + R3)");
+            }
+            if (out.clearFaults) {
+                shooter.resetFault();
+                indexer.guard.reset();
+                rollers.guard.reset();
+            }
+            if (out.clearTurretFault && !turret.clearCurrentFault()) {
+                logic.turretClearFailed();                  // round 2 N4: count only a clear that happened
+            }
+            if (out.zeroTurret) {
+                turret.zeroOnMark(hw::refresh);
+            }
+
+            // ---------- turret (limp = FLOAT so it can be turned by hand onto the mark; never powered then) ----------
+            if (out.turretLimp != limp && turret.motor() != null) {
+                turret.motor().setZeroPowerBehavior(out.turretLimp ? DcMotor.ZeroPowerBehavior.FLOAT
+                        : DcMotor.ZeroPowerBehavior.BRAKE);
+            }
+            limp = out.turretLimp;
+            if (limp) {
+                turret.stop();
+            } else {
+                turret.drive(t, out.turretPower, out.readTurretAmps);
+            }
+
+            // ---------- drive ({FL, FR, BL, BR} = MecanumMix order) ----------
+            for (int i = 0; i < 4; i++) {
+                LR1Hardware.power(wheels[i], out.drive[i]);
+            }
+
+            // ---------- flywheel ----------
+            shooter.setTargetRpm(out.shooterRpm);
+            shooter.update(t, volts);
+
+            // ---------- feed FIRST (kicker, indexer), rollers, then the blocker LAST ----------
+            if (hw.kicker != null) {
+                hw.kicker.setPower(out.kicker);
+            }
+            indexer.set(t, out.indexer, out.readIndexerAmps);
+            rollers.set(t, out.rollers, out.readRollerAmps);
+            if (hw.blocker != null) {
+                hw.blocker.setPosition(out.blockerRetract ? LR1Config.BLOCKER_RETRACT_POS : LR1Config.BLOCKER_BLOCK_POS);
+            }
+
+            // ---------- scoop ----------
+            switch (out.scoop) {
+                case DEPLOY:
+                    hw.servoTo(hw.scoop, LR1Config.SCOOP_DEPLOY_POS);
+                    break;
+                case STOW:
+                    hw.servoTo(hw.scoop, LR1Config.SCOOP_STOW_POS);
+                    break;
+                case PWM_OFF:
+                    hw.servoOff(hw.scoop);
+                    break;
+                default:
+                    break;
+            }
+
+            if (out.rumbleMs > 0) {
+                gamepad1.rumble(out.rumbleMs);
+            }
+
+            // ---------- log + telemetry ----------
+            ShotSolver s = logic.solver;
+            // every loop while a volley runs (dips / baseline per loop, review 4 #6), else every 2nd
+            if (loop % 2 == 0 || logic.shoot.active()) {
+                log.row(t, loopMs, in.poseX, in.poseY, Math.toDegrees(in.heading), in.poseHealthy ? 1 : 0,
+                        s.realDistanceIn, s.distanceIn, in.turretDeg, logic.turretTargetDeg(), in.shooterRpm,
+                        out.shooterRpm, in.shooterReady ? 1 : 0, logic.aimed() ? 1 : 0, logic.shoot.seq.state(),
+                        logic.held(), logic.intake.status(), out.kicker, indexer.lastOut(), rollers.lastOut(),
+                        logic.intake.g407.shots(), logic.shoot.dip() ? 1 : 0, logic.shoot.dipBaselineValid() ? 1 : 0,
+                        logic.shotProblem() == null ? "" : logic.shotProblem());
+            }
+            if (loop % cfg.telemetryEvery == 0) {
+                for (String w : out.warnings) {
+                    telemetry.addLine("!! " + w);
+                }
+                for (String l : logic.describe(in)) {
+                    telemetry.addLine(l);
+                }
+                telemetry.addData("Localizer", loc.status());
+                telemetry.addData("Loop", "%.0f ms%s  battery %.1f V", loopMs, loopMs > 40 ? " SLOW" : "", volts);
+                telemetry.addData("Drive dbg", "stick ly %.2f lx %.2f rx %.2f -> FL %.2f FR %.2f BL %.2f BR %.2f",
+                        gamepad1.left_stick_y, gamepad1.left_stick_x, gamepad1.right_stick_x,
+                        out.drive[0], out.drive[1], out.drive[2], out.drive[3]);
+                telemetry.update();
+            }
+        }
+    }
+}
