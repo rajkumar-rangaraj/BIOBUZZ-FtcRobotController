@@ -102,9 +102,13 @@ public final class FlowerCollect {
     /** TODO(robot tune): the scoop may swing UP only this far back from the FLOWER contact (in) */
     public static final double STOW_CLEAR_IN = 3.0;
 
-    /** worst case from start to DONE (s): still wait, deploy, the collect cap, the back-off + its one retry, the stow */
+    /**
+     * worst case from start to DONE (s): still wait, deploy, the collect cap, the back-off + its one retry, the
+     * stow-settle wait, the stow (a pose outage is not budgeted: the retry is refused past {@link Inputs#recoverBy})
+     */
     public static double maxSeconds() {
-        return STILL_WAIT_S + LR1Config.SCOOP_MOVE_S + COLLECT_MAX_S + 2 * BACK_OFF_TIMEOUT_S + STOW_WAIT_S;
+        return STILL_WAIT_S + LR1Config.SCOOP_MOVE_S + COLLECT_MAX_S + 2 * BACK_OFF_TIMEOUT_S + STILL_WAIT_S
+                + STOW_WAIT_S;
     }
 
     /** the AUTO collect targets in order: {forward in from the anchor, yaw deg}; the last = the back-off */
@@ -144,6 +148,11 @@ public final class FlowerCollect {
         public int balls = -1;
         /** absolute time the collect must start its back-off by (AUTO budget; +inf = none) */
         public double deadline = Double.POSITIVE_INFINITY;
+        /**
+         * review 3: the last time a recovery (the one retried back-off after a pose loss) may START (AUTO: it must still
+         * fit the back-off, the stow and the park; +inf = none). Later = the scoop stays limp, the robot stays put
+         */
+        public double recoverBy = Double.POSITIVE_INFINITY;
     }
 
     public static final class Out {
@@ -162,7 +171,13 @@ public final class FlowerCollect {
     private AutoField.Pose anchor, lastPose, stopPose;
     private double stateT, collectT, deployT = Double.NaN, poseLostSince = Double.NaN;
     private int target = 0, contacts = 0, noContacts = 0, backOffRetries = 0;
-    private boolean feedOff = false, external = false, limpNotSent = false;
+    private boolean feedOff = false, external = false, limpNotSent = false, forced = false;
+    /** review 3: the last ACCEPTED pose and when; a rejected (jumped) pose latches poseFault */
+    private AutoField.Pose lastGood;
+    private double lastGoodT = Double.NaN;
+    private String poseFault = null;
+    /** review 3: a returned pose must be within this of the last good one (robot commanded still meanwhile) */
+    public static final double JUMP_IN = 2.0, JUMP_IN_S = 30.0, JUMP_DEG = 15.0, JUMP_DEG_S = 90.0;
     private String fault = null, endReason = "";
     private final Out out = new Out();
     // packed-stack rule (as ManualLogic's RB store)
@@ -189,6 +204,8 @@ public final class FlowerCollect {
         }
         wiggle = auto;
         anchor = null;
+        poseFault = null;
+        forced = false;
         stopPose = null;
         fault = null;
         endReason = "";
@@ -233,8 +250,9 @@ public final class FlowerCollect {
     /** TeleOp B / X again while CLEAR_WAIT: the driver says it is clear - stow now */
     public void forceStow(double t) {
         if (state == State.CLEAR_WAIT) {
-            endReason = endReason + "; stowed by the driver";
-            go(State.STOW, t);
+            endReason = endReason + "; lifted by the driver";
+            forced = true;                                   // review 3: still through STOW_SETTLE (wheels 0, still)
+            go(State.STOW_SETTLE, t);
         }
     }
 
@@ -266,8 +284,32 @@ public final class FlowerCollect {
         Out o = out;
         o.scoop = ScoopControl.Cmd.NONE;
         o.drive = null;
+        // review 3: a pose is accepted only within speed x gap + margin of the last good one (a rebooted Pinpoint
+        // returns (0, 0, 0)); a jump latches poseFault: never drive / stow on a pose again (limp; the driver may lift)
+        if (poseFault != null) {
+            in.pose = null;
+        } else if (active() && in.pose != null && lastGood != null) {   // idle: the driver may drive fast
+            double gap = t - lastGoodT, d = in.pose.distanceTo(lastGood);
+            double dh = Math.abs(AutoField.normalizeDeg(in.pose.headingDeg - lastGood.headingDeg));
+            if (d > JUMP_IN + JUMP_IN_S * gap || dh > JUMP_DEG + JUMP_DEG_S * gap) {
+                poseFault = String.format(Locale.US, "POSE JUMP %.0f in / %.0f deg after %.2f s (Pinpoint reset?)",
+                        d, dh, gap);
+                fault = poseFault;
+                endReason = poseFault;
+                in.pose = null;
+                external = true;                             // never drives again (AUTO: FAULT; TeleOp: the driver)
+                feedOff = true;
+                if (state == State.SETTLE) {
+                    go(State.DONE, t);
+                } else if (active() && state != State.STOW && state != State.CLEAR_WAIT) {
+                    limp(t);
+                }
+            }
+        }
         if (in.pose != null) {
             lastPose = in.pose;
+            lastGood = in.pose;
+            lastGoodT = t;
         }
         if (!Double.isNaN(deployT) && t - deployT >= LR1Config.SCOOP_PWM_OFF_S && state != State.STOW) {
             deployT = Double.NaN;
@@ -380,19 +422,27 @@ public final class FlowerCollect {
                     go(State.STOW_SETTLE, t);
                     o.drive = zero();
                 } else if (wiggle && !external && in.pose != null && backOffRetries < 1) {
-                    backOffRetries++;                        // the pose is back: one more controlled back-off
-                    go(State.BACK_OFF, t);
+                    if (t <= in.recoverBy) {
+                        backOffRetries++;                    // the pose is back: one more controlled back-off
+                        go(State.BACK_OFF, t);
+                    } else {
+                        backOffRetries++;                    // review 3: no time left to back off + stow + park
+                        fault = "no time to recover before the park - scoop left limp, robot stays";
+                        endReason = fault;
+                        external = true;
+                    }
                 }
                 break;
             case STOW_SETTLE:
                 // review 2: lift only with the wheels commanded 0 (from the previous loop on), measured still and clear
                 o.drive = zero();
-                if (t > stateT && in.still && clear(in.pose)) {
+                if (t > stateT && in.still && (forced || clear(in.pose))) {
                     go(State.STOW, t);
                     o.scoop = ScoopControl.Cmd.STOW;
                     stowNotSent = false;
                     deployT = Double.NaN;
-                } else if (in.pose == null || !clear(in.pose) || t - stateT >= STILL_WAIT_S) {
+                } else if ((!forced && (in.pose == null || !clear(in.pose))) || t - stateT >= STILL_WAIT_S) {
+                    forced = false;
                     limp(t);
                 }
                 break;
@@ -572,6 +622,11 @@ public final class FlowerCollect {
     }
 
     /** contact moves that ended on the stop face / without finding it */
+    /** review 3: a rejected (jumped) pose latched a hard fault (null = none) */
+    public String poseFault() {
+        return poseFault;
+    }
+
     public int contacts() {
         return contacts;
     }

@@ -324,6 +324,9 @@ public class FlowerCollectTest {
         r.fc.cancel(r.t, "B");
         r.step();
         r.fc.forceStow(r.t);
+        FlowerCollect.Out o = r.step();                      // review 3: wheels 0 + still first (STOW_SETTLE)
+        assertEquals(FlowerCollect.State.STOW_SETTLE, r.fc.state());
+        assertEquals(ScoopControl.Cmd.NONE, o.scoop);
         assertEquals(ScoopControl.Cmd.STOW, r.step().scoop);
         r.runUntilDone(5);
         assertEquals(FlowerCollect.State.DONE, r.fc.state());
@@ -443,6 +446,85 @@ public class FlowerCollectTest {
             n.t += DT;
         }
         assertTrue(n.fc.clearWait());
+    }
+
+    /** review 3: a pose that comes back from (0, 0, 0) after a dropout is rejected: hard fault, limp, never drives */
+    @Test
+    public void aJumpedPoseAfterADropoutLatchesAFaultAndNeverDrives() {
+        Run r = new Run(station(), Double.NaN);
+        r.fc.startAuto(0);
+        while (r.fc.state() != FlowerCollect.State.WIGGLE_IN && r.t < 10) {
+            r.step();
+        }
+        for (int i = 0; i < 25; i++) {                       // 0.5 s without a pose
+            r.in.pose = null;
+            r.fc.update(r.t, r.in);
+            r.t += DT;
+        }
+        int stows = r.stows;
+        for (int i = 0; i < 200; i++) {
+            r.in.pose = new AutoField.Pose(0, 0, 0);         // the rebooted Pinpoint
+            r.in.still = true;
+            FlowerCollect.Out o = r.fc.update(r.t, r.in);
+            assertTrue(o.drive == null || maxAbs(o.drive) == 0);
+            assertTrue(o.scoop != ScoopControl.Cmd.STOW);
+            assertTrue(r.fc.state() != FlowerCollect.State.BACK_OFF);
+            r.t += DT;
+        }
+        assertTrue(r.fc.poseFault(), r.fc.poseFault().startsWith("POSE JUMP"));
+        assertTrue(r.fc.clearWait());
+        assertEquals(stows, r.stows);
+    }
+
+    /** review 3: a pose back after the recovery deadline = no back-off: limp, robot stays (the AUTO's budget) */
+    @Test
+    public void noRecoveryPastRecoverBy() {
+        Run r = new Run(station(), Double.NaN);
+        r.fc.startAuto(0);
+        while (r.fc.state() != FlowerCollect.State.WIGGLE_IN && r.t < 10) {
+            r.step();
+        }
+        r.in.recoverBy = r.t + 0.3;
+        for (int i = 0; i < 25; i++) {
+            r.in.pose = null;
+            r.fc.update(r.t, r.in);
+            r.t += DT;
+        }
+        AutoField.Pose at = r.sim.pose();
+        for (int i = 0; i < 200; i++) {
+            FlowerCollect.Out o = r.step();
+            assertTrue(o.drive == null || maxAbs(o.drive) == 0);
+        }
+        assertTrue(r.fc.clearWait());
+        assertTrue(r.fc.fault(), r.fc.fault().startsWith("no time to recover"));
+        assertTrue(r.sim.pose().distanceTo(at) < 1e-9);
+        assertEquals(0, r.stows);
+    }
+
+    /** review 3: the driver's lift (forceStow) also waits for wheels 0 and still */
+    @Test
+    public void forceStowWaitsForStill() {
+        Run r = new Run(station(), Double.NaN);
+        r.allowForced = true;
+        r.fc.startManual(0);
+        while (r.fc.state() != FlowerCollect.State.HOLD && r.t < 5) {
+            r.step();
+        }
+        r.fc.cancel(r.t, "X");
+        r.step();
+        assertTrue(r.fc.clearWait());
+        r.fc.forceStow(r.t);
+        r.coast = 0.05;                                      // still rolling for 0.3 s
+        r.coastUntil = r.t + 0.3;
+        double stowAt = Double.NaN;
+        while (r.t < 5 && r.fc.state() != FlowerCollect.State.DONE) {
+            r.step();
+            if (Double.isNaN(stowAt) && r.fc.state() == FlowerCollect.State.STOW) {
+                stowAt = r.t;
+            }
+        }
+        assertTrue("lifted at " + stowAt, stowAt > r.coastUntil);
+        assertEquals(1, r.stows);
     }
 
     @Test
