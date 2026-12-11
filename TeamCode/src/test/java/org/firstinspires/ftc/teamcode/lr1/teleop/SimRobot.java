@@ -153,6 +153,11 @@ class SimRobot {
                 violations.add(String.format("t=%.2f blocker locked on a moving stack (%.0f t/s) %.2f s after the feed"
                         + " stopped", t, idxVel, t - lastFeedCmdT));
             }
+            // review round 2: the kicker (no feedback) coasts manualKickerCoastS after its last powered command
+            if (t - lastKickerCmdT < manualKickerCoastS - 1e-9 && t - lastFeedCmdT < manualLockMaxS - 1e-9) {
+                violations.add(String.format("t=%.2f blocker locked %.2f s after the kicker's last power (coast %.2f s)",
+                        t, t - lastKickerCmdT, manualKickerCoastS));
+            }
         } else if (!o.blockerRetract && retracted) {
             // coast: the kicker has no feedback (its command must have been off for the still time and it must
             // have stopped), the indexer and the balls are real motion
@@ -177,6 +182,9 @@ class SimRobot {
         }
         if (o.kicker != 0 || o.indexer > 0) {
             lastFeedCmdT = t;
+        }
+        if (o.kicker != 0) {
+            lastKickerCmdT = t;
         }
         if (o.kicker != 0 && !ball1OnKicker && (!retracted || t - retractSince < LR1Config.BLOCKER_DWELL_S - 1e-9)) {
             violations.add(String.format("t=%.2f kicker before the blocker dwell", t));
@@ -415,6 +423,8 @@ class SimRobot {
      */
     boolean manualLockRule = false;
     double manualLockMaxS = 0.15, manualStillTps = 45, manualOpenDelayS = 0.12, lastFeedCmdT = -1e9;
+    /** review round 2: no LOCK within this of the kicker's last powered step (unless manualLockMaxS has passed) */
+    double manualKickerCoastS = 0.10, lastKickerCmdT = -1e9;
     /** the rollers' MotorGuard (default rules) and what it really sent last step */
     final MotorGuard rollerGuard = new MotorGuard();
     double rollerSent = 0;

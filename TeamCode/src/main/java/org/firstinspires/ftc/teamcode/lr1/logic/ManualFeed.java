@@ -27,6 +27,11 @@ public class ManualFeed {
      * LOCKs (no pinch on a coasting stack, never hangs open)
      */
     public static final double HOLD_CLOSE_MAX_S = 0.15;
+    /**
+     * Review round 2: the kicker has no feedback - after its last powered write the LOCK waits at least this long for
+     * its coast (still capped by {@link #HOLD_CLOSE_MAX_S}). TODO(bench-verify): film the kicker stopping after RB release
+     */
+    public static final double KICKER_COAST_S = 0.10;
 
     /** 11 Dec: feed 0.8 -> 0.9 (ShootRig INDEXER_FEED_POWER, team) */
     public double feedPower = 0.9, backoffPower = 0.2, kickerPower = 1.0;
@@ -90,6 +95,10 @@ public class ManualFeed {
      * write cannot shorten them (as ManualLogic.blockerWritten for the settle).
      */
     public void feedWritten(double tWrite) {
+        if (kickerWritePending) {
+            kickerOnT = Math.max(kickerOnT, tWrite);        // review round 2: the coast counts from the real write
+            kickerWritePending = false;
+        }
         if (stopPending && state == State.CLOSING) {
             since = Math.max(since, tWrite);
             closingT0 = Math.max(closingT0, tWrite);
@@ -202,12 +211,14 @@ public class ManualFeed {
             case IDLE:
                 if (shootHeld) {
                     go(State.OPEN, t);                      // UNLOCK now, feed + kicker wait OPEN_DELAY_S
+                    openT = t;                              // provisional: unlockWritten moves it to the real write
+                    unlockPending = true;
                 }
                 break;
             case OPEN:
                 if (!shootHeld) {
                     goHoldClosing(t, ts);
-                } else if (t - since >= OPEN_DELAY_S - 1e-9) {
+                } else if (t - openT >= OPEN_DELAY_S - 1e-9) {
                     go(State.FEED, t);
                 }
                 break;
@@ -218,10 +229,15 @@ public class ManualFeed {
                 break;
             case CLOSING:
                 if (shootHeld) {
-                    go(State.FEED, t);                      // the gate never left open: feed again at once
+                    // the gate never left open; review round 2: feed only once the FIRST unlock has had its travel
+                    // allowance (a tap, release, re-press within OPEN_DELAY_S waits for the rest of it in OPEN)
+                    go(t - openT >= OPEN_DELAY_S - 1e-9 ? State.FEED : State.OPEN, t);
                 } else {
                     boolean newStill = !feedMoving && ts > holdCloseSampleT && sampleFresh(ts);
-                    if (newStill || t - closingT0 >= HOLD_CLOSE_MAX_S - 1e-9) {
+                    // review round 2: and the kicker (no feedback) has coasted KICKER_COAST_S since its last powered
+                    // write; HOLD_CLOSE_MAX_S caps it all
+                    boolean kickerCoasted = Double.isNaN(kickerOnT) || t - kickerOnT >= KICKER_COAST_S - 1e-9;
+                    if ((newStill && kickerCoasted) || t - closingT0 >= HOLD_CLOSE_MAX_S - 1e-9) {
                         go(State.IDLE, t);                  // LOCK
                     }
                 }
@@ -233,7 +249,26 @@ public class ManualFeed {
         indexer = state == State.FEED && flywheelOk ? feedPower : 0;
         kicker = state == State.FEED && flywheelOk ? kickerPower : 0;
         blockerRetract = state != State.IDLE;
+        if (kicker > 0) {
+            kickerOnT = t;                                  // provisional: feedWritten moves it to the real write
+            kickerWritePending = true;
+        }
     }
+
+    /**
+     * Review round 2: the OpMode wrote the UNLOCK at {@code tWrite} (fresh clock right after the servo write, same clock
+     * as Inputs.t): the OPEN_DELAY_S travel allowance counts from that real write, so a slow loop cannot shorten it.
+     */
+    public void unlockWritten(double tWrite) {
+        if (unlockPending) {
+            openT = Math.max(openT, tWrite);
+            unlockPending = false;
+        }
+    }
+
+    /** hold-to-shoot: when the FIRST unlock of this open period was commanded / really written (NaN = locked) */
+    private double openT = Double.NaN, kickerOnT = Double.NaN;
+    private boolean unlockPending = false, kickerWritePending = false;
 
     private void goHoldClosing(double t, double ts) {
         go(State.CLOSING, t);

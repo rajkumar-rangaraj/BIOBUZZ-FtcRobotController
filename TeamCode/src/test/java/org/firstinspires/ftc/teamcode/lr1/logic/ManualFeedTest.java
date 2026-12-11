@@ -239,7 +239,9 @@ public class ManualFeedTest {
         assertEquals(ManualFeed.State.CLOSING, f.state());
         assertTrue(f.blockerRetract);
         assertEquals(0.0, f.indexer + f.kicker, E);
-        f.update(0.22, false, true, false);                  // the next sample reads still: LOCK
+        f.update(0.22, false, true, false);                  // the next sample reads still, but the kicker last ran
+        assertTrue("at 0.14: still coasting (review round 2)", f.blockerRetract);
+        f.update(0.24, false, true, false);                  // 0.10 s after the kicker's last power: LOCK
         assertEquals(ManualFeed.State.IDLE, f.state());
         assertFalse(f.blockerRetract);
         // again; this time it keeps reading moving: LOCK at HOLD_CLOSE_MAX_S, never later
@@ -274,6 +276,65 @@ public class ManualFeedTest {
         f.update(0.22, false, true, false, 0.20);            // the same sample again (no new read)
         assertTrue(f.blockerRetract);
         f.update(0.24, false, true, false, 0.24);            // a new still sample
+        assertFalse(f.blockerRetract);
+    }
+
+    /** review round 2: tap, release, re-press inside OPEN_DELAY_S - FEED only once the FIRST unlock is 0.12 s old */
+    @Test
+    public void aRePressInsideTheOpenDelayKeepsTheFirstUnlocksTimer() {
+        ManualFeed f = new ManualFeed();
+        f.holdToShoot = true;
+        f.update(1.00, true, true, false);                   // UNLOCK
+        f.update(1.02, false, true, false);                  // release
+        assertEquals(ManualFeed.State.CLOSING, f.state());
+        f.update(1.04, true, true, false);                   // re-press 0.04 s after the unlock
+        assertEquals("back to OPEN, no feed", ManualFeed.State.OPEN, f.state());
+        assertEquals(0.0, f.indexer + f.kicker, E);
+        f.update(1.10, true, true, false);
+        assertEquals(ManualFeed.State.OPEN, f.state());
+        f.update(1.12, true, true, false);                   // 0.12 s after the FIRST unlock (not the re-press)
+        assertEquals(ManualFeed.State.FEED, f.state());
+        assertTrue(f.indexer > 0);
+        // past the delay a re-press while closing feeds at once
+        f.update(1.20, false, true, true);
+        f.update(1.22, true, true, true);
+        assertEquals(ManualFeed.State.FEED, f.state());
+    }
+
+    /** review round 2: the open delay counts from the REAL unlock write (a slow loop cannot shorten it) */
+    @Test
+    public void theOpenDelayCountsFromTheRealUnlockWrite() {
+        ManualFeed f = new ManualFeed();
+        f.holdToShoot = true;
+        f.update(1.00, true, true, false);                   // loop starts at 1.00 ...
+        f.unlockWritten(1.08);                               // ... the unlock really went out at 1.08
+        f.update(1.12, true, true, false);
+        assertEquals("only 0.04 s after the real write", ManualFeed.State.OPEN, f.state());
+        f.update(1.18, true, true, false);
+        assertEquals(ManualFeed.State.OPEN, f.state());
+        f.update(1.20, true, true, false);
+        assertEquals(ManualFeed.State.FEED, f.state());
+        f.unlockWritten(1.25);                               // a later write report changes nothing
+        f.update(1.22, true, true, false);
+        assertEquals(ManualFeed.State.FEED, f.state());
+    }
+
+    /** review round 2: released with the stack already still - the LOCK waits KICKER_COAST_S after the kicker's write */
+    @Test
+    public void theLockWaitsForTheKickersCoastEvenOnAStillStack() {
+        ManualFeed f = new ManualFeed();
+        f.holdToShoot = true;
+        f.update(1.00, true, true, false);
+        f.update(1.12, true, true, false);
+        assertTrue(f.kicker > 0);
+        f.feedWritten(1.13);                                 // the kicker's last powered write
+        f.update(1.14, false, true, false);                  // released, still
+        f.feedWritten(1.15);
+        f.update(1.16, false, true, false);                  // a new still sample, kicker 0.03 s off
+        assertTrue("the kicker still coasts", f.blockerRetract);
+        f.update(1.22, false, true, false);                  // 0.09 s
+        assertTrue(f.blockerRetract);
+        f.update(1.23, false, true, false);                  // 0.10 s after the kicker's last powered write
         assertFalse(f.blockerRetract);
     }
 

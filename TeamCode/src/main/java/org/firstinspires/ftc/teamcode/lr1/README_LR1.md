@@ -329,9 +329,12 @@ MANUAL details (11 Dec: HOLD-TO-SHOOT, as the "LR1 Shoot Test (web)" ShootRig th
   NON-STOP through every ball's dip. The one pause left (kept from 10 Dec): the flywheel below 85 % of its preset (a
   4-ball volley sags 2600 -> ~1450 RPM) - the gate stays open, feed + kicker wait, on again at 90 %. **RELEASE RB
   (and B, a fault, the flywheel off) = indexer + kicker 0 in the SAME loop; the gate stays open until a NEW indexer
-  reading is still (< 45 t/s) or `ManualFeed.HOLD_CLOSE_MAX_S` = 0.15 s after the zero write, then LOCKs** (review
-  round 1: no pinch on a coasting stack; the lock is written after the zero feed powers). Pressed again while it is
-  still closing = feed at once (the gate never left open). Then 0.3 s settle (no store, no new shot).
+  reading is still (< 45 t/s) AND the kicker has coasted `ManualFeed.KICKER_COAST_S` = 0.10 s since its last powered
+  write (review round 2, TODO bench-verify) - or `ManualFeed.HOLD_CLOSE_MAX_S` = 0.15 s after the zero write - then
+  LOCKs** (review round 1: no pinch on a coasting stack; the lock is written after the zero feed powers). Pressed again
+  while it is still closing = feed at once if the FIRST unlock is already 0.12 s old, else it waits for the rest of the
+  0.12 s (review round 2: tap / release / re-press). The 0.12 s counts from the REAL unlock write (the OpMode reads a
+  fresh clock right after the servo write: `ManualLogic.unlockWritten`). Then 0.3 s settle (no store, no new shot).
 * **Kicker ONLY while shooting** (11 Dec): it runs only in FEED with the gate open and the flywheel ok - never while
   the gate is LOCKED (running it pushed the stack onto the lock; the printed lock broke once on 10 Dec). A ball resting
   on the kicker therefore waits for the shot. Kicker direction: `LR1Config.KICKER_REVERSED = true` (applied in
@@ -603,7 +606,9 @@ stores while the blocker is closed):
   for 0.3 s after the BLOCK. The kicker has no feedback: the 0.3 s after its command covers its coast (sim: 0.15 s).
   **11 Dec: CLOSING never lasts longer than 1.0 s** (`DriverMapLogic.closeCapS` = `LR1Config.GATE_CLOSING_CAP_S`):
   then it BLOCKs anyway (the feed outputs are 0 all through CLOSING, so that motion is coast / encoder noise) and shows
-  a fault "GATE FORCED CLOSED (1.0 s cap) while the indexer read X t/s" on the warning line - it stays there (and in
+  a fault "GATE FORCED CLOSED (1.0 s cap) while the indexer read X t/s" (or "with NO indexer speed reading" - review
+  round 2: EVERY timeout close, also the `closeMaxWaitS` one with no still readings, is a forced close) on the warning
+  line - it stays there (and in
   the teleop CSV's last column) until the gate opens again. AUTO (`BlockerSequence.capNote`): the same text on the
   Blocker line and in the auto CSV.
 * **Still threshold (11 Dec, every OpMode):** a parked indexer encoder reads -20 / 0 / +20 ticks/s (one count), so the

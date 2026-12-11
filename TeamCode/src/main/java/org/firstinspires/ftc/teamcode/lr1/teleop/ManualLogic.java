@@ -460,6 +460,14 @@ public class ManualLogic {
         feed.feedWritten(tWrite);
     }
 
+    /**
+     * Review round 2: the OpMode wrote an UNLOCK at {@code tWrite} (fresh clock read right AFTER the servo write): the
+     * open delay before any feed power counts from that real write ({@link ManualFeed#unlockWritten}).
+     */
+    public void unlockWritten(double tWrite) {
+        feed.unlockWritten(tWrite);
+    }
+
     /** the PLAY BLOCK write (review): the indexer / kicker wait CLOSE_S from it, as after any close */
     public void blockerClosedAt(double t) {
         closedT = Math.max(closedT, t);

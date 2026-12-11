@@ -219,6 +219,7 @@ public class LR1TeleOpManual extends LinearOpMode {
             boolean unlockFirst = hw.blocker != null && out.blockerRetract;
             if (unlockFirst) {
                 hw.blocker.setPosition(LR1Config.blockerPos(true));
+                logic.unlockWritten(clock.seconds());       // review round 2: the open delay counts from HERE
             }
             // ---------- feed (kicker, indexer), rollers, then a LOCK last ----------
             if (hw.kicker != null) {

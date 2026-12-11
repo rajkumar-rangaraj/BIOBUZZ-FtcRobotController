@@ -1208,17 +1208,21 @@ public class DriverMapLogic implements TeleOpBrain {
             case CLOSING:
             case FAULT_CLOSING:
                 // round 34: and the indexer STILL by fresh readings (not a queued zero-speed one after a long loop);
-                // a dead encoder cannot hold the blocker open: after closeMaxWaitS it closes on the old rule
-                if (t - lastMoveT >= closeStillS && t - lastDipT >= closeStillS
-                        && (idxStill || t - gateT >= closeMaxWaitS)) {
+                // a dead encoder cannot hold the blocker open: after closeMaxWaitS it closes anyway.
+                // Review round 2: EVERY timeout close (closeMaxWaitS with no still readings, the closeCapS cap) goes
+                // through the "GATE FORCED CLOSED" fault - only a close on proven stillness is a normal close
+                boolean quiet = t - lastMoveT >= closeStillS && t - lastDipT >= closeStillS;
+                if (quiet && idxStill) {
                     enter(gate == Gate.CLOSING ? Gate.CLOSED : Gate.FAULT, t);
                     closedT = t;
-                } else if (t - gateT >= closeCapS) {
+                } else if ((quiet && t - gateT >= closeMaxWaitS) || t - gateT >= closeCapS) {
                     // 11 Dec: the cap - the gate always LOCKs in the end (kicker + indexer have been 0 all along, so the
                     // motion read is coast / encoder noise); review round 1: a clear fault on the screen + in the log
-                    forcedClose = String.format(Locale.US, "GATE FORCED CLOSED (%.1f s cap) while the indexer read %.0f"
-                            + " t/s%s - check E-IDX / a coasting stack", closeCapS, in.idxVel,
-                            t - lastDipT < closeStillS ? " (flywheel dip recent)" : "");
+                    String what = Double.isFinite(in.idxVel)
+                            ? String.format(Locale.US, "while the indexer read %.0f t/s", in.idxVel)
+                            : "with NO indexer speed reading";
+                    forcedClose = String.format(Locale.US, "GATE FORCED CLOSED (%.1f s cap) %s%s - check E-IDX / a"
+                            + " coasting stack", t - gateT, what, t - lastDipT < closeStillS ? " (flywheel dip recent)" : "");
                     note(t, forcedClose);
                     enter(gate == Gate.CLOSING ? Gate.CLOSED : Gate.FAULT, t);
                     closedT = t;

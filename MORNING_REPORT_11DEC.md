@@ -10,7 +10,7 @@ Robot LR1, team 37102. The robot was off: nothing was installed, pushed or merge
 - **MANUAL: hold-to-shoot, based on ShootRig.** Hold RB with the flywheel on: the gate unlocks at once. The indexer
   (**0.9**) and kicker start **0.12 s later** (the lock's travel, review round 1) and once the flywheel is at speed.
   Release RB, B, a fault or the flywheel going off: the indexer and kicker stop at once, and the gate **locks once a
-  new indexer reading is still (< 45 t/s), or 0.15 s after the stop at most**. The kicker never runs while the gate
+  new indexer reading is still (< 45 t/s) and the kicker has coasted 0.10 s, or 0.15 s after the stop at most**. The kicker never runs while the gate
   is locked.
 - **RED/BLUE:** only the 45 t/s threshold and the 1 s cap were changed. Hold-to-shoot for RED/BLUE is a written
   proposal (section 4) for the team to decide.
@@ -18,8 +18,9 @@ Robot LR1, team 37102. The robot was off: nothing was installed, pushed or merge
 - **Loop time:** measured on the sims only. No code change (section 5).
 - **OpMode list:** 33 more OpModes hidden with `@Disabled` (36 hidden in all, no code deleted). 23 are kept. Lists are in section 6 and in
   README_LR1.md.
-- **Tests:** 857 unit tests, 0 failures. `assembleDebug` succeeded (after review round 1).
+- **Tests:** 864 unit tests, 0 failures. `assembleDebug` succeeded (after review round 2).
 - **Review round 1 (01:24):** 4 items fixed in ddfaceb. See section 8.
+- **Review round 2 (01:36):** 4 items fixed. See section 9.
 
 ## 1. Branch and commits
 
@@ -36,7 +37,8 @@ Branch **`event-13dec`** (from `shoot-web`, with `driver-map` merged in). Not pu
 | 8b23e7d | OpMode list cleanup: hide BIOBUZZ / old v1 and finished LR1 benches (task 9) |
 | adb11a1 | Morning report |
 | ddfaceb | Review round 1: MANUAL open delay + lock once still, forced-close fault, bench kicker interlock |
-| (next) | Morning report update for review round 1 |
+| 559285c | Morning report: review round 1 |
+| (next) | Review round 2 fixes + report |
 
 What changed, by task:
 
@@ -68,8 +70,8 @@ What changed, by task:
 
 ## 2. Test results
 
-`.\gradlew.bat -q :TeamCode:testDebugUnitTest assembleDebug`: **857 tests, 0 failures, 0 errors** (116 result
-files), re-run after review round 1. The APK built (`TeamCode-debug.apk`). The baseline before the work was 858 tests, 0 failures. MANUAL lost the
+`.\gradlew.bat -q :TeamCode:testDebugUnitTest assembleDebug`: **864 tests, 0 failures, 0 errors** (116 result
+files), re-run after review round 2. The APK built (`TeamCode-debug.apk`). The baseline before the work was 858 tests, 0 failures. MANUAL lost the
 tests for the removed tap-volley features, and new tests were added.
 
 New or changed tests:
@@ -308,3 +310,26 @@ merging that branch, keep its new OpModes enabled.
    - Not changed: the Kicker Jog D-pad indexer jog can still push the stack into a locked gate, and the kicker in
      `LR1 Kicker Test (only kicker)` / Component Test / Auto Check was not reviewed. Check them before using them with
      balls in the robot.
+
+## 9. Review round 2 (01:36)
+
+1. **(HIGH) Tap, release, re-press inside the 0.12 s fed early.** `ManualFeed` keeps `openT` from the FIRST unlock.
+   - A re-press while CLOSING goes to FEED only if `t - openT >= OPEN_DELAY_S`. Otherwise it goes back to OPEN and
+     keeps the original `openT`.
+   - Tested in ManualFeedTest (`aRePressInsideTheOpenDelayKeepsTheFirstUnlocksTimer`) and ManualSimTest
+     (`aTapReleaseRePressInsideTheOpenDelayNeverFeedsEarly`).
+2. **(HIGH) A slow loop shortened the open delay.** LR1TeleOpManual now reads a fresh clock right after the unlock
+   `setPosition`, and `ManualLogic.unlockWritten` / `ManualFeed.unlockWritten` move `openT` to that real write.
+   - Tested in `theOpenDelayCountsFromTheRealUnlockWrite`.
+3. **(MED) Kicker coast.** The lock now also waits `KICKER_COAST_S` = 0.10 s (TODO bench-verify) after the kicker's
+   last powered write, which `feedWritten` stamps. It is still capped by the 0.15 s maximum.
+   - The sim kicker-coast check is back on for MANUAL (`SimRobot.manualKickerCoastS`).
+   - Tested in ManualFeedTest and ManualSimTest (`aStillIndexerAtReleaseStillWaitsForTheKickersCoast`, where the
+     stack jams while the kicker runs).
+   - Mutation check: dropping the coast rule makes the sim test fail.
+   - Impact: when the stack is already still at release, the lock now comes about 0.10 s after the kicker's last
+     power (was 1-2 loops). With a moving stack it is unchanged (0.15 s at most).
+4. **(MED) Timeout closes skipped the warning.** In `DriverMapLogic`, every timeout close now shows "GATE FORCED
+   CLOSED": the `closeMaxWaitS` close with no still readings, and the `closeCapS` cap. The text is "... with NO
+   indexer speed reading" when the speed is missing. Only a close on proven stillness is a normal close.
+   - Tested: missing readings, sustained motion (300 t/s), and the still close (no fault).

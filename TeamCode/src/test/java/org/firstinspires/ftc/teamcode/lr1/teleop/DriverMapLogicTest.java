@@ -970,6 +970,27 @@ public class DriverMapLogicTest {
         assertTrue("locked after " + waited + " s", waited <= s.logic.closeStillS + 0.1);
     }
 
+    /** review round 2: no speed readings at all while closing - the 1 s timeout close shows the FORCED fault too */
+    @Test
+    public void closingWithNoSpeedReadingsIsAForcedCloseWithItsFault() {
+        DriverMapHarness s = new DriverMapHarness();
+        double waited = closeWith(s, k -> Double.NaN);
+        assertTrue("locked after " + waited + " s", waited >= s.logic.closeMaxWaitS - 1e-9
+                && waited <= s.logic.closeMaxWaitS + 0.05);
+        assertTrue("review round 2: a timeout close is a FORCED close",
+                s.warning("GATE FORCED CLOSED (1.0 s cap) with NO indexer speed reading"));
+        assertTrue(s.logic.logTail()[6].toString().contains("GATE FORCED CLOSED"));
+    }
+
+    /** a close on proven stillness is a normal close - no fault */
+    @Test
+    public void aStillCloseIsNoForcedClose() {
+        DriverMapHarness s = new DriverMapHarness();
+        closeWith(s, k -> 0);
+        s.run(0.1);
+        assertFalse(s.warning("GATE FORCED CLOSED"));
+    }
+
     /** 11 Dec: an indexer read as moving for good no longer holds CLOSING open: the cap LOCKs it after 1 s */
     @Test
     public void closingIsCappedAtOneSecondEvenIfTheIndexerReadsMoving() {

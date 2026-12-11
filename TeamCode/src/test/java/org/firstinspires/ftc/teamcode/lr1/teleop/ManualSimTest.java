@@ -35,6 +35,7 @@ public class ManualSimTest {
         sim.manualLockRule = true;
         sim.manualLockMaxS = ManualFeed.HOLD_CLOSE_MAX_S;
         sim.manualOpenDelayS = ManualFeed.OPEN_DELAY_S;
+        sim.manualKickerCoastS = ManualFeed.KICKER_COAST_S;
         sim.kickFloorFrac = ManualLogic.FEED_HOLD_FRACTION;
         step();
     }
@@ -269,5 +270,54 @@ public class ManualSimTest {
             assertTrue("at most the ball already on the coasting kicker", s.sim.fired <= fired + 1);
             s.clean();
         }
+    }
+
+    /** review round 2: released with the indexer already reading still - the LOCK still waits for the kicker's coast */
+    @Test
+    public void aStillIndexerAtReleaseStillWaitsForTheKickersCoast() {
+        preload(4);
+        tapX();
+        assertTrue(runUntil(4, m::atSpeed));
+        run(0.3);
+        in.rb = true;
+        assertTrue(runUntil(6, () -> sim.fired == 2 && out.kicker > 0));
+        sim.idxForwardLimit = sim.idxTicks;                  // the stack stops (jammed) while the kicker still runs
+        run(0.06);
+        assertTrue(out.kicker > 0);
+        double lastKick = sim.t;
+        in.rb = false;
+        assertTrue(runUntil(0.3, () -> !out.blockerRetract));
+        double lockAfter = sim.t - lastKick;
+        assertTrue("locked " + lockAfter + " s after the last kicker power", lockAfter >= ManualFeed.KICKER_COAST_S
+                - 1e-9 && lockAfter <= ManualFeed.HOLD_CLOSE_MAX_S + 2 * sim.dt + 1e-9);
+        clean();
+    }
+
+    /** review round 2: tap, release, re-press inside the open delay - no feed before 0.12 s after the FIRST unlock */
+    @Test
+    public void aTapReleaseRePressInsideTheOpenDelayNeverFeedsEarly() {
+        preload(4);
+        tapX();
+        assertTrue(runUntil(4, m::atSpeed));
+        run(0.3);
+        in.rb = true;
+        step();                                              // UNLOCK
+        double unlock = sim.t;
+        in.rb = false;
+        step();                                              // release: CLOSING (the gate stays open)
+        assertTrue(out.blockerRetract);
+        in.rb = true;
+        double[] feed = {Double.NaN};
+        assertTrue(runUntil(1, () -> {
+            if (Double.isNaN(feed[0]) && (out.indexer > 0 || out.kicker != 0)) {
+                feed[0] = sim.t;
+            }
+            return sim.fired >= 1;
+        }));
+        assertTrue("first feed " + (feed[0] - unlock) + " s after the first unlock",
+                feed[0] - unlock >= ManualFeed.OPEN_DELAY_S - 1e-9);
+        in.rb = false;
+        run(0.3);
+        clean();
     }
 }
