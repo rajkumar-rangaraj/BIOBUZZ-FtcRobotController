@@ -40,7 +40,13 @@ public class MotorGuard {
             stallSince = Double.NaN;
         }
         boolean over = !Double.isNaN(amps) && amps >= cutoffA;
-        overSince = over ? (Double.isNaN(overSince) ? t : overSince) : Double.NaN;
+        // review 11 Dec: an unread loop (NaN) keeps the over-current timer (callers that read every Nth loop never
+        // tripped); only a fresh reading below the cut-off, or no power commanded, resets it
+        if (over) {
+            overSince = Double.isNaN(overSince) ? t : overSince;
+        } else if (!Double.isNaN(amps) || cmd == 0) {
+            overSince = Double.NaN;
+        }
         boolean stalled = Math.abs(cmd) >= stallPower && Math.abs(vel) < stallTicksPerS;
         stallSince = stalled ? (Double.isNaN(stallSince) ? t : stallSince) : Double.NaN;
 
