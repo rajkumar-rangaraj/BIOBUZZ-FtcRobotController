@@ -241,9 +241,10 @@ lane into the slot. FLOWER = **ours on our ALLIANCE WALL** (RED FLOWER_3 x -68.1
 FLOWER_4): nearest to both starts, on our side, at the audience end of our wall - the opposite end from the LOADING
 ZONE where the partner parks - and the park drive from it is the proven lane. The rear-wall FLOWER is behind the HIVE
 next to the LOADING ZONE traffic and ~30 in further. **Tell the partner: we use the alliance-wall FLOWER from ~3 to
-~13 s; stay off the audience half of our wall.** Time (model, worst case = collect to its cap): ~17-18 s with wait 0;
+~13 s (+ the INIT wait); stay off the audience half of our wall.** Time (model, worst case = collect to its cap): ~17-18 s with wait 0;
 the full software sim parks at ~10 s. 30 s: the collect starts only if now + its worst case (9.7 s) + the park
-estimate fits 27 s (else skipped: straight to PARK), and its back-off is forced by that deadline. All ParkSequencer
+estimate fits 27 s (else skipped: straight to PARK), and its back-off is forced early enough (deadline = 27 s - park
+estimate - back-off - stow) that the park still ends by 27 s. All ParkSequencer
 rules (6 s leg timeout, 8 in corridor, latched localization loss, 28 s drive cut - also checked at the collect's own
 drive writes). A fault while the scoop is down: drive 0, collector off, scoop UP in place. Log
 `/sdcard/lr1/flower_*.csv`. Tests (`FlowerAutoTest`): every leg + the wiggle at EVERY FLOWER clear of walls / whole

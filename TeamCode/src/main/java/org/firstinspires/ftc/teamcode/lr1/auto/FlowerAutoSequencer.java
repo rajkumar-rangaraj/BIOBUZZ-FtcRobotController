@@ -103,7 +103,7 @@ public final class FlowerAutoSequencer {
             cin.indexerJam = indexerJam;
             cin.idxVel = idxVel;
             cin.balls = -1;                                  // no proven ball count yet: the time cap decides
-            cin.deadline = FlowerPlan.PARK_BY_S - parkS;
+            cin.deadline = FlowerPlan.PARK_BY_S - parkS - FlowerCollect.BACK_OFF_TIMEOUT_S - FlowerCollect.STOW_WAIT_S;
             FlowerCollect.Out c = collect.update(t, cin);
             o.drive = phase == Phase.COLLECT ? c.drive : null;   // FAULT: never drive
             o.rollers = c.rollers;
