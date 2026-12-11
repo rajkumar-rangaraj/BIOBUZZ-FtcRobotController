@@ -85,11 +85,23 @@ public class ScoopFlowerLogicTest {
         r.tap(() -> r.in.x = true, () -> r.in.x = false);
         assertFalse(r.logic.collect.active());
         assertTrue(r.logic.lastButton(), r.logic.lastButton().contains("unknown"));
-        r.in.ly = -1;
+        r.in.ly = -1;                                        // review 3: B with the retreat stick still held
         r.in.b = true;
-        ScoopFlowerLogic.Out o = r.step();                   // B = lift: robot held still for the swing
-        assertEquals(ScoopControl.Cmd.STOW, o.scoop);
+        ScoopFlowerLogic.Out o = r.step();                   // B: wheels 0 FIRST, no servo command yet
+        assertEquals(ScoopControl.Cmd.NONE, o.scoop);
+        for (double v : o.drive) {
+            assertEquals(0, v, 0);
+        }
         r.in.b = false;
+        int loops = 0;
+        while (o.scoop != ScoopControl.Cmd.STOW && loops++ < 50) {
+            o = r.step();
+            for (double v : o.drive) {
+                assertEquals(0, v, 0);                       // the stick is ignored until the lift is done
+            }
+        }
+        assertEquals(ScoopControl.Cmd.STOW, o.scoop);
+        assertTrue(loops >= 1);
         for (double e = 0; e < FlowerCollect.STOW_WAIT_S - DT; e += DT) {
             o = r.step();
             for (double v : o.drive) {

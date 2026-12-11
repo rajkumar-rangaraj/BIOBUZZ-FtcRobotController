@@ -43,7 +43,7 @@ public class ScoopFlowerLogic {
     private final FlowerCollect.Inputs cin = new FlowerCollect.Inputs();
     private final Out out = new Out();
     private boolean first = true, lastA, lastB, lastX, lastY;
-    private double idleSince = Double.NaN, liftT = Double.NaN;
+    private double zeroSince = Double.NaN, liftT = Double.NaN, liftReqT = Double.NaN;
     /** review 2: at PLAY the scoop may be anywhere (e.g. down at a FLOWER after a STOP): unknown until B lifts it */
     private boolean scoopUnknown = true;
     private String lastButton = "-";
@@ -85,12 +85,10 @@ public class ScoopFlowerLogic {
         boolean sticks = DriveMath.deadband(in.lx, cfg.stickDeadband) != 0
                 || DriveMath.deadband(in.ly, cfg.stickDeadband) != 0 || DriveMath.deadband(in.rx, cfg.stickDeadband) != 0;
         motion.update(t, pose);
-        if (sticks || anyDpad) {
-            idleSince = Double.NaN;
-        } else if (Double.isNaN(idleSince)) {
-            idleSince = t;
-        }
-        boolean idleLong = !Double.isNaN(idleSince) && t - idleSince >= IDLE_STILL_S;
+        // review 3: "still" = the wheels were commanded 0 from an EARLIER loop on (not this one) AND measured still
+        // (with a pose), or 0 for IDLE_STILL_S (no pose) - whatever the sticks do
+        boolean stillZero = !Double.isNaN(zeroSince) && t > zeroSince
+                && (pose != null ? motion.still() : t - zeroSince >= IDLE_STILL_S);
 
         boolean stowing = t - liftT < FlowerCollect.STOW_WAIT_S;
         if (scoopUnknown && !stowing && !Double.isNaN(liftT)) {
@@ -101,10 +99,9 @@ public class ScoopFlowerLogic {
         boolean wasClearWait = collect.clearWait();
         if (bP && scoopUnknown) {
             dpadDrive.stop();
-            if (!stowing) {
-                liftT = t;
-                o.scoop = ScoopControl.Cmd.STOW;
-                lastButton = "B -> scoop UP (robot held still for the swing)";
+            if (!stowing && Double.isNaN(liftReqT)) {
+                liftReqT = t;                                // review 3: wheels 0 and still FIRST, then the servo
+                lastButton = "B -> stopping the robot, then scoop UP";
             }
             o.rumbleMs = 150;
         } else if (bP) {
@@ -166,7 +163,20 @@ public class ScoopFlowerLogic {
 
         cin.pose = pose;
         // the scoop swings only with the robot still: sticks idle 0.3 s and (with a pose) measured still
-        cin.still = idleLong && (pose == null || motion.still());
+        cin.still = stillZero;
+        if (!Double.isNaN(liftReqT)) {
+            if (stillZero && t > liftReqT) {
+                liftReqT = Double.NaN;
+                liftT = t;
+                o.scoop = ScoopControl.Cmd.STOW;
+                stowing = true;
+                lastButton = "B -> scoop UP (robot held still for the swing)";
+            } else if (t - liftReqT >= FlowerCollect.STILL_WAIT_S) {
+                liftReqT = Double.NaN;
+                lastButton = "B -> NOT lifted: the robot did not stop - press B again";
+            }
+        }
+        boolean holdStill = stowing || !Double.isNaN(liftReqT);
         cin.rollerJam = rollerJam;
         cin.indexerJam = indexerJam;
         cin.idxVel = idxVel;
@@ -187,10 +197,10 @@ public class ScoopFlowerLogic {
         if (!live) {
             dpadDrive.stop();
         }
-        if (stowing || c.drive != null) {
+        if (holdStill || c.drive != null) {
             dpadDrive.stop();
             for (int i = 0; i < 4; i++) {
-                o.drive[i] = stowing ? 0 : c.drive[i];
+                o.drive[i] = holdStill ? 0 : c.drive[i];
             }
         } else {
             boolean leftStick = DriveMath.deadband(in.lx, cfg.stickDeadband) != 0
@@ -207,6 +217,15 @@ public class ScoopFlowerLogic {
             for (int i = 0; i < 4; i++) {
                 o.drive[i] = d[i] * k;
             }
+        }
+        boolean zero = true;
+        for (double v : o.drive) {
+            zero &= v == 0;
+        }
+        if (!zero) {
+            zeroSince = Double.NaN;
+        } else if (Double.isNaN(zeroSince)) {
+            zeroSince = t;
         }
         return o;
     }
