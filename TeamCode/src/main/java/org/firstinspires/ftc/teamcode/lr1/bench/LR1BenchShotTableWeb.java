@@ -41,7 +41,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  * START, push the robot to a spot, aim (turn the robot, or AIM_TURRET), FIRE (RB / FIRE +1) and change RPM until it
  * scores. SAVE (A / SAVE +1) writes the spot: Pedro pose, table distance to the CELL, RPM, MADE / SHOTS, NOTE.
  * UNDO (HOLD B / UNDO +1) removes the last one, RESET_POSE (HOLD Y / +1) = back on the start mark, CLEAR (X / +1) =
- * clear an indexer / collector JAM. D-PAD (11 Dec): up / down = RPM +-50, right / left = +-25 (with USE_TABLE_RPM: the
+ * clear an indexer / collector JAM. D-PAD (11 Dec): up / down = RPM +-25, right / left = +-5 (with USE_TABLE_RPM: the
  * trim); a value saved on the dashboard replaces it. The pose of an earlier OpMode is never trusted: HOLD A here (or HOLD Y later).
  * <p>
  * Files on the Control Hub ({@code /sdcard/lr1/}): {@code shot_points.csv} (every saved spot, kept between runs)
@@ -208,7 +208,7 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
         rig.start(clock.seconds());
         double volts = hw.volts(), heldRpm = Double.NaN;
         boolean lastA = gamepad1.a || gamepad2.a;      // A still held from INIT's HOLD A is not a SAVE
-        // D-pad RPM: up / down = +-50, right / left = +-25 (RPM mode: the RPM; table mode: the trim). A new value
+        // D-pad RPM: up / down = +-25, right / left = +-5 (RPM mode: the RPM; table mode: the trim). A new value
         // saved on the dashboard replaces the D-pad value, so whichever was changed last wins.
         double dashRpm = cfg.num("RPM", RPM), padRpm = dashRpm;
         double dashTrim = cfg.num("RPM_TRIM", RPM_TRIM), padTrim = dashTrim;
@@ -293,7 +293,7 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
             }
 
             if (loop % 4 == 0) {
-                tm.addLine("HOLD RB = shoot (release locks)  FIRE +1 = timed volley  LB / ABORT = stop  A / SAVE = save spot  HOLD B = undo  HOLD Y = pose reset  X = clear JAM  DPAD up/down = RPM +-50, right/left = +-25");
+                tm.addLine("HOLD RB = shoot (release locks)  FIRE +1 = timed volley  LB / ABORT = stop  A / SAVE = save spot  HOLD B = undo  HOLD Y = pose reset  X = clear JAM  DPAD up/down = RPM +-25, right/left = +-5");
                 tm.addData("RPM SET", tableMode
                         ? String.format(Locale.US, "%.0f  (table %.0f + trim %+.0f; D-pad changes the trim)", rig.rpmTarget, tableRpm, padTrim)
                         : String.format(Locale.US, "%.0f  (D-pad / dashboard RPM; dashboard shows %.0f)", padRpm, dashRpm));
@@ -317,13 +317,13 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
         }
     }
 
-    /** D-pad step: up +50, down -50, right +25, left -25; 0 = none or more than one pressed */
+    /** D-pad step: up +25, down -25, right +5, left -5; 0 = none or more than one pressed */
     static int padStep(boolean up, boolean down, boolean right, boolean left) {
         int n = (up ? 1 : 0) + (down ? 1 : 0) + (right ? 1 : 0) + (left ? 1 : 0);
         if (n != 1) {
             return 0;
         }
-        return up ? 50 : down ? -50 : right ? 25 : -25;
+        return up ? 25 : down ? -25 : right ? 5 : -5;
     }
 
     private boolean streamOn = false;
