@@ -241,8 +241,8 @@ lane into the slot. FLOWER = **ours on our ALLIANCE WALL** (RED FLOWER_3 x -68.1
 FLOWER_4): nearest to both starts, on our side, at the audience end of our wall - the opposite end from the LOADING
 ZONE where the partner parks - and the park drive from it is the proven lane. The rear-wall FLOWER is behind the HIVE
 next to the LOADING ZONE traffic and ~30 in further. **Tell the partner: we use the alliance-wall FLOWER from ~3 to
-~13 s (+ the INIT wait); stay off the audience half of our wall.** Time (model, worst case = collect to its cap): ~19-20 s with wait 0;
-the full software sim parks at ~10 s. 30 s: the collect starts only if now + its worst case (11.2 s) + the park
+~13 s (+ the INIT wait); stay off the audience half of our wall.** Time (model, worst case = collect to its cap): ~20-21 s with wait 0;
+the full software sim parks at ~10 s. 30 s: the collect starts only if now + its worst case (12.2 s) + the park
 estimate fits 27 s (else skipped: straight to PARK), and its back-off is forced early enough (deadline = 27 s - park
 estimate - 2 back-offs - stow) that the park still ends by 27 s. All ParkSequencer
 rules (6 s leg timeout, 8 in corridor, latched localization loss, 28 s drive cut - also checked at the collect's own
@@ -288,6 +288,20 @@ kinematic sim of all 16 combinations (DONE before 28 s, parked within 1 in, ever
 * `MotorGuard`: a zero command resets the over-current timer BEFORE the current sample is judged (a high sample on
   the loop the command goes to 0 belongs to the previous output: no trip).
 
+**Review round 3 (11 Dec):**
+
+* **Pose jump check** (`FlowerCollect.JUMP_*`): while a collect runs, a pose is accepted only within 2 in + 30 in/s x
+  gap and 15 deg + 90 deg/s x gap of the last good one (the robot is commanded still while the pose is missing). A
+  rebooted Pinpoint coming back at (0, 0, 0) = "POSE JUMP" hard fault: scoop limp, never drives or lifts on a pose
+  again (AUTO: FAULT, robot stays; TeleOp: the driver drives, B / X lifts).
+* Every lift (the TeleOp's first B, B / X again in CLEAR_WAIT) goes through the stop-and-settle step: wheels 0 from
+  the loop before (the sticks are ignored meanwhile), measured still (no pose: 0.3 s of wheels 0), then the servo. Not
+  still within 1 s = not lifted ("press B again").
+* AUTO time budget: the collect's deadline now also budgets the stow-settle wait (worst case 12.2 s). A pose outage
+  is NOT budgeted - decision: the one recovery back-off may only START while back-off + settle + stow + the park
+  still fit by 27 s (`Inputs.recoverBy`); a pose back later = **no recovery: scoop limp, robot stays at the FLOWER**
+  (not parked, nothing hits anything; the 28 s cut ends the AUTO). Sim: outages of 0.6-1.9 s at the latest collect
+  either park before 28 s or stay put, never move after the cut.
 **LR1 Scoop Flower** (TeleOp, group LR1, `ScoopFlowerLogic`) - one driver, gamepad 1 or 2:
 
 | Button | Job |
