@@ -30,6 +30,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 
 /**
  * SHOT TABLE BUILDER from a BROWSER (10 Dec): http://192.168.43.1:8080/dash -> Configuration -> ShotTableWeb. Run it
@@ -40,7 +41,8 @@ import java.util.Locale;
  * START, push the robot to a spot, aim (turn the robot, or AIM_TURRET), FIRE (RB / FIRE +1) and change RPM until it
  * scores. SAVE (A / SAVE +1) writes the spot: Pedro pose, table distance to the CELL, RPM, MADE / SHOTS, NOTE.
  * UNDO (HOLD B / UNDO +1) removes the last one, RESET_POSE (HOLD Y / +1) = back on the start mark, CLEAR (X / +1) =
- * clear an indexer / collector JAM. The pose of an earlier OpMode is never trusted: HOLD A here (or HOLD Y later).
+ * clear an indexer / collector JAM. D-PAD (11 Dec): up / down = RPM +-25, right / left = +-5 (with USE_TABLE_RPM: the
+ * trim); a value saved on the dashboard replaces it. The pose of an earlier OpMode is never trusted: HOLD A here (or HOLD Y later).
  * <p>
  * Files on the Control Hub ({@code /sdcard/lr1/}): {@code shot_points.csv} (every saved spot, kept between runs)
  * and {@code shot_table_built.txt} (the worked spots binned into DISTANCE_IN / RPM lines for ShotTableData).
@@ -206,6 +208,11 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
         rig.start(clock.seconds());
         double volts = hw.volts(), heldRpm = Double.NaN;
         boolean lastA = gamepad1.a || gamepad2.a;      // A still held from INIT's HOLD A is not a SAVE
+        // D-pad RPM: up / down = +-25, right / left = +-5 (RPM mode: the RPM; table mode: the trim). A new value
+        // saved on the dashboard replaces the D-pad value, so whichever was changed last wins.
+        double dashRpm = cfg.num("RPM", RPM), padRpm = dashRpm;
+        double dashTrim = cfg.num("RPM_TRIM", RPM_TRIM), padTrim = dashTrim;
+        int lastPad = 0;
         int loop = 0;
         while (opModeIsActive()) {
             boolean readOk = hw.refreshBulk() || hw.bulkOk(hw.indexer);
@@ -227,15 +234,36 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
 
             // table RPM: rounded to 25 (pose noise would change the target every loop, and a new target resets "at
             // speed"), and frozen during a volley
+            double cfgRpm = cfg.num("RPM", RPM), cfgTrim = cfg.num("RPM_TRIM", RPM_TRIM);
+            if (cfgRpm != dashRpm) {
+                dashRpm = cfgRpm;
+                padRpm = cfgRpm;
+            }
+            if (cfgTrim != dashTrim) {
+                dashTrim = cfgTrim;
+                padTrim = cfgTrim;
+            }
+            boolean tableMode = cfg.bool("USE_TABLE_RPM", USE_TABLE_RPM);
+            int pad = padStep(gamepad1.dpad_up || gamepad2.dpad_up, gamepad1.dpad_down || gamepad2.dpad_down,
+                    gamepad1.dpad_right || gamepad2.dpad_right, gamepad1.dpad_left || gamepad2.dpad_left);
+            if (pad != 0 && lastPad == 0) {               // one step per press
+                if (tableMode) {
+                    padTrim = Math.max(-1000, Math.min(1000, padTrim + pad));
+                } else {
+                    padRpm = Math.max(0, Math.min(LR1Config.SHOOTER_MAX_RPM, padRpm + pad));
+                }
+            }
+            lastPad = pad;
+
             double rpm;
-            if (!cfg.bool("USE_TABLE_RPM", USE_TABLE_RPM)) {
-                rpm = cfg.num("RPM", RPM);
+            if (!tableMode) {
+                rpm = padRpm;
                 heldRpm = Double.NaN;
             } else if (rig.window.busy() && Double.isFinite(heldRpm)) {
                 rpm = heldRpm;
             } else {
                 rpm = poseOk && Double.isFinite(tableRpm)
-                        ? Math.round((tableRpm + cfg.num("RPM_TRIM", RPM_TRIM)) / 25.0) * 25.0 : 0;
+                        ? Math.round((tableRpm + padTrim) / 25.0) * 25.0 : 0;
                 heldRpm = rpm;
             }
             rig.update(t, volts, rpm, readOk, gamepad1.right_bumper || gamepad2.right_bumper,
@@ -265,7 +293,10 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
             }
 
             if (loop % 4 == 0) {
-                tm.addLine("HOLD RB = shoot (release locks)  FIRE +1 = timed volley  LB / ABORT = stop  A / SAVE = save spot  HOLD B = undo  HOLD Y = pose reset  X = clear JAM");
+                tm.addLine("HOLD RB = shoot (release locks)  FIRE +1 = timed volley  LB / ABORT = stop  A / SAVE = save spot  HOLD B = undo  HOLD Y = pose reset  X = clear JAM  DPAD up/down = RPM +-25, right/left = +-5");
+                tm.addData("RPM SET", tableMode
+                        ? String.format(Locale.US, "%.0f  (table %.0f + trim %+.0f; D-pad changes the trim)", rig.rpmTarget, tableRpm, padTrim)
+                        : String.format(Locale.US, "%.0f  (D-pad / dashboard RPM; dashboard shows %.0f)", padRpm, dashRpm));
                 tm.addData("Pose", "%.1f, %.1f in  %.0f deg  %s", loc.xIn(), loc.yIn(), Math.toDegrees(loc.headingRad()),
                         poseOk ? "ok" : "!! NOT TRUSTED - SAVE refused");
                 tm.addData("CELL " + cellSel, "distance %.1f in  (table %s)  table RPM %.0f", dist,
@@ -284,6 +315,15 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
                 tm.update();
             }
         }
+    }
+
+    /** D-pad step: up +25, down -25, right +5, left -5; 0 = none or more than one pressed */
+    static int padStep(boolean up, boolean down, boolean right, boolean left) {
+        int n = (up ? 1 : 0) + (down ? 1 : 0) + (right ? 1 : 0) + (left ? 1 : 0);
+        if (n != 1) {
+            return 0;
+        }
+        return up ? 25 : down ? -25 : right ? 5 : -5;
     }
 
     private boolean streamOn = false;
