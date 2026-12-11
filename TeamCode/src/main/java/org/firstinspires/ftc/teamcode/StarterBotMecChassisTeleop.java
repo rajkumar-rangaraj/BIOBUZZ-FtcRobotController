@@ -24,6 +24,7 @@ package org.firstinspires.ftc.teamcode;
 
 import static com.qualcomm.robotcore.hardware.DcMotor.ZeroPowerBehavior.BRAKE;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.CRServo;
@@ -38,7 +39,7 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
  */
 
 @TeleOp(name = "StarterBot Mecanum Chassis Teleop", group = "StarterBot")
-//@Disabled
+@Disabled // 11 Dec OpMode cleanup: old v1 (BIOBUZZ) robot code, not LR1
 public class StarterBotMecChassisTeleop extends OpMode {
 
     // Declare OpMode members.

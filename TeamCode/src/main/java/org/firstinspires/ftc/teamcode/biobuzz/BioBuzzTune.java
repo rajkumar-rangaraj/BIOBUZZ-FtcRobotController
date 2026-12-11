@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.biobuzz;
 
 import static org.firstinspires.ftc.teamcode.biobuzz.BioBuzzConstants.*;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.ElapsedTime;
@@ -23,6 +24,7 @@ import com.qualcomm.robotcore.util.Range;
  *   Cross / A                  reset the ball counter
  *   SHARE / Back               SAVE trim, power, pause and empty wait on the robot
  */
+@Disabled // 11 Dec OpMode cleanup: old v1 (BIOBUZZ) robot code, not LR1
 @TeleOp(name = "BioBuzz Tune", group = "BioBuzz Test")
 public class BioBuzzTune extends OpMode {
 

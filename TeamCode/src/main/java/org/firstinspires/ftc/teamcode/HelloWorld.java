@@ -1,9 +1,11 @@
 package org.firstinspires.ftc.teamcode;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
+@Disabled // 11 Dec OpMode cleanup: old v1 (BIOBUZZ) robot code, not LR1
 @TeleOp(name = "Hello World", group = "Test")
 public class HelloWorld extends LinearOpMode {
     @Override

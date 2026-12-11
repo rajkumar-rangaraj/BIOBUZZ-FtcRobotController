@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.lr1.bench;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
@@ -21,6 +22,7 @@ import java.util.Locale;
  *                                            or press STOP and see where the springs leave the pin)
  *   D-pad  blockPos / retractPos / dwells / cycles
  */
+@Disabled // 11 Dec OpMode cleanup: old blocker crank bench, done (v12.1 drop gate now)
 @TeleOp(name = "LR1 BL1 Blocker 200 Cycles", group = "LR1 Bench")
 public class LR1BenchBL1 extends LR1BenchBase {
 

@@ -4,6 +4,7 @@ import static com.qualcomm.robotcore.hardware.DcMotor.ZeroPowerBehavior.BRAKE;
 import static com.qualcomm.robotcore.hardware.DcMotor.ZeroPowerBehavior.FLOAT;
 
 import com.qualcomm.hardware.lynx.LynxModule;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.CRServo;
@@ -41,6 +42,7 @@ import com.qualcomm.robotcore.util.Range;
  * Robot configuration: add a motor named "indexer" (and remove "windmillServo").
  */
 
+@Disabled // 11 Dec OpMode cleanup: old v1 (BIOBUZZ) robot code, not LR1
 @TeleOp(name = "TEST Indexer + Flywheel", group = "Test")
 public class IndexerFlywheelTest extends OpMode {
 

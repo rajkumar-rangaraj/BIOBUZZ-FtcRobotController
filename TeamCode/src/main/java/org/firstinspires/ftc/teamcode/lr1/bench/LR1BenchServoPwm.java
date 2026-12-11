@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.lr1.bench;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.Servo;
 
@@ -19,6 +20,7 @@ import java.util.List;
  * The scoop only takes part with the LB + RB + A chord, asked again before every scoop move (start, re-enable); at the
  * end its PWM is switched OFF.
  */
+@Disabled // 11 Dec OpMode cleanup: servo PWM test done (forgetLastKnown fix is global)
 @TeleOp(name = "LR1 Servo PWM-off Test (per servo)", group = "LR1 Bench")
 public class LR1BenchServoPwm extends LR1BenchBase {
 

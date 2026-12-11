@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.lr1.bench;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
@@ -27,6 +28,7 @@ import org.firstinspires.ftc.teamcode.lr1.logic.TunableParams;
  *
  * Every loop is logged (/sdcard/lr1/shooter_*.csv, typically 150-300 Hz); every shot is a row in shots_*.csv.
  */
+@Disabled // 11 Dec OpMode cleanup: old shooter bench, superseded by the web shoot tests
 @TeleOp(name = "LR1 S-cal Shooter Speed + Scatter", group = "LR1 Bench")
 public class LR1BenchShooter extends LR1BenchBase {
     private static final double CLOSE_STILL_S = 0.30;

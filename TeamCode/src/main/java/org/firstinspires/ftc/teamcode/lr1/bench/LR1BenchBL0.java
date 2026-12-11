@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.lr1.bench;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.Range;
 
@@ -22,6 +23,7 @@ import java.util.Locale;
  *   A  record this pull     B  re-position (PWM on, back to the angle, PWM off)     Y  next angle
  *   D-pad  kg reading / zeroPos (servo position at crank 0 deg) / dir / radius
  */
+@Disabled // 11 Dec OpMode cleanup: old blocker crank bench, done (v12.1 drop gate now)
 @TeleOp(name = "LR1 BL0 Blocker Back-drive Torque", group = "LR1 Bench")
 public class LR1BenchBL0 extends LR1BenchBase {
 

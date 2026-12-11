@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.biobuzz;
 
 import static org.firstinspires.ftc.teamcode.biobuzz.BioBuzzConstants.*;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
@@ -19,6 +20,7 @@ import java.util.List;
  *   PART 2 Floor     forward, back, SLIDE RIGHT, SLIDE LEFT, turn clockwise, turn counter-clockwise
  *   PART 3 Mechanisms intake, windmill, launcher, flower arm (if calibrated)
  */
+@Disabled // 11 Dec OpMode cleanup: old v1 (BIOBUZZ) robot code, not LR1
 @TeleOp(name = "BioBuzz System Check", group = "BioBuzz Test")
 public class BioBuzzSystemCheck extends LinearOpMode implements DriveIO {
 

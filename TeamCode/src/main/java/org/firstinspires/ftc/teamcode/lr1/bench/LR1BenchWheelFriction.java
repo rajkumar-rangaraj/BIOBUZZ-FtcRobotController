@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.lr1.bench;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -18,6 +19,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  * current of the last {@value #MEAN_S} s of every step go to the screen and to /sdcard/lr1/wheelfriction_*.csv.
  * Same power -> a wheel with more friction turns SLOWER and draws MORE current. BACK = stop.
  */
+@Disabled // 11 Dec OpMode cleanup: drive diagnosis done
 @TeleOp(name = "LR1 Wheel Friction Test (wheels in the air)", group = "LR1 Bench")
 public class LR1BenchWheelFriction extends LinearOpMode {
     static final double STEP_S = 2.5, MEAN_S = 1.5;

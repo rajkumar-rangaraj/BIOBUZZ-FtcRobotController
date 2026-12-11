@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.biobuzz;
 
 import static org.firstinspires.ftc.teamcode.biobuzz.BioBuzzConstants.*;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.ElapsedTime;
@@ -22,6 +23,7 @@ import java.util.TreeMap;
  *   RB                        fire ONE windmill pocket (only when at speed)
  *   then A / Cross = IN the CELL,  B / Circle = MISS,  Back / Share = discard (no ball came out)
  */
+@Disabled // 11 Dec OpMode cleanup: old v1 (BIOBUZZ) robot code, not LR1
 @TeleOp(name = "BioBuzz Shot Log", group = "BioBuzz Test")
 public class BioBuzzShotLog extends OpMode {
     private enum State { READY, FEEDING, RECOVERING, AWAIT_RESULT }

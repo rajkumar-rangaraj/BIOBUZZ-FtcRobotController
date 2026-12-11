@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.lr1.bench;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -17,6 +18,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
  * stopped). Safety: auto-stop after 60 s, stall stop (> 9 A for 1 s after spin-up), always stops on STOP.
  * Guards on the flywheel and belt, hands and loose wires clear before pressing A.
  */
+@Disabled // 11 Dec OpMode cleanup: old shooter bench, done
 @TeleOp(name = "LR1 Flywheel 6000 FULL SPEED (port 0)", group = "LR1 Bench")
 public class LR1BenchFlywheelFull extends LinearOpMode {
     static final double TICKS_PER_REV = 28.0;    // goBILDA 6000 RPM (1:1) encoder at the motor shaft

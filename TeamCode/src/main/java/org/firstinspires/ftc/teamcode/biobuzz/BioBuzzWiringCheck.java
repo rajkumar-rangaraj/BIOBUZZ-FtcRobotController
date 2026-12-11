@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.biobuzz;
 import static org.firstinspires.ftc.teamcode.biobuzz.BioBuzzConstants.*;
 
 import com.qualcomm.hardware.lynx.LynxModule;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -24,6 +25,7 @@ import java.util.List;
  *   - hubs found, IMU, camera, battery
  * Results: on the Driver Hub and in /sdcard/BioBuzzLogs/wiring_*.csv
  */
+@Disabled // 11 Dec OpMode cleanup: old v1 (BIOBUZZ) robot code, not LR1
 @TeleOp(name = "BioBuzz Wiring Check", group = "BioBuzz Test")
 public class BioBuzzWiringCheck extends LinearOpMode {
     private static final int MOVED = 30;                 // ticks: clearly turning

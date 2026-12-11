@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.biobuzz;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.Range;
@@ -16,6 +17,7 @@ import java.util.Locale;
  *   4. Y = test up / down                              X = SAVE
  *   B goes back one step at any time.
  */
+@Disabled // 11 Dec OpMode cleanup: old v1 (BIOBUZZ) robot code, not LR1
 @TeleOp(name = "BioBuzz Arm Setup", group = "BioBuzz Test")
 public class BioBuzzArmSetup extends OpMode {
 

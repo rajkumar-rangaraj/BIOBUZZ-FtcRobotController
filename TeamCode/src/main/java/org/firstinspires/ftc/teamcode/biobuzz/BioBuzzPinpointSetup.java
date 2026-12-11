@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.biobuzz;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.ElapsedTime;
@@ -16,6 +17,7 @@ import java.util.Locale;
  *   4. A = spins 2 turns in place   (finds both pod positions)
  *   5. X = SAVE              B = back / stop at any time
  */
+@Disabled // 11 Dec OpMode cleanup: old v1 (BIOBUZZ) robot code, not LR1
 @TeleOp(name = "BioBuzz Pinpoint Setup", group = "BioBuzz Test")
 public class BioBuzzPinpointSetup extends OpMode {
 

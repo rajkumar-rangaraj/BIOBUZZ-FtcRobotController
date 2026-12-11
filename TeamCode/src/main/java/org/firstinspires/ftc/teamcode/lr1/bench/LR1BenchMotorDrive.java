@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.lr1.bench;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.CRServo;
@@ -25,6 +26,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  *   Shooter: RB = on / off (60 %, coasts down, auto-off after 60 s). Kicker: runs with X, or hold the RIGHT stick button alone.
  *   Blocker: LEFT stick button toggles BLOCK / RETRACT (closes on BACK / STOP). BACK = stop everything.
  */
+@Disabled // 11 Dec OpMode cleanup: first wiring test done; System Check / Component Test cover it
 @TeleOp(name = "LR1 Motor + Drive Test (all motors)", group = "LR1 Bench")
 public class LR1BenchMotorDrive extends LinearOpMode {
     static final double DRIVE_MAX = 0.5, DRIVE_SLOW = 0.25, DPAD = 0.3;

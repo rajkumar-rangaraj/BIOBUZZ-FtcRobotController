@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.lr1.test;
 
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
@@ -32,6 +33,7 @@ import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
  *          heading 360 +- 3 deg, end drift < 50 mm AND never more than 120 mm away from the start DURING the turn
  *          (WARN above 75 mm; wrong pod offsets move the reported centre round a circle that closes at 360 deg).
  */
+@Disabled // 11 Dec OpMode cleanup: superseded by the Pedro Localization Test / Pinpoint tuner and the Field Tour
 @TeleOp(name = "LR1 Pinpoint Test", group = "LR1 Test")
 public class LR1PinpointTest extends LR1CheckBase {
 

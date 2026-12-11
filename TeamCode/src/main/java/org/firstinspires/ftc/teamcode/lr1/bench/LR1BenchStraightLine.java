@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.lr1.bench;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -19,6 +20,7 @@ import java.util.Locale;
  * Results stay on the screen; every run is logged to /sdcard/lr1/straight_*.csv. If the robot does not end on the
  * tape although every wheel reached its count, the wheel size in TICKS_PER_IN needs a correction.
  */
+@Disabled // 11 Dec OpMode cleanup: straight-drive diagnosis done
 @TeleOp(name = "LR1 Straight Line Test (A fwd / B back)", group = "LR1 Bench")
 public class LR1BenchStraightLine extends LinearOpMode {
     static final double TARGET_IN = 72.27;

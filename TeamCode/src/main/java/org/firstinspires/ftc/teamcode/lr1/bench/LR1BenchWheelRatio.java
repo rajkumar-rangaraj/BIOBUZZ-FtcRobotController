@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.lr1.bench;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -13,6 +14,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  * 10 wheel turns at 1:1 = 10.00 motor turns (= 3845 counts of the 435 RPM motor, 384.5 per output turn).
  * A = set all counters to 0. Nothing is powered.
  */
+@Disabled // 11 Dec OpMode cleanup: drive diagnosis done
 @TeleOp(name = "LR1 Wheel Ratio Check (turn by hand)", group = "LR1 Bench")
 public class LR1BenchWheelRatio extends LinearOpMode {
     @Override

@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.lr1.bench;
 
 import com.qualcomm.hardware.lynx.LynxModule;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -30,6 +31,7 @@ import java.util.Locale;
  * Run it again after swapping motor cables between ports (e.g. BL<->BR at the hubs): if "fast" moves with the
  * PORT name it's the hub port/cable; if it stays with the wheel it's that motor or corner. CSV: /sdcard/lr1/wheeldeep_*.
  */
+@Disabled // 11 Dec OpMode cleanup: drive diagnosis done
 @TeleOp(name = "LR1 Wheel Deep Test (wheels in the air)", group = "LR1 Bench")
 public class LR1BenchWheelDeep extends LinearOpMode {
     static final double RAMP_STEP = 0.005, RAMP_DT_S = 0.08, RAMP_MAX = 0.30, MOVING_TPS = 25;

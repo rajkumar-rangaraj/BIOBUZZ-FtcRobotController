@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.lr1.bench;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 
@@ -20,6 +21,7 @@ import org.firstinspires.ftc.teamcode.lr1.logic.TunableParams;
  *   BACK     reset counts                            D-pad  parameters
  * The software current protection (MotorGuard) is always on: a stall stops the motor (counted as a stall).
  */
+@Disabled // 11 Dec OpMode cleanup: indexer run-in bench, done
 @TeleOp(name = "LR1 I6 Indexer Run-in + Speed Step", group = "LR1 Bench")
 public class LR1BenchI6Indexer extends LR1BenchBase {
 

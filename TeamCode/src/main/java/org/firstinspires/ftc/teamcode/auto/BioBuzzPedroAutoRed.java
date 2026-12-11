@@ -1,7 +1,9 @@
 package org.firstinspires.ftc.teamcode.auto;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 
+@Disabled // 11 Dec OpMode cleanup: old v1 (BIOBUZZ) robot code, not LR1
 @Autonomous(name = "BioBuzz AUTO RED", group = "BioBuzz", preselectTeleOp = "BioBuzz TeleOp")
 public class BioBuzzPedroAutoRed extends BioBuzzPedroAutoBase {
     @Override

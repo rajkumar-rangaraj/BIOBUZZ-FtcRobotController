@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.lr1.bench;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 
@@ -27,6 +28,7 @@ import org.firstinspires.ftc.teamcode.lr1.logic.TunableParams;
  * Every loop (as fast as the hub answers) is logged: /sdcard/lr1/s2count_*.csv. docs/bench/bench_analyze.py
  * replays any threshold on that file afterwards.
  */
+@Disabled // 11 Dec OpMode cleanup: old ball-count bench, done
 @TeleOp(name = "LR1 S2 Ball Count (indexer current)", group = "LR1 Bench")
 public class LR1BenchS2BallCount extends LR1BenchBase {
 

@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.lr1.bench;
 import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.dashboard.config.Config;
 import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.util.ElapsedTime;
@@ -23,6 +24,7 @@ import java.util.Locale;
  * fully out, 60 = half way in, 157.5 / 225 = fully in.
  */
 @Config("GateAngleWeb")
+@Disabled // 11 Dec OpMode cleanup: gate angle measured (LOCK 85), done
 @TeleOp(name = "LR1 Gate Angle Test (web)", group = "LR1 Bench")
 public class LR1BenchGateAngleWeb extends LinearOpMode {
     /** where the servo goes at START */

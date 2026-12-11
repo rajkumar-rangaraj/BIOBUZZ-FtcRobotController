@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.lr1.bench;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
@@ -19,6 +20,7 @@ import java.util.Locale;
  * fitting v17"); with it on the first jog starts from the configured BLOCK; A / Y are refused while the calibration is
  * still the placeholder. Gamepad 1 or 2.
  */
+@Disabled // 11 Dec OpMode cleanup: v17 blocker not fitted (BLOCKER_V17 false) - re-enable when it is
 @TeleOp(name = "LR1 Blocker v17 Cal", group = "LR1 Bench")
 public class LR1BenchBlockerV17Cal extends LinearOpMode {
     @Override
