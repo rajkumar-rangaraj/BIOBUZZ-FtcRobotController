@@ -329,7 +329,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
                 turret.stop();
             }
             log.row(t, step.toString(), here.x, here.y, here.headingDeg, turret.deg(), shooter.rpm(),
-                    shooter.targetRpm(), blocker.state().toString(), blocker.shots(), turret.lastAmps(),
+                    shooter.targetRpm(), (blocker.state() + " " + blocker.capNote()).trim(), blocker.shots(), turret.lastAmps(),
                     indexer.lastAmps(), solver.distanceIn, noShoot);
             telemetry.addData("Step", step);
             if (!noShoot.isEmpty()) {
@@ -427,6 +427,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
         boolean backOffDone = !Double.isNaN(backOffStart) && !Double.isNaN(idxTicks)
                 && backOffStart - idxTicks >= LR1Config.INDEXER_BACKOFF_TICKS;
         boolean indexerStill = !indexer.present() || Math.abs(indexer.vel()) < LR1Config.INDEXER_STILL_TPS;
+        blocker.idxVelForLog = indexer.present() ? indexer.vel() : Double.NaN;
         // flywheel readiness (with the dip grace) and the turret aim (no grace) are separate inputs
         // the ready flag is from the last shooter update: THIS sample must be in the band too (review 2 #4)
         boolean bandNow = org.firstinspires.ftc.teamcode.lr1.logic.ReadyGate.shooterInBand(rpm, shooter.targetRpm());

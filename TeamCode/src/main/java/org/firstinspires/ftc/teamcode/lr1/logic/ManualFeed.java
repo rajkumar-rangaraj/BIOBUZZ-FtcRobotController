@@ -6,22 +6,38 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  * Backup (manual) TeleOp feed sequence: SHOOT -> indexer backs off the stack -> blocker RETRACT -> dwell ->
  * indexer feeds while the flywheel is up to speed. SHOOT off -> feed stops at once, the blocker closes once
  * kicker and indexer have been still for {@link #CLOSE_S}. No ball counting, no aim / pose checks. Pure Java.
- * 11 Dec: {@link #holdToShoot} (MANUAL uses it, as the ShootRig the team tested 10 Dec): SHOOT held = gate OPEN and
- * FEED at once (no back-off, no dwell); released = LOCK at once (no CLOSING). ManualLogic owns the real kicker
- * command (only in FEED with the gate open); {@link #kicker} is only this sequence's own view.
+ * 11 Dec: {@link #holdToShoot} (MANUAL uses it, as the ShootRig the team tested 10 Dec): SHOOT held = gate OPEN, feed +
+ * kicker after {@link #OPEN_DELAY_S} (no back-off, no dwell); released = feed + kicker 0 at once, LOCK once still or
+ * after {@link #HOLD_CLOSE_MAX_S}. ManualLogic owns the real kicker command (only in FEED with the gate open);
+ * {@link #kicker} is only this sequence's own view.
  */
 public class ManualFeed {
     public enum State { IDLE, BACKOFF, OPEN, FEED, CLOSING }
 
     public static final double BACKOFF_S = 0.15, DWELL_S = 0.40, CLOSE_S = 0.30;
+    /**
+     * Hold-to-shoot, review round 1 (11 Dec): after the UNLOCK command indexer + kicker stay 0 this long, so they never
+     * push the stack onto a lock that is still travelling out (the lock pressure broke LR83 once).
+     * TODO(bench-verify): the measured 60 -> 0 deg swing was fast; check with "LR1 Shoot Test (web)" / a slow-motion video
+     */
+    public static final double OPEN_DELAY_S = 0.12;
+    /**
+     * Hold-to-shoot, review round 1: every exit (release, B, fault, flywheel off) stops indexer + kicker at once and keeps
+     * the gate OPEN until a NEW indexer sample reads still (|v| < 45 t/s) or this long after the real zero write, then
+     * LOCKs (no pinch on a coasting stack, never hangs open)
+     */
+    public static final double HOLD_CLOSE_MAX_S = 0.15;
 
     /** 11 Dec: feed 0.8 -> 0.9 (ShootRig INDEXER_FEED_POWER, team) */
     public double feedPower = 0.9, backoffPower = 0.2, kickerPower = 1.0;
     /**
-     * 11 Dec, hold-to-shoot: SHOOT held = straight to FEED (gate open, feed + kicker while the flywheel is ok);
-     * released = straight to IDLE (gate LOCKED, feed + kicker off in the same loop). false = the old sequence
+     * 11 Dec, hold-to-shoot: SHOOT held = gate open (OPEN), after {@link #OPEN_DELAY_S} FEED (feed + kicker while the
+     * flywheel is ok); released = CLOSING with feed + kicker 0 at once, LOCK once still or after
+     * {@link #HOLD_CLOSE_MAX_S}; shoot again while closing = FEED (the gate never left open). false = the old sequence
      */
     public boolean holdToShoot = false;
+    /** hold-to-shoot CLOSING: the sample time when it started (only a LATER sample may prove the stack still) */
+    private double holdCloseSampleT = Double.NaN;
     /**
      * CLOSING: the blocker closes once the feed has been still CLOSE_S; 11 Dec: CLOSING never lasts longer than this
      * (from the real zero write) - past it the gate LOCKs anyway and {@link #closeCapped()} reports it (before, a feed
@@ -126,11 +142,8 @@ public class ManualFeed {
         double ts = Double.isFinite(sampleT) ? sampleT : t;
         double in = t - since;
         if (holdToShoot) {
-            if (shootHeld && state != State.FEED) {
-                go(State.FEED, t);                          // gate open + feed at once
-            } else if (!shootHeld && state != State.IDLE) {
-                go(State.IDLE, t);                          // LOCK at once
-            }
+            holdUpdate(t, ts, shootHeld, flywheelOk, feedMoving);
+            return;
         }
         switch (state) {
             case IDLE:
@@ -181,6 +194,50 @@ public class ManualFeed {
         indexer = state == State.BACKOFF ? -backoffPower : state == State.FEED && flywheelOk ? feedPower : 0;
         kicker = state == State.FEED && flywheelOk ? kickerPower : 0;
         blockerRetract = state == State.OPEN || state == State.FEED || state == State.CLOSING;
+    }
+
+    /** hold-to-shoot (review round 1): OPEN (delay) -> FEED; any exit -> CLOSING (feed 0, gate open) -> LOCK when still */
+    private void holdUpdate(double t, double ts, boolean shootHeld, boolean flywheelOk, boolean feedMoving) {
+        switch (state) {
+            case IDLE:
+                if (shootHeld) {
+                    go(State.OPEN, t);                      // UNLOCK now, feed + kicker wait OPEN_DELAY_S
+                }
+                break;
+            case OPEN:
+                if (!shootHeld) {
+                    goHoldClosing(t, ts);
+                } else if (t - since >= OPEN_DELAY_S - 1e-9) {
+                    go(State.FEED, t);
+                }
+                break;
+            case FEED:
+                if (!shootHeld) {
+                    goHoldClosing(t, ts);
+                }
+                break;
+            case CLOSING:
+                if (shootHeld) {
+                    go(State.FEED, t);                      // the gate never left open: feed again at once
+                } else {
+                    boolean newStill = !feedMoving && ts > holdCloseSampleT && sampleFresh(ts);
+                    if (newStill || t - closingT0 >= HOLD_CLOSE_MAX_S - 1e-9) {
+                        go(State.IDLE, t);                  // LOCK
+                    }
+                }
+                break;
+            default:
+                go(State.IDLE, t);
+                break;
+        }
+        indexer = state == State.FEED && flywheelOk ? feedPower : 0;
+        kicker = state == State.FEED && flywheelOk ? kickerPower : 0;
+        blockerRetract = state != State.IDLE;
+    }
+
+    private void goHoldClosing(double t, double ts) {
+        go(State.CLOSING, t);
+        holdCloseSampleT = ts;
     }
 
     /** the sample taken at {@code ts} is not older than stillMaxGapS by the fresh clock (no clock = fresh) */

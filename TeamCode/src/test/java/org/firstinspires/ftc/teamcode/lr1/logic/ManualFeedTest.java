@@ -210,28 +210,71 @@ public class ManualFeedTest {
         assertTrue(f.blockerRetract);
     }
 
-    /** 11 Dec hold-to-shoot (as ShootRig): held = open + feed 0.9 + kicker at once; released = LOCK at once */
+    /**
+     * hold-to-shoot (as ShootRig) + review round 1: held = UNLOCK at once, feed 0.9 + kicker only OPEN_DELAY_S later;
+     * released = feed 0 at once, LOCK on the next still sample, or after HOLD_CLOSE_MAX_S on a moving stack
+     */
     @Test
-    public void holdToShootOpensAndFeedsAtOnceAndLocksAtOnceOnRelease() {
+    public void holdToShootOpensWaitsTheOpenDelayFeedsAndLocksOnceStill() {
         ManualFeed f = new ManualFeed();
         f.holdToShoot = true;
         f.update(0.0, false, true);
         assertEquals(ManualFeed.State.IDLE, f.state());
         assertFalse(f.blockerRetract);
         f.update(0.02, true, true, true);
-        assertEquals("no back-off, no dwell", ManualFeed.State.FEED, f.state());
-        assertTrue(f.blockerRetract);
+        assertEquals("no back-off", ManualFeed.State.OPEN, f.state());
+        assertTrue("UNLOCK at once", f.blockerRetract);
+        assertEquals("no feed onto the still-closing lock", 0.0, f.indexer + f.kicker, E);
+        f.update(0.12, true, true, true);
+        assertEquals("still inside the open delay", 0.0, f.indexer + f.kicker, E);
+        f.update(0.14, true, true, true);                    // 0.12 s after the unlock
+        assertEquals(ManualFeed.State.FEED, f.state());
         assertEquals(0.9, f.indexer, E);
         assertEquals(1.0, f.kicker, E);
-        f.update(0.04, true, false, true);
+        f.update(0.16, true, false, true);
         assertEquals("flywheel not ok: paused, gate stays open", 0.0, f.indexer + f.kicker, E);
         assertTrue(f.blockerRetract);
-        f.update(0.06, false, true, true);                   // released with the feed still moving
-        assertEquals("no CLOSING: LOCK at once", ManualFeed.State.IDLE, f.state());
-        assertFalse(f.blockerRetract);
+        // released, the stack still moving: feed 0 at once, the gate stays open
+        f.update(0.20, false, true, true);
+        assertEquals(ManualFeed.State.CLOSING, f.state());
+        assertTrue(f.blockerRetract);
         assertEquals(0.0, f.indexer + f.kicker, E);
-        f.update(0.08, true, true, false);
+        f.update(0.22, false, true, false);                  // the next sample reads still: LOCK
+        assertEquals(ManualFeed.State.IDLE, f.state());
+        assertFalse(f.blockerRetract);
+        // again; this time it keeps reading moving: LOCK at HOLD_CLOSE_MAX_S, never later
+        f.update(1.0, true, true, true);
+        f.update(1.12, true, true, true);
         assertEquals(ManualFeed.State.FEED, f.state());
+        f.update(1.20, false, true, true);
+        for (int i = 1; i < 7; i++) {                        // 1.22 .. 1.32
+            f.update(1.20 + i * DT, false, true, true);
+            assertTrue("open while moving, " + i, f.blockerRetract);
+        }
+        f.update(1.35, false, true, true);
+        assertFalse("LOCKED at the 0.15 s cap", f.blockerRetract);
+        assertFalse("the normal path, no 1 s cap report", f.closeCapped());
+        // released and re-pressed while still closing: the gate never left open - feed again at once
+        f.update(2.0, true, true, true);
+        f.update(2.12, true, true, true);
+        f.update(2.20, false, true, true);
+        f.update(2.22, true, true, true);
+        assertEquals(ManualFeed.State.FEED, f.state());
+    }
+
+    /** review round 1: in the release loop the reading belongs to the feeding - only a NEW sample may prove still */
+    @Test
+    public void holdToShootNeverLocksInTheReleaseLoop() {
+        ManualFeed f = new ManualFeed();
+        f.holdToShoot = true;
+        f.update(0.0, true, true, false);
+        f.update(0.12, true, true, false);
+        f.update(0.20, false, true, false, 0.20);            // released; this sample says "still" but is old news
+        assertTrue(f.blockerRetract);
+        f.update(0.22, false, true, false, 0.20);            // the same sample again (no new read)
+        assertTrue(f.blockerRetract);
+        f.update(0.24, false, true, false, 0.24);            // a new still sample
+        assertFalse(f.blockerRetract);
     }
 
     @Test

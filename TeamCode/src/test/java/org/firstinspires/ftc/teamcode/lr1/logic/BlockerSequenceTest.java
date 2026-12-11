@@ -420,6 +420,7 @@ public class BlockerSequenceTest {
     @Test
     public void closingIsCappedAtOneSecond() {
         BlockerSequence b = closingAt004();
+        b.idxVelForLog = 300;
         double t = 0.06;
         for (; b.state() == State.CLOSING && t < 3; t += DT) {
             b.update(t, true, false, false, true, false, 4);
@@ -428,6 +429,6 @@ public class BlockerSequenceTest {
         assertEquals(State.BLOCKED, b.state());
         assertEquals(0.04 + b.closeCapS, t - DT, 0.021);
         assertFalse(b.retract());
-        assertTrue(b.capNote(), b.capNote().startsWith("CLOSING cap"));
+        assertTrue(b.capNote(), b.capNote().startsWith("GATE FORCED CLOSED (1.0 s cap) while the indexer read 300 t/s"));
     }
 }

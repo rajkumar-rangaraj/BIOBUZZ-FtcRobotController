@@ -86,6 +86,7 @@ public class ShootControl {
         // review 4 #6: feeding (re)starts only when the dip detector has a settled baseline - ReadyGate's 60 ms alone
         // could restart the kicker before a ball's dip can be seen (the count would stay high)
         boolean ready = shooterReady && rpmOk && bandNow && dips.baselineValid();
+        seq.idxVelForLog = idxVel;
         seq.update(t, ready, aimOk && interlockOk && rpmOk && bandNow, dip, backOffDone,
                 kickerPower == 0, indexerStill, ballsLeft);
 

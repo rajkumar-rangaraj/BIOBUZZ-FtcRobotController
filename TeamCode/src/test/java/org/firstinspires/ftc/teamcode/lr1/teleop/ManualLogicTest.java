@@ -42,7 +42,9 @@ public class ManualLogicTest {
         in.shooterFault = "SHOOTER FAULT: test";
         step();
         assertFalse(m.volley());
-        assertFalse("LOCKED at once", out.blockerRetract);
+        assertEquals("feed 0 at once", 0, out.indexer + out.kicker, EPS);
+        run(ManualFeed.HOLD_CLOSE_MAX_S + 0.02);
+        assertFalse("LOCKED once still / within 0.15 s", out.blockerRetract);
         in.y = true;                                         // Y clears it (the OpMode resets the guard)
         step();
         in.y = false;
@@ -106,7 +108,7 @@ public class ManualLogicTest {
         assertEquals(ManualLogic.RPM_PRESETS[0], out.shooterRpm, EPS);
         in.rb = true;
         step();
-        assertTrue("11 Dec: the gate opens at once", out.blockerRetract);
+        assertTrue("11 Dec: the gate unlocks at once", out.blockerRetract);
         run(2.5);                                            // the flywheel does not turn (not connected)
         assertEquals("no feed below speed", 0, out.indexer, EPS);
         assertEquals(0, out.kicker, EPS);
@@ -120,9 +122,11 @@ public class ManualLogicTest {
         assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> SHOOTING: gate open, feeding"));
         in.rb = false;
         step();
-        assertFalse("release = gate LOCKED at once", out.blockerRetract);
-        assertEquals(0, out.kicker, EPS);
-        assertEquals(0, out.indexer, EPS);
+        assertEquals("release: feed 0 at once", 0, out.kicker + out.indexer, EPS);
+        assertTrue("the gate waits for a new still reading", out.blockerRetract);
+        assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> gate locking"));
+        step();
+        assertFalse("still (idxVel 0): LOCKED", out.blockerRetract);
         assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> gate LOCKED: RB released"));
         in.b = true;                                         // B: flywheel off + clear faults
         step();
@@ -159,11 +163,18 @@ public class ManualLogicTest {
         assertTrue("ready, but held", m.kickerReady());
         assertFalse(m.kickerOn());
         holdRb();
-        assertTrue("held at speed: open + feed + kicker at once",
-                out.blockerRetract && out.kicker > 0 && out.indexer > 0);
+        assertTrue("UNLOCK at once", out.blockerRetract);
+        assertEquals("review round 1: no feed onto the still-closing lock", 0, out.kicker + out.indexer, EPS);
+        double unlock = t - 0.02;
+        while (out.kicker == 0 && t < unlock + 0.5) {
+            step();
+        }
+        assertEquals("feed + kicker OPEN_DELAY_S after the unlock", ManualFeed.OPEN_DELAY_S, t - 0.02 - unlock, 1e-6);
+        assertTrue(out.blockerRetract && out.kicker > 0 && out.indexer > 0);
         in.rb = false;
         step();
         assertEquals("release: kicker off at once", 0, out.kicker, EPS);
+        run(0.2);
         assertFalse(out.blockerRetract);
         run(1.0);
         assertEquals(0, out.kicker, EPS);
@@ -229,9 +240,11 @@ public class ManualLogicTest {
         holdRb();
         run(0.3);
         assertEquals(ManualFeed.State.FEED, m.feed.state());
-        in.rb = false;                                       // 11 Dec: the release LOCKs at once, read failed or not
-        in.shooterReadFailed();
-        step();
+        in.rb = false;                                       // released while the shooter's hub read fails: still LOCKs
+        for (int i = 0; i < 10; i++) {
+            in.shooterReadFailed();
+            step();
+        }
         assertFalse(out.blockerRetract);
         in.idxValid = true;
         // the indexer's hub fails, the shooter's is healthy and reads 100 RPM after B: the RB store goes on
@@ -323,19 +336,38 @@ public class ManualLogicTest {
     }
 
     @Test
-    public void theReleaseLocksAtOnceEvenWithTheFeedStillMoving() {
+    public void theReleaseStopsTheFeedAtOnceAndLocksOnceStillOrAfter015s() {
         atSpeed();
         holdRb();
         run(0.3);
         assertEquals(ManualFeed.State.FEED, m.feed.state());
         in.idxVel = 300;                                     // the stack still coasting
         in.rb = false;
+        double rel = t;
         step();
-        assertFalse("11 Dec (as ShootRig): LOCK at once on release", out.blockerRetract);
-        assertEquals(ManualFeed.State.IDLE, m.feed.state());
-        assertEquals(0, out.indexer, EPS);
-        assertEquals(0, out.kicker, EPS);
+        assertEquals(0, out.indexer + out.kicker, EPS);
+        while (out.blockerRetract && t < rel + 1) {
+            step();
+            assertEquals(0, out.indexer + out.kicker, EPS);
+        }
+        assertEquals("moving: LOCK at HOLD_CLOSE_MAX_S", ManualFeed.HOLD_CLOSE_MAX_S, t - 0.02 - rel, 0.021);
         assertFalse(m.feed.closeCapped());
+        // again, the stack still after 0.06 s: LOCK on that reading
+        in.idxVel = 0;
+        run(0.4);
+        holdRb();
+        run(0.3);
+        in.idxVel = 300;
+        in.rb = false;
+        rel = t;
+        step();
+        step();
+        step();
+        assertTrue(out.blockerRetract);
+        in.idxVel = 20;                                      // one encoder count: still (< 45)
+        step();
+        assertFalse(out.blockerRetract);
+        assertEquals(0.06, t - 0.02 - rel, 1e-6);
         in.idxVel = 0;
     }
 
@@ -403,9 +435,9 @@ public class ManualLogicTest {
         step();
         in.b = false;
         assertFalse(m.volley());
-        assertFalse(out.blockerRetract);
         in.shooterRpm = 0;
         run(1.0);
+        assertFalse(out.blockerRetract);
         assertEquals("the SHOOT press, still held: no store", 0, out.indexer, EPS);
         in.rb = false;
         step();

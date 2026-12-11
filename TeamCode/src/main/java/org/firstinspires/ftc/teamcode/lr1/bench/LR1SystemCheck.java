@@ -11,6 +11,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
+import org.firstinspires.ftc.teamcode.lr1.logic.KickerGate;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
 
 import java.util.ArrayList;
@@ -27,6 +28,7 @@ import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
  *   D-pad UP / DOWN   previous / next device
  *   A (hold)          motor +power / kicker +power / servo position UP (slowly)
  *   B (hold)          motor -power / kicker -power / servo position DOWN
+ *   kicker            review round 1 (11 Dec): runs only with the gate OPEN - X on the kicker screen opens / locks it
  *   X                 servo to 0.5 (centre); turret: ZERO on the alignment mark   BACK  encoder zero (not the turret)
  *   scoop             moves only with LB + RB held as well (LB + RB + A / B / X)
  *   Y                 mark this device OK          RB    mark it WRONG (name / port / direction / encoder sign)
@@ -64,12 +66,14 @@ public class LR1SystemCheck extends LR1BenchBase {
         boolean wasRunning = false;
         String encVerdict = "";
         double servoPos = 0.5;
+        double gateOpenSince = Double.NaN, kickWant = 0;
         com.qualcomm.robotcore.util.ElapsedTime runTimer = new com.qualcomm.robotcore.util.ElapsedTime();
         while (opModeIsActive()) {
             hw.refresh();
             boolean down = gamepad1.dpadDownWasPressed(), up = gamepad1.dpadUpWasPressed();
             if (down || up) {
-                hw.stopAll();
+                hw.stopAll();                               // also LOCKs the gate
+                gateOpenSince = Double.NaN;
                 idx = (idx + (up ? items.size() - 1 : 1)) % items.size();
                 encVerdict = "";
                 wasRunning = false;
@@ -120,7 +124,20 @@ public class LR1SystemCheck extends LR1BenchBase {
                 }
                 wasRunning = running;
             } else if (name.equals(LR1Config.KICKER) && hw.kicker != null) {
-                hw.kicker.setPower(plus ? 0.5 : minus ? -0.5 : 0);
+                // review round 1 (11 Dec): the kicker only with the gate commanded OPEN (X on this screen toggles it):
+                // never against the LOCKED gate. UNLOCK written first, a LOCK only after the kicker is 0
+                if (gamepad1.xWasPressed() && hw.blocker != null) {
+                    if (Double.isNaN(gateOpenSince)) {
+                        hw.servoTo(hw.blocker, LR1Config.BLOCKER_RETRACT_POS);
+                        gateOpenSince = clock.seconds();
+                    } else {
+                        hw.kicker.setPower(0);
+                        hw.servoTo(hw.blocker, LR1Config.BLOCKER_BLOCK_POS);
+                        gateOpenSince = Double.NaN;
+                    }
+                }
+                kickWant = plus ? 0.5 : minus ? -0.5 : 0;
+                hw.kicker.setPower(KickerGate.power(clock.seconds(), kickWant, gateOpenSince));
             } else {
                 Servo s = hw.servoByName(name);
                 // the scoop swings 170 deg: it only moves while LB + RB are held too (LB + RB + A / B / X)
@@ -185,6 +202,11 @@ public class LR1SystemCheck extends LR1BenchBase {
                     telemetry.addLine(encVerdict);
                 } else if (name.equals(LR1Config.KICKER) && hw.kicker != null) {
                     telemetry.addData("Kicker", "power %.2f  %s", hw.kicker.getPower(), LR1Hardware.pwmState(hw.kicker));
+                    telemetry.addData("Gate (X)", hw.blocker == null ? "blocker NOT configured - kicker refused"
+                            : Double.isNaN(gateOpenSince) ? "LOCKED" : "OPEN");
+                    if (kickWant != 0 && hw.kicker.getPower() == 0) {
+                        telemetry.addLine("kicker held: open the gate (X on this screen) to run the kicker");
+                    }
                 } else if (hw.servoByName(name) != null) {
                     telemetry.addData("Servo", "position %.3f (= %.0f deg of 300)  %s", servoPos,
                             servoPos * LR1Config.SERVO_RANGE_DEG, LR1Hardware.pwmState(hw.servoByName(name)));

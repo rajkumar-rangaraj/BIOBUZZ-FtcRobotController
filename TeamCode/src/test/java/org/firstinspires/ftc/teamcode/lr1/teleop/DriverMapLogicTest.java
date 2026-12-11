@@ -978,7 +978,13 @@ public class DriverMapLogicTest {
         assertEquals(LR1Config.GATE_CLOSING_CAP_S, s.logic.closeCapS, EPS);
         assertTrue("locked after " + waited + " s", waited >= s.logic.closeCapS - 1e-9);
         assertTrue("locked after " + waited + " s", waited <= s.logic.closeCapS + 0.05);
-        assertTrue("the reason is shown", s.warning("CLOSING cap"));
+        assertTrue("the reason is shown", s.warning("GATE FORCED CLOSED (1.0 s cap) while the indexer read 300 t/s"));
+        s.run(3.0);
+        assertTrue("review round 1: still shown (and logged) until the gate opens again",
+                s.warning("GATE FORCED CLOSED") && s.logic.logTail()[6].toString().contains("GATE FORCED CLOSED"));
+        s.extra = i -> { };
+        assertTrue(s.aimAndOpen(6));
+        assertFalse("cleared by the next opening", s.warning("GATE FORCED CLOSED"));
     }
 
     /** 11 Dec: RB storing into the LOCKED gate on a packed stack whose encoder reads -20 / 0 / +20: it packs and rests */

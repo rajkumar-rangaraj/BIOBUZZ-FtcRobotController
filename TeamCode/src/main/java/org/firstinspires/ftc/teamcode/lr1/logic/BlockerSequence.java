@@ -46,9 +46,12 @@ public class BlockerSequence {
     private String fault = "", capNote = "";
 
     private String capWhy(double t) {
-        return String.format(java.util.Locale.US, "CLOSING cap %.1f s: BLOCKED although %s", closeCapS,
-                t - lastDipT < stillS ? "a flywheel dip was recent" : "the kicker / indexer read moving");
+        return String.format(java.util.Locale.US, "GATE FORCED CLOSED (%.1f s cap) while the indexer read %.0f t/s%s",
+                closeCapS, idxVelForLog, t - lastDipT < stillS ? " (flywheel dip recent)" : "");
     }
+
+    /** review round 1: the caller's latest indexer speed (t/s), only for the forced-close message (NaN = unknown) */
+    public double idxVelForLog = Double.NaN;
 
     /** why the last close was forced by the cap ("" = none since the last request) */
     public String capNote() {

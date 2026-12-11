@@ -214,7 +214,13 @@ public class LR1TeleOpManual extends LinearOpMode {
             shooter.setTargetRpm(out.shooterRpm);
             shooter.update(t, volts);
 
-            // ---------- feed FIRST (kicker, indexer), rollers, then the blocker LAST ----------
+            // ---------- review round 1 (11 Dec): an UNLOCK is written FIRST (before any feed power), a LOCK LAST (after
+            // the zero feed powers) - the brain also holds the feed 0 for ManualFeed.OPEN_DELAY_S after the unlock ----------
+            boolean unlockFirst = hw.blocker != null && out.blockerRetract;
+            if (unlockFirst) {
+                hw.blocker.setPosition(LR1Config.blockerPos(true));
+            }
+            // ---------- feed (kicker, indexer), rollers, then a LOCK last ----------
             if (hw.kicker != null) {
                 double kick = out.kicker;
                 if (LR1Config.BLOCKER_V17) {                // review G11: the proof-kick cutoff AT the write
@@ -229,8 +235,8 @@ public class LR1TeleOpManual extends LinearOpMode {
             indexer.set(t, out.indexer, out.readIndexerAmps);
             logic.feedWritten(clock.seconds());              // a close's still timers count from the real zero write
             rollers.set(t, out.rollers, out.readRollerAmps);
-            if (hw.blocker != null) {
-                hw.blocker.setPosition(LR1Config.blockerPos(out.blockerRetract));
+            if (hw.blocker != null && !unlockFirst) {
+                hw.blocker.setPosition(LR1Config.blockerPos(false));
             }
             blockerOpen = hw.blocker != null && out.blockerRetract;
             logic.blockerWritten(clock.seconds());           // the close settle counts from the real write

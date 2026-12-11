@@ -146,7 +146,14 @@ class SimRobot {
         if (!o.blockerRetract && retracted && (o.kicker != 0 || o.indexer > 0)) {
             violations.add(String.format("t=%.2f blocker closed while the feed runs", t));
         }
-        if (!o.blockerRetract && retracted) {
+        if (!o.blockerRetract && retracted && manualLockRule) {
+            // review round 1 (MANUAL hold-to-shoot): a LOCK on a moving stack (|v| >= 45) is allowed only from
+            // manualLockMaxS after the feed (kicker + indexer) commands went to 0 - never earlier
+            if (Math.abs(idxVel) >= manualStillTps && t - lastFeedCmdT < manualLockMaxS - 1e-9) {
+                violations.add(String.format("t=%.2f blocker locked on a moving stack (%.0f t/s) %.2f s after the feed"
+                        + " stopped", t, idxVel, t - lastFeedCmdT));
+            }
+        } else if (!o.blockerRetract && retracted) {
             // coast: the kicker has no feedback (its command must have been off for the still time and it must
             // have stopped), the indexer and the balls are real motion
             if (t - kickerOffT < BLOCK_STILL_S - 1e-9 || kickerMoving()) {
@@ -164,6 +171,13 @@ class SimRobot {
             kickerOffT = t;
         }
         retracted = o.blockerRetract;
+        if (manualLockRule && (o.kicker != 0 || o.indexer > 0)
+                && (!retracted || t - retractSince < manualOpenDelayS - 1e-9)) {
+            violations.add(String.format("t=%.2f feed before the gate had %.2f s to open", t, manualOpenDelayS));
+        }
+        if (o.kicker != 0 || o.indexer > 0) {
+            lastFeedCmdT = t;
+        }
         if (o.kicker != 0 && !ball1OnKicker && (!retracted || t - retractSince < LR1Config.BLOCKER_DWELL_S - 1e-9)) {
             violations.add(String.format("t=%.2f kicker before the blocker dwell", t));
         }
@@ -395,6 +409,12 @@ class SimRobot {
      * blocker closed (no "kicker before the dwell" violation)
      */
     boolean ball1OnKicker = false;
+    /**
+     * review round 1 (11 Dec), MANUAL hold-to-shoot rules instead of the 0.3 s coast rules: no LOCK on a stack moving
+     * >= manualStillTps within manualLockMaxS of the feed stop; no feed within manualOpenDelayS of the UNLOCK
+     */
+    boolean manualLockRule = false;
+    double manualLockMaxS = 0.15, manualStillTps = 45, manualOpenDelayS = 0.12, lastFeedCmdT = -1e9;
     /** the rollers' MotorGuard (default rules) and what it really sent last step */
     final MotorGuard rollerGuard = new MotorGuard();
     double rollerSent = 0;

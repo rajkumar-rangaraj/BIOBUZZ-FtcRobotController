@@ -257,6 +257,8 @@ public class DriverMapLogic implements TeleOpBrain {
             new org.firstinspires.ftc.teamcode.lr1.logic.CurrentStepDetector();
     private int tries = 0, shots = 0;
     private String gateFault = "", interlock, note = null;
+    /** review round 1: the last CLOSING-cap lock ("GATE FORCED CLOSED ... X t/s"), shown until the gate opens again */
+    private String forcedClose = null;
     private int loop = 0;
 
     public DriverMapLogic(FieldConstants.Alliance alliance, TeleOpConfig cfg, ShotTable table) {
@@ -1145,6 +1147,7 @@ public class DriverMapLogic implements TeleOpBrain {
                     enter(Gate.CLOSING, t);
                 } else if (t - gateT >= LR1Config.BLOCKER_DWELL_S) {
                     enter(Gate.OPEN, t);
+                    forcedClose = null;
                     packed = false;                         // a stack packed in storage may move now
                     idxStallSince = Double.NaN;
                     kickRunS = 0;
@@ -1211,10 +1214,12 @@ public class DriverMapLogic implements TeleOpBrain {
                     enter(gate == Gate.CLOSING ? Gate.CLOSED : Gate.FAULT, t);
                     closedT = t;
                 } else if (t - gateT >= closeCapS) {
-                    // 11 Dec: the cap - the gate always LOCKs in the end (kicker + indexer have been off all along)
-                    note(t, String.format(Locale.US, "CLOSING cap %.1f s: gate LOCKED although %s", closeCapS,
-                            t - lastDipT < closeStillS ? "a flywheel dip was recent"
-                                    : t - lastMoveT < closeStillS ? "the indexer read moving" : "no still readings"));
+                    // 11 Dec: the cap - the gate always LOCKs in the end (kicker + indexer have been 0 all along, so the
+                    // motion read is coast / encoder noise); review round 1: a clear fault on the screen + in the log
+                    forcedClose = String.format(Locale.US, "GATE FORCED CLOSED (%.1f s cap) while the indexer read %.0f"
+                            + " t/s%s - check E-IDX / a coasting stack", closeCapS, in.idxVel,
+                            t - lastDipT < closeStillS ? " (flywheel dip recent)" : "");
+                    note(t, forcedClose);
                     enter(gate == Gate.CLOSING ? Gate.CLOSED : Gate.FAULT, t);
                     closedT = t;
                 }
@@ -1888,8 +1893,12 @@ public class DriverMapLogic implements TeleOpBrain {
         if (!rollersCalibrated() && in.hasRollers) {
             w.add("ROLLERS NOT CALIBRATED - run LR1 Roller Calibrate");
         }
-        if (note != null && t - noteT < 2.0) {
+        boolean noteShown = note != null && t - noteT < 2.0;
+        if (noteShown) {
             w.add(note);
+        }
+        if (forcedClose != null && !(noteShown && forcedClose.equals(note))) {
+            w.add(forcedClose);                             // review round 1: stays until the gate opens again
         }
     }
 
@@ -2088,7 +2097,8 @@ public class DriverMapLogic implements TeleOpBrain {
     @Override
     public Object[] logTail() {
         return new Object[]{gate, stackMaybe ? 1 : 0, (aimMode ? "aim " : "- ") + cell, shots, lastDipT == lastT ? 1 : 0,
-                dips.baselineValid() ? 1 : 0, interlock == null ? (gateFault.isEmpty() ? "" : gateFault) : interlock};
+                dips.baselineValid() ? 1 : 0, (interlock == null ? (gateFault.isEmpty() ? "" : gateFault) : interlock)
+                + (forcedClose == null ? "" : " | " + forcedClose)};
     }
 
     @Override
