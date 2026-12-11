@@ -60,7 +60,7 @@ public class LR1BenchShootWeb extends LinearOpMode {
         ShootRig rig = null;
         try {
             while (opModeInInit()) {
-                tm.addLine("SHOOT TEST - after START the flywheel, collector, indexer and kicker run. Hands clear.");
+                tm.addLine("SHOOT TEST - after START the flywheel, collector and indexer run; the kicker only while RB / a volley. Hands clear.");
                 tm.addLine("HOLD RB (or UNLOCK true) = gate open + feed, release = lock.  FIRE +1 = timed volley.  ABORT: +1 or LB.  CLEAR JAM: +1 or X.  STOP = Driver Hub");
                 tm.addData("RPM", "%.0f   RUN %s", cfg.num("RPM", RPM), cfg.bool("RUN", RUN));
                 tm.addData("Not configured", hw.missingText());

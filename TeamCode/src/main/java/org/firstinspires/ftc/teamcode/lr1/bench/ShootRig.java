@@ -10,7 +10,7 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Shooter;
 
 /**
  * The shooting hardware for the two web tests (LR1 Shoot Test (web), LR1 Shot Table Builder (web)): flywheel at a
- * set RPM, collector + kicker on, indexer at a low HOLD power into the LOCKED gate until the stack is packed (still for
+ * set RPM, collector on (kicker only while RB / a volley), indexer at a low HOLD power into the LOCKED gate until the stack is packed (still for
  * {@link #PACKED_S}: then off, a new try every {@link #REPACK_S}); FIRE = one volley through {@link ShotWindow}. The
  * settings are read each loop from the OpMode's own dashboard group (same field names in both). Write order as MANUAL:
  * feed first, blocker last. Not an OpMode.
@@ -198,7 +198,9 @@ final class ShootRig {
         }
 
         // ---- feed FIRST, then the rollers, the blocker LAST ----
-        double kick = run && (noGate || held || window.kickerOn()) ? cfg.num("KICKER_POWER", LR1Config.KICKER_FEED_POWER) : 0;
+        double kick = run && (noGate || held || (window.gateOpen() && window.kickerOn())) ?   // 10 Dec: never while LOCKED
+                                                              // (it pushed the stack onto the lock); RB / volley only
+                cfg.num("KICKER_POWER", LR1Config.KICKER_FEED_POWER) : 0;
         double idx = !run ? 0 : held || window.feeding() ? cfg.num("INDEXER_FEED_POWER", 0.9)
                 : noGate ? (cfg.bool("FEED", false) && atSpeed ? cfg.num("INDEXER_FEED_POWER", 0.9) : 0)   // no gate:
                                                               // FEED true = feed non-stop at speed, else wait for FIRE
