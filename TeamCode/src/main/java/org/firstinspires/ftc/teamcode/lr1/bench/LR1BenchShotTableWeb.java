@@ -59,6 +59,8 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
     public static double RPM_TRIM = 0;
     /** turret follows the CELL (only with a turret zero) */
     public static boolean AIM_TURRET = false;
+    /** turret camera on the dashboard's Camera view (frames per second; 0 = off, read at INIT) */
+    public static double CAMERA_FPS = 5;
     public static double COLLECTOR_POWER = 0.8;
     public static double INDEXER_HOLD_POWER = 0.4;
     public static double INDEXER_FEED_POWER = 0.8;
@@ -122,9 +124,11 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
         try {
             loc = LocalizerProvider.create(hw, turret, alliance);
             HoldToConfirm zeroHold = new HoldToConfirm(1.0), poseHold = new HoldToConfirm(1.0);
+            cameraFps = cfg.num("CAMERA_FPS", CAMERA_FPS);
             while (opModeInInit()) {
                 hw.refresh();
                 loc.update();
+                startStream(loc, cameraFps);
                 double now = getRuntime();
                 if (zeroHold.update(now, gamepad1.x || gamepad2.x, !turret.zeroed() && Math.abs(turret.velDegS()) < 2)) {
                     turret.zeroOnMark(hw::refresh);
@@ -142,6 +146,7 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
                         PoseSession.valid() ? "set" : "NOT SET - HOLD A");
                 tm.addData("Localizer", loc.status());
                 tm.addData("File", fileStatus);
+                tm.addData("Camera", streamNote);
                 tm.addData("Not configured", hw.missingText());
                 tm.update();
             }
@@ -167,6 +172,13 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
                 interrupted |= turret.settleAndRemember(hw::refresh, 0.3);
                 if (interrupted) {
                     Thread.currentThread().interrupt();
+                }
+            }
+            if (streamOn) {
+                try {
+                    FtcDashboard.getInstance().stopCameraStream();
+                } catch (RuntimeException ignored) {
+                    // the dashboard is gone: nothing to stop
                 }
             }
             if (loc != null) {
@@ -196,6 +208,7 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
                 volts = hw.volts();
             }
             loc.update();
+            startStream(loc, cameraFps);                   // the camera may open only after START
             binIn = cfg.num("BIN_IN", BIN_IN);
             minFraction = cfg.num("MIN_MADE_FRACTION", MIN_MADE_FRACTION);
             FieldConstants.Cell cellSel = "REAR".equalsIgnoreCase(cfg.str("CELL", CELL).trim())
@@ -258,11 +271,43 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
                         cfg.integer("MADE", MADE), cfg.integer("SHOTS", SHOTS), cfg.str("NOTE", NOTE));
                 tm.addData("Last", lastSaved);
                 tm.addData("Spots", "%d saved  %s", book.size(), fileStatus);
+                tm.addData("Camera", streamNote);
                 List<ShotBook.Row> rows = book.table(binIn, minFraction, alliance.name(), cellSel.name());
                 tm.addData("Table", ShotBook.javaArrays(rows).replace('\n', ' '));
                 tm.addData("Battery", "%.1f V", volts);
                 tm.update();
             }
+        }
+    }
+
+    private boolean streamOn = false;
+    private double cameraFps = 0;
+    String streamNote = "camera stream off";
+
+    /** the turret camera's frames to the dashboard's Camera view, once the camera is open (INIT) */
+    private void startStream(LR1Localizer loc, double fps) {
+        if (streamOn || fps <= 0) {
+            return;
+        }
+        LR1Localizer l = loc instanceof org.firstinspires.ftc.teamcode.lr1.teleop.FallbackLocalizer
+                ? ((org.firstinspires.ftc.teamcode.lr1.teleop.FallbackLocalizer) loc).active() : loc;
+        org.firstinspires.ftc.teamcode.lr1.localization.TurretCamera cam =
+                l instanceof org.firstinspires.ftc.teamcode.lr1.localization.FusedLocalizer
+                        ? ((org.firstinspires.ftc.teamcode.lr1.localization.FusedLocalizer) l).camera() : null;
+        if (cam == null) {
+            streamNote = "no camera (Pinpoint only)";
+            return;
+        }
+        if (!cam.streaming()) {
+            streamNote = "camera " + cam.state();
+            return;
+        }
+        try {
+            FtcDashboard.getInstance().startCameraStream(cam.portal(), fps);
+            streamOn = true;
+            streamNote = String.format(Locale.US, "on the dashboard Camera view, %.0f fps", fps);
+        } catch (RuntimeException e) {
+            streamNote = "camera stream failed: " + e.getMessage();
         }
     }
 

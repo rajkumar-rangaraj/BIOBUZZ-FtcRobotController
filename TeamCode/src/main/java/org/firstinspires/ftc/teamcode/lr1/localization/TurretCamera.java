@@ -126,6 +126,11 @@ public class TurretCamera {
         }
     }
 
+    /** the camera's VisionPortal (a CameraStreamSource: the web tests show it on FTC Dashboard) */
+    public VisionPortal portal() {
+        return portal;
+    }
+
     public boolean streaming() {
         return portal.getCameraState() == VisionPortal.CameraState.STREAMING;
     }
