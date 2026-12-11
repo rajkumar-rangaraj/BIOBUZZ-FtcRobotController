@@ -34,56 +34,30 @@ public class ManualLogicTest {
     }
 
     @Test
-    public void aFaultEndsTheVolleyAndClearingItNeverResumesIt() {
-        in.x = true;
-        step();
-        in.x = false;
-        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+    public void aFaultEndsTheShotAndClearingItNeverResumesIt() {
+        atSpeed();
+        holdRb();
         run(0.3);
-        tapRb();
-        run(0.8);
         assertEquals(ManualFeed.State.FEED, m.feed.state());
         in.shooterFault = "SHOOTER FAULT: test";
         step();
         assertFalse(m.volley());
+        assertFalse("LOCKED at once", out.blockerRetract);
         in.y = true;                                         // Y clears it (the OpMode resets the guard)
         step();
         in.y = false;
         in.shooterFault = null;
-        for (int i = 0; i < 150; i++) {
+        for (int i = 0; i < 150; i++) {                      // RB still held
             step();
-            assertFalse("no resume without a fresh RB tap", m.volley());
+            assertFalse("no resume without a fresh RB press", m.volley());
             assertEquals(0, out.indexer, EPS);
+            assertFalse(out.blockerRetract);
         }
         assertEquals(ManualFeed.State.IDLE, m.feed.state());
-        assertFalse(out.blockerRetract);
-        tapRb();
+        holdRb();
         assertTrue(m.volley());
-    }
-
-    @Test
-    public void guardOffRetryTimeIsNotCreditedToTheNoBallFallback() {
-        in.x = true;
-        step();
-        in.x = false;
-        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
-        run(0.3);
-        tapRb();
-        while (m.feed.state() != ManualFeed.State.FEED) {
-            step();
-        }
-        double sentS = 0;
-        for (int i = 0; m.volley() && i < 400; i++) {
-            // 0.5 s fed, then the guard is OFF / retrying for 1.0 s (sends 0, no latched JAM), then fed again
-            sentOverride = i >= 25 && i < 75 ? 0.0 : null;
-            boolean sending = out.indexer > 0 && sentOverride == null;
-            step();
-            if (sending && m.volley()) {
-                sentS += 0.02;
-            }
-        }
-        assertTrue(m.volleyEnd(), m.volleyEnd().startsWith("STACK EMPTY"));
-        assertEquals("1.5 s of power really sent", ManualLogic.NO_DIP_FEED_S, sentS, 0.041);
+        assertTrue(out.blockerRetract);
+        in.rb = false;
     }
 
     private void run(double s) {
@@ -99,6 +73,14 @@ public class ManualLogicTest {
         in.rb = true;
         step();
         in.rb = false;
+    }
+
+    /** RB released (if held), then pressed and left HELD (11 Dec: hold-to-shoot) */
+    private void holdRb() {
+        in.rb = false;
+        step();
+        in.rb = true;
+        step();
     }
 
     @Test
@@ -117,29 +99,35 @@ public class ManualLogicTest {
     }
 
     @Test
-    public void rbStoresUntilTheFlywheelIsAtSpeedThenShootsAndADeadShooterIsNamed() {
+    public void rbHeldWithTheFlywheelOnOpensAtOnceFeedsAtSpeedAndADeadShooterIsNamed() {
         in.x = true;
         step();
         in.x = false;
         assertEquals(ManualLogic.RPM_PRESETS[0], out.shooterRpm, EPS);
         in.rb = true;
+        step();
+        assertTrue("11 Dec: the gate opens at once", out.blockerRetract);
         run(2.5);                                            // the flywheel does not turn (not connected)
-        assertEquals("a SHOOT press never stores (review round 2)", 0, out.indexer, EPS);
-        assertEquals(ManualFeed.State.IDLE, m.feed.state());
+        assertEquals("no feed below speed", 0, out.indexer, EPS);
+        assertEquals(0, out.kicker, EPS);
+        assertTrue(out.blockerRetract);
         assertTrue(m.lastButton(), m.lastButton().contains("shooter not connected?"));
-        in.shooterRpm = ManualLogic.RPM_PRESETS[0];          // at speed: SHOOT ALL starts (RB held = a tap)
-        run(0.3);                                            // the speed settles (0.15 s), then the back-off
-        assertTrue(out.indexer < 0 || out.blockerRetract);   // back-off, then the blocker opens
-        run(0.6);
+        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        run(0.3);                                            // the speed settles (0.15 s): feed 0.9 + kicker
         assertEquals(ManualFeed.State.FEED, m.feed.state());
-        assertTrue(out.kicker > 0 && out.indexer > 0 && out.blockerRetract);
-        assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> SHOOT ALL: feeding"));
+        assertTrue(out.kicker > 0 && out.blockerRetract);
+        assertEquals(0.9, out.indexer, EPS);
+        assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> SHOOTING: gate open, feeding"));
         in.rb = false;
+        step();
+        assertFalse("release = gate LOCKED at once", out.blockerRetract);
+        assertEquals(0, out.kicker, EPS);
+        assertEquals(0, out.indexer, EPS);
+        assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> gate LOCKED: RB released"));
         in.b = true;                                         // B: flywheel off + clear faults
         step();
         assertEquals(0, out.shooterRpm, EPS);
         assertTrue(out.clearFaults);
-        assertEquals(0, out.kicker, EPS);
     }
 
     @Test
@@ -154,122 +142,31 @@ public class ManualLogicTest {
         }
         assertFalse(m.volley());
         assertEquals(ManualFeed.State.IDLE, m.feed.state());
-        assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> indexer IN (store) - X = flywheel ON, then tap RB"));
+        assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> indexer IN (store) - X = flywheel ON, then HOLD RB"));
     }
 
     @Test
-    public void theKickerRunsByItselfOnlyAtSpeedAndStopsInADipOrADrop() {
-        in.x = true;
-        step();
-        in.x = false;
-        double target = ManualLogic.RPM_PRESETS[0];
-        in.shooterRpm = 0.9 * target;
-        run(1.0);
-        assertEquals("below speed", 0, out.kicker, EPS);
-        in.shooterRpm = target;
-        step();
-        assertEquals("never before the speed has settled", 0, out.kicker, EPS);
-        run(0.3);
-        assertTrue("by itself, no button", out.kicker > 0);
-        assertFalse(out.blockerRetract);
-        assertEquals(0, out.indexer, EPS);
-        in.shooterRpm = 0.93 * target;                       // a drop out of the band
-        step();
-        assertEquals(0, out.kicker, EPS);
-        in.shooterRpm = target;
-        run(0.3);
-        assertTrue("resumes", out.kicker > 0);
-        in.a = true;                                         // scoop swing: kicker off
-        step();
-        in.a = false;
-        assertEquals(0, out.kicker, EPS);
-        run(0.2);
-        assertEquals(0, out.kicker, EPS);
-    }
-
-    @Test
-    public void rbTapRunsTheVolleyByItselfUntilNoBallComesThenCloses() {
+    public void theKickerStaysOffWhileLockedAndRunsOnlyWhileTheFeedShoots() {
         in.x = true;
         step();
         in.x = false;
         in.shooterRpm = ManualLogic.RPM_PRESETS[0];
-        run(0.3);
-        tapRb();
-        assertTrue(m.volley());
-        assertTrue(m.lastButton(), m.lastButton().contains("RB again / B = stop"));
-        run(1.0);
-        assertEquals("feeds with nothing held", ManualFeed.State.FEED, m.feed.state());
-        assertTrue(out.indexer > 0 && out.kicker > 0 && out.blockerRetract);
-        // no encoder, no dip: STACK EMPTY after NO_DIP_FEED_S of feeding, then the blocker closes
-        assertTrue(runUntilIdle(4));
-        assertFalse(m.volley());
-        assertTrue(m.volleyEnd(), m.volleyEnd().startsWith("STACK EMPTY"));
+        for (int i = 0; i < 50; i++) {                       // 11 Dec: at speed, gate LOCKED = kicker OFF
+            step();
+            assertFalse(out.blockerRetract);
+            assertEquals("never while the gate is locked", 0, out.kicker, EPS);
+        }
+        assertTrue("ready, but held", m.kickerReady());
+        assertFalse(m.kickerOn());
+        holdRb();
+        assertTrue("held at speed: open + feed + kicker at once",
+                out.blockerRetract && out.kicker > 0 && out.indexer > 0);
+        in.rb = false;
+        step();
+        assertEquals("release: kicker off at once", 0, out.kicker, EPS);
         assertFalse(out.blockerRetract);
-        assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> SHOOT ALL ended: STACK EMPTY"));
-    }
-
-    @Test
-    public void theVolleyEndsByIndexerTravelWithTheEncoder() {
-        in.x = true;
-        step();
-        in.x = false;
-        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
-        in.idxTicks = 0;
-        run(0.3);
-        tapRb();
-        double start = t;
-        while (m.volley() && t - start < 4) {
-            if (out.indexer > 0) {
-                in.idxTicks += 40;                           // the indexer moves, no ball leaves
-            }
-            step();
-        }
-        assertEquals("STACK EMPTY", m.volleyEnd());
-        assertTrue("well before the no-dip timeout", t - start < 0.7 + ManualLogic.NO_DIP_FEED_S);
-    }
-
-    @Test
-    public void aVolleyPausedBelowSpeedEndsAtTheHardCapAndBStopsOne() {
-        in.x = true;
-        step();
-        in.x = false;
-        double target = ManualLogic.RPM_PRESETS[0];
-        in.shooterRpm = target;
-        run(0.3);
-        tapRb();
-        run(0.8);
-        assertEquals(ManualFeed.State.FEED, m.feed.state());
-        in.shooterRpm = 0.8 * target;                        // below the non-stop hold floor: the feed pauses
         run(1.0);
-        assertEquals(0, out.indexer, EPS);
         assertEquals(0, out.kicker, EPS);
-        assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> SHOOT ALL paused: flywheel"));
-        assertTrue(runUntilIdle(ManualLogic.VOLLEY_MAX_S));
-        assertTrue(m.volleyEnd(), m.volleyEnd().startsWith("max time"));
-        // B stops a running one
-        in.shooterRpm = target;
-        run(0.5);
-        tapRb();
-        run(0.8);
-        assertTrue(m.feed.state() != ManualFeed.State.IDLE);
-        in.b = true;
-        step();
-        in.b = false;
-        assertFalse(m.volley());
-        assertEquals(0, out.kicker, EPS);
-        assertEquals(0, out.indexer, EPS);
-        assertTrue(runUntilIdle(1));
-        assertEquals("stopped by B", m.volleyEnd());
-    }
-
-    private boolean runUntilIdle(double maxS) {
-        for (int i = 0; i < Math.round(maxS / 0.02) + 5; i++) {
-            step();
-            if (!m.volley() && m.feed.state() == ManualFeed.State.IDLE) {
-                return true;
-            }
-        }
-        return false;
     }
 
     @Test
@@ -291,7 +188,7 @@ public class ManualLogicTest {
         step();
         assertEquals(0, out.indexer, EPS);
         assertFalse(m.volley());
-        tapRb();                                             // a fresh press with the flywheel on = SHOOT ALL
+        tapRb();                                             // a fresh press with the flywheel on = SHOOT
         assertTrue(m.volley());
     }
 
@@ -326,30 +223,17 @@ public class ManualLogicTest {
         assertFalse(out.blockerRetract);
     }
 
-    /** one loop whose motor writes really go out {@code writeDelay} s after the loop start (as the OpMode reports) */
-    private void stepWritten(double writeDelay) {
-        double t0 = t;
-        step();
-        m.feedWritten(t0 + writeDelay);
-    }
-
     @Test
     public void reviewOnlyTheFailedHubsSamplesAreInvalid() {
-        // the shooter's hub read fails every loop, the indexer's hub is healthy: the gate still closes on time
         atSpeed();
-        tapRb();
-        run(0.8);
+        holdRb();
+        run(0.3);
         assertEquals(ManualFeed.State.FEED, m.feed.state());
-        in.idxVel = 0;
-        tapRb();                                             // stop, the feed is still
-        double stop = t;
-        while (out.blockerRetract && t - stop < 0.6) {
-            in.idxValid = true;
-            in.shooterReadFailed();
-            step();
-        }
-        assertFalse("the healthy indexer hub's still samples close the gate", out.blockerRetract);
-        assertTrue(t - stop < 0.45);
+        in.rb = false;                                       // 11 Dec: the release LOCKs at once, read failed or not
+        in.shooterReadFailed();
+        step();
+        assertFalse(out.blockerRetract);
+        in.idxValid = true;
         // the indexer's hub fails, the shooter's is healthy and reads 100 RPM after B: the RB store goes on
         in.b = true;
         step();
@@ -391,36 +275,11 @@ public class ManualLogicTest {
     }
 
     @Test
-    public void reviewAFailedBulkReadRestartsTheGateStillWindow() {
-        atSpeed();
-        tapRb();
-        run(0.8);
-        assertEquals(ManualFeed.State.FEED, m.feed.state());
-        in.idxVel = 300;
-        tapRb();                                             // RB again: stop, the feed still moving
-        run(0.1);
-        in.idxVel = 0;                                       // still ...
-        run(0.2);
-        in.bulkReadFailed();                                 // ... one failed read (placeholder zeros) ...
-        step();
-        in.idxValid = true;
-        in.idxVel = 0;
-        in.idxTicks = Double.NaN;
-        double firstValid = t;                               // ... the window restarts at the next valid sample
-        while (t - firstValid < 0.29) {
-            step();
-            assertTrue("no LOCK before 0.3 s of VALID still samples", out.blockerRetract);
-        }
-        run(0.04);
-        assertFalse(out.blockerRetract);
-    }
-
-    @Test
     public void reviewRbPressedUnderLbThenLbReleasedNeverStoresIntoTheLockedGate() {
         atSpeed();
         in.lb = true;
         step();
-        in.rb = true;                                        // RB pressed while LB is held: no volley starts
+        in.rb = true;                                        // RB pressed while LB is held: no shot starts
         step();
         assertFalse(m.volley());
         in.lb = false;                                       // LB released, RB still held
@@ -430,20 +289,23 @@ public class ManualLogicTest {
             assertEquals("no 0.4 store into the locked gate at speed", 0, out.indexer, EPS);
         }
         assertTrue(m.lastButton(), m.lastButton().contains("no store with the flywheel ON"));
-        tapRb();                                             // a real tap: the volley opens the gate first
-        assertTrue(m.volley());
-        for (int i = 0; i < 40 && !out.blockerRetract; i++) {
-            assertTrue("no forward feed before the gate opens", out.indexer <= 0);
+        in.rb = false;
+        step();
+        in.rb = true;                                        // a fresh press: shoots - the gate opens with the feed
+        for (int i = 0; i < 20; i++) {
             step();
+            assertTrue(m.volley());
+            assertTrue("the gate is open whenever the indexer feeds", out.indexer <= 0 || out.blockerRetract);
         }
-        assertTrue(out.blockerRetract);
+        assertTrue(out.blockerRetract && out.indexer > 0);
+        in.rb = false;
     }
 
     @Test
-    public void reviewLbPausesTheVolleysKickerToo() {
+    public void reviewLbPausesTheShotsKickerToo() {
         atSpeed();
-        tapRb();
-        run(0.8);
+        holdRb();
+        run(0.3);
         assertEquals(ManualFeed.State.FEED, m.feed.state());
         assertTrue(out.kicker > 0 && out.indexer > 0);
         in.lb = true;
@@ -451,245 +313,105 @@ public class ManualLogicTest {
             step();
             assertEquals("indexer paused", 0, out.indexer, EPS);
             assertEquals("kicker paused: no launch", 0, out.kicker, EPS);
+            assertTrue("the gate stays open", out.blockerRetract);
         }
+        assertTrue(m.lastButton(), m.lastButton().contains("paused by LB"));
         in.lb = false;
         run(0.3);
         assertTrue("resumes at speed", out.kicker > 0 && out.indexer > 0);
+        in.rb = false;
     }
 
     @Test
-    public void reviewRbStopWithAFeedThatKeepsMovingLocksAtTheOneSecondCap() {
+    public void theReleaseLocksAtOnceEvenWithTheFeedStillMoving() {
         atSpeed();
-        tapRb();
-        run(0.8);
+        holdRb();
+        run(0.3);
         assertEquals(ManualFeed.State.FEED, m.feed.state());
-        in.idxVel = 300;                                     // the feed keeps moving (coasting stack / noisy encoder)
-        tapRb();                                             // RB again = stop
-        assertFalse(m.volley());
-        double stop = t - 0.02;
-        while (out.blockerRetract && t - stop < 2) {
-            step();
-            assertEquals(0, out.indexer, EPS);
-            assertEquals(0, out.kicker, EPS);
-        }
-        assertFalse("11 Dec: LOCKED by the cap", out.blockerRetract);
-        assertEquals(LR1Config.GATE_CLOSING_CAP_S, t - 0.02 - stop, 0.05);
+        in.idxVel = 300;                                     // the stack still coasting
+        in.rb = false;
+        step();
+        assertFalse("11 Dec (as ShootRig): LOCK at once on release", out.blockerRetract);
         assertEquals(ManualFeed.State.IDLE, m.feed.state());
-        assertTrue(out.warnings.toString(), out.warnings.toString().contains("GATE LOCKED BY THE 1 s CAP"));
-        in.idxVel = 0;
-    }
-
-    /** 11 Dec: a parked indexer reads -20 / 0 / +20 - that is still (45 t/s): the gate locks 0.3 s after the stop */
-    @Test
-    public void aParkedEncoderReadingPlusMinus20LocksTheGateOnTime() {
-        atSpeed();
-        tapRb();
-        run(0.8);
-        assertEquals(ManualFeed.State.FEED, m.feed.state());
-        double[] noise = {-20, 0, 20};
-        in.idxVel = noise[0];
-        tapRb();                                             // RB again = stop
-        double stop = t - 0.02;
-        for (int i = 1; out.blockerRetract && t - stop < 2; i++) {
-            in.idxVel = noise[i % 3];
-            step();
-        }
-        assertFalse(out.blockerRetract);
-        assertTrue("locked after " + (t - 0.02 - stop) + " s", t - 0.02 - stop <= ManualFeed.CLOSE_S + 0.05);
+        assertEquals(0, out.indexer, EPS);
+        assertEquals(0, out.kicker, EPS);
         assertFalse(m.feed.closeCapped());
         in.idxVel = 0;
     }
 
+    /** 11 Dec: RB store on a packed stack whose encoder reads -20 / 0 / +20 (45 t/s still test): packs and rests */
     @Test
-    public void aVolleyWaitingForSpeedEndsAtItsAbsoluteDeadline() {
-        in.x = true;
-        step();
-        in.x = false;
-        in.shooterRpm = 0.5 * ManualLogic.RPM_PRESETS[0];    // never at speed
-        tapRb();
-        assertTrue(m.volley());
-        double t0 = t - 0.02;                                // the press loop
-        while (m.volley() && t - t0 < ManualLogic.VOLLEY_MAX_S + 1) {
+    public void aStoreOnAPackedStackWithAPlusMinus20EncoderRests() {
+        double[] noise = {-20, 0, 20};
+        in.rb = true;
+        boolean rested = false;
+        int i = 0;
+        for (; i < 15 && !rested; i++) {                     // within 0.3 s (MotorGuard's stall time)
+            in.idxVel = noise[i % 3];
             step();
-            assertEquals(ManualFeed.State.IDLE, m.feed.state());
+            rested = i > 0 && out.indexer == 0 && m.packed();
         }
-        assertFalse(m.volley());
-        assertEquals(ManualLogic.VOLLEY_MAX_S, t - 0.02 - t0, 0.03);
-        assertTrue(m.volleyEnd(), m.volleyEnd().startsWith("max time"));
+        assertTrue("packed after " + i + " loops", rested);
+        in.rb = false;
+        in.idxVel = 0;
     }
 
     @Test
-    public void afterADipTheKickerWaitsForAFullStretchAtSpeed() {
+    public void theFeedStartsAfterAFullStretchAtSpeedThenRunsThroughDipsAndPausesBelow85Percent() {
         in.x = true;
         step();
         in.x = false;
         double target = ManualLogic.RPM_PRESETS[0];
         in.shooterRpm = target;
-        run(0.4);
-        assertTrue(out.kicker > 0);
-        in.shooterRpm = 0.955 * target;                      // a ball: a 4.5 % dip, still above 95 %
+        in.rb = true;
         step();
-        step();
-        assertEquals("dip seen", 1, m.shots());
-        assertEquals(0, out.kicker, EPS);
-        in.shooterRpm = target;                              // back at once: one good sample is not enough
-        double back = t;
-        while (t - back < ManualLogic.IN_BAND_S - 0.02 - EPS) {
-            step();
-            assertEquals("waits " + (t - back), 0, out.kicker, EPS);
-        }
-        run(0.1);
-        assertTrue(out.kicker > 0);
-        in.r3 = true;                                        // a new preset restarts the stretch
-        step();
-        in.r3 = false;
-        in.shooterRpm = ManualLogic.RPM_PRESETS[1];
-        assertEquals(0, out.kicker, EPS);
-    }
-
-    @Test
-    public void withAnAdvancingEncoderOnlyTheDistanceEndsTheVolley() {
-        in.x = true;
-        step();
-        in.x = false;
-        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
-        in.idxTicks = 0;
+        assertTrue(out.blockerRetract);
+        assertEquals("never before the speed has settled", 0, out.kicker, EPS);
         run(0.3);
-        tapRb();
-        double feedS = 0;
-        while (m.volley() && feedS < 5) {
-            if (out.indexer > 0) {
-                in.idxTicks += 9;                            // 450 ticks/s forward, no ball
-                feedS += 0.02;
-            }
+        assertTrue(out.kicker > 0 && out.indexer > 0);
+        in.shooterRpm = 0.93 * target;                       // a ball's dip: non-stop through it (above 85 %)
+        for (int i = 0; i < 5; i++) {
             step();
+            assertTrue("non-stop through a dip", out.kicker > 0 && out.indexer > 0);
         }
-        assertEquals("STACK EMPTY", m.volleyEnd());
-        assertTrue("not the 1.5 s fallback: " + feedS, feedS > ManualLogic.NO_DIP_FEED_S + 0.5);
-        assertTrue(feedS >= m.emptyTravelTicks() / 450 - 0.05);
+        in.shooterRpm = 0.8 * target;                        // a sag below 85 %: pause, the gate stays open
+        step();
+        assertEquals(0, out.indexer, EPS);
+        assertEquals(0, out.kicker, EPS);
+        assertTrue(out.blockerRetract);
+        in.shooterRpm = 0.88 * target;                       // still below the 90 % resume
+        run(0.1);
+        assertEquals(0, out.indexer, EPS);
+        in.shooterRpm = 0.91 * target;
+        step();
+        assertTrue("resumes at 90 %", out.kicker > 0 && out.indexer > 0);
+        in.rb = false;
     }
 
     @Test
-    public void aShootPressNeverStoresEvenAfterItsDeadline() {
+    public void aShootPressNeverStoresEvenAfterBEndedIt() {
         in.x = true;
         step();
         in.x = false;
-        in.shooterRpm = 0.5 * ManualLogic.RPM_PRESETS[0];    // never at speed: the volley waits
+        in.shooterRpm = 0.5 * ManualLogic.RPM_PRESETS[0];    // never at speed: the gate is open, nothing feeds
         in.rb = true;                                        // a SHOOT press, held
         step();
         assertTrue(m.volley());
-        while (m.volley()) {
-            step();
-            assertEquals("waiting: no store", 0, out.indexer, EPS);
-        }
         run(1.0);
-        assertEquals("timed out, still held: no store", 0, out.indexer, EPS);
-        in.rb = false;
-        in.b = true;                                         // flywheel off
+        assertEquals("waiting: no store, no feed", 0, out.indexer, EPS);
+        in.b = true;                                         // flywheel off: the shot ends, RB still held
         step();
         in.b = false;
+        assertFalse(m.volley());
+        assertFalse(out.blockerRetract);
+        in.shooterRpm = 0;
+        run(1.0);
+        assertEquals("the SHOOT press, still held: no store", 0, out.indexer, EPS);
+        in.rb = false;
         step();
-        in.shooterRpm = 0;                                   // spun down (review: store needs < STORE_MAX_RPM)
         in.rb = true;                                        // a fresh press with the flywheel off = store
         step();
         assertEquals(ManualLogic.PACK_POWER, out.indexer, EPS);
-    }
-
-    @Test
-    public void repeatedEncoderSamplesBetweenAdvancesDoNotTripTheFallback() {
-        in.x = true;
-        step();
-        in.x = false;
-        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
-        in.idxTicks = 0;
-        run(0.3);
-        tapRb();
-        int feedLoops = 0;
-        while (m.volley() && feedLoops < 400) {
-            if (out.indexer > 0 && ++feedLoops % 3 == 0) {
-                in.idxTicks += 18;                           // a new reading every 60 ms, repeated in between
-            }
-            step();
-        }
-        assertEquals("STACK EMPTY", m.volleyEnd());
-        assertTrue("ended by the distance: " + in.idxTicks, in.idxTicks >= m.emptyTravelTicks() - 18);
-    }
-
-    /** one loop at an explicit time (unequal loop intervals) */
-    private void stepAt(double tt) {
-        t = tt;
-        step();
-    }
-
-    @Test
-    public void theNoBallFallbackCountsOnlyFromTheRealForwardWrite() {
-        double tt = 0.02;
-        in.x = true;
-        stepAt(tt);
-        in.x = false;
-        in.shooterRpm = ManualLogic.RPM_PRESETS[0];
-        for (int i = 0; i < 20; i++) {
-            stepAt(tt += 0.02);
-        }
-        in.rb = true;
-        stepAt(tt += 0.02);
-        in.rb = false;
-        while (m.feed.state() != ManualFeed.State.FEED) {
-            stepAt(tt += 0.02);
-        }
-        // each feed loop's forward write goes out 40 ms late; LB pauses it 50 ms after the loop: 10 ms of real power
-        while (m.volley() && tt < 20) {
-            in.lb = false;
-            stepAt(tt);
-            m.feedWritten(tt + 0.04);
-            in.lb = true;
-            stepAt(tt += 0.05);
-            m.feedWritten(tt);
-            tt += 0.01;
-        }
-        assertTrue(m.volleyEnd(), m.volleyEnd().startsWith("max time"));
-    }
-
-    @Test
-    public void theNoBallFallbackCreditsOnlyIntervalsThatRanUnderForwardPower() {
-        for (boolean shortFeeds : new boolean[]{true, false}) {
-            ManualLogicTest h = new ManualLogicTest();
-            ManualLogic ml = h.m;
-            double tt = 0.02;
-            h.in.x = true;
-            h.stepAt(tt);
-            h.in.x = false;
-            h.in.shooterRpm = ManualLogic.RPM_PRESETS[0];
-            for (int i = 0; i < 20; i++) {
-                h.stepAt(tt += 0.02);
-            }
-            h.in.rb = true;
-            h.stepAt(tt += 0.02);
-            h.in.rb = false;
-            while (ml.feed.state() != ManualFeed.State.FEED) {
-                h.stepAt(tt += 0.02);
-            }
-            // feed for `on` s, pause (LB) for `off` s, alternating; no encoder, no dip
-            double on = shortFeeds ? 0.01 : 0.05, off = shortFeeds ? 0.05 : 0.01, fedS = 0;
-            while (ml.volley() && tt < 20) {
-                h.in.lb = false;
-                h.stepAt(tt);
-                boolean feeding = h.out.indexer > 0;
-                h.in.lb = true;
-                h.stepAt(tt += on);
-                if (feeding) {
-                    fedS += on;
-                }
-                tt += off;
-            }
-            String end = ml.volleyEnd();
-            if (shortFeeds) {
-                assertTrue(end + " after " + fedS + " s of forward power", end.startsWith("max time"));
-            } else {
-                assertTrue(end, end.startsWith("STACK EMPTY"));
-                assertEquals("1.5 s of forward power", ManualLogic.NO_DIP_FEED_S, fedS, on + 1e-6);
-            }
-        }
     }
 
     @Test
@@ -777,7 +499,7 @@ public class ManualLogicTest {
         in.rb = true;
         run(1.0);
         assertEquals(ManualFeed.State.FEED, m.feed.state());
-        tapRb();                                             // 7 Dec: RB again = stop SHOOT ALL
+        in.rb = false;                                       // 11 Dec: release = LOCK at once
         in.lb = true;                                        // LB held through the close
         double closeT = Double.NaN;
         for (int i = 0; i < 60; i++) {
@@ -823,13 +545,13 @@ public class ManualLogicTest {
         in.rb = true;
         run(1.0);
         assertEquals(ManualFeed.State.FEED, m.feed.state());
-        tapRb();                                             // stop SHOOT ALL
+        in.rb = false;                                       // release = LOCK
         for (int i = 0; i < 40 && out.blockerRetract; i++) {
             step();
         }
         assertFalse("close commanded", out.blockerRetract);
         double closeT = t - 0.02;
-        in.rb = true;                                        // re-pressed 20 ms after the close: a new SHOOT ALL
+        in.rb = true;                                        // re-pressed 20 ms after the close: a new shot
         while (t - closeT < ManualFeed.CLOSE_S - 0.02 - EPS) {
             step();
             assertEquals(ManualFeed.State.IDLE, m.feed.state());
@@ -848,7 +570,7 @@ public class ManualLogicTest {
         in.shooterRpm = ManualLogic.RPM_PRESETS[0];
         in.rb = true;
         run(1.0);
-        tapRb();
+        in.rb = false;
         for (int i = 0; i < 40 && out.blockerRetract; i++) {
             step();
         }
@@ -1112,7 +834,10 @@ public class ManualLogicTest {
         in.shooterRpm = 0.96 * ManualLogic.RPM_PRESETS[0];   // 96 %: was "at speed" with the old one-sided 95 % rule
         run(0.5);
         assertFalse(m.atSpeed());
-        assertEquals(0, out.kicker, EPS);
+        in.rb = true;
+        run(0.3);
+        assertTrue("shooting: the gate is open", out.blockerRetract);
+        assertEquals("not at speed: no kicker", 0, out.kicker, EPS);
         in.shooterRpm = ManualLogic.RPM_PRESETS[0];
         run(0.5);
         assertTrue(m.atSpeed());
@@ -1122,12 +847,11 @@ public class ManualLogicTest {
         step();
         assertFalse(m.atSpeed());
         in.shooterRpm = ManualLogic.RPM_PRESETS[0];
+        in.rb = false;                                       // released: LOCKED, kicker off though ready
         run(0.5);
-        in.a = true;                                         // scoop swings: kicker held off though ready
-        step();
-        in.a = false;
         assertEquals(0, out.kicker, EPS);
         assertFalse("shows the real command", m.kickerOn());
+        assertTrue(m.kickerReady());
     }
 
     @Test

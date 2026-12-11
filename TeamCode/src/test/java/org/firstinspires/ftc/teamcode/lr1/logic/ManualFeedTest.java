@@ -210,6 +210,30 @@ public class ManualFeedTest {
         assertTrue(f.blockerRetract);
     }
 
+    /** 11 Dec hold-to-shoot (as ShootRig): held = open + feed 0.9 + kicker at once; released = LOCK at once */
+    @Test
+    public void holdToShootOpensAndFeedsAtOnceAndLocksAtOnceOnRelease() {
+        ManualFeed f = new ManualFeed();
+        f.holdToShoot = true;
+        f.update(0.0, false, true);
+        assertEquals(ManualFeed.State.IDLE, f.state());
+        assertFalse(f.blockerRetract);
+        f.update(0.02, true, true, true);
+        assertEquals("no back-off, no dwell", ManualFeed.State.FEED, f.state());
+        assertTrue(f.blockerRetract);
+        assertEquals(0.9, f.indexer, E);
+        assertEquals(1.0, f.kicker, E);
+        f.update(0.04, true, false, true);
+        assertEquals("flywheel not ok: paused, gate stays open", 0.0, f.indexer + f.kicker, E);
+        assertTrue(f.blockerRetract);
+        f.update(0.06, false, true, true);                   // released with the feed still moving
+        assertEquals("no CLOSING: LOCK at once", ManualFeed.State.IDLE, f.state());
+        assertFalse(f.blockerRetract);
+        assertEquals(0.0, f.indexer + f.kicker, E);
+        f.update(0.08, true, true, false);
+        assertEquals(ManualFeed.State.FEED, f.state());
+    }
+
     @Test
     public void abortClosesEverythingAtOnce() {
         ManualFeed f = feeding();

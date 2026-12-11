@@ -6,15 +6,22 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  * Backup (manual) TeleOp feed sequence: SHOOT -> indexer backs off the stack -> blocker RETRACT -> dwell ->
  * indexer feeds while the flywheel is up to speed. SHOOT off -> feed stops at once, the blocker closes once
  * kicker and indexer have been still for {@link #CLOSE_S}. No ball counting, no aim / pose checks. Pure Java.
- * 7 Dec: ManualLogic latches SHOOT for a whole volley (RB tap = SHOOT ALL) and owns the kicker (it runs whenever the
- * flywheel is at speed, never in CLOSING); {@link #kicker} is only this sequence's own view.
+ * 11 Dec: {@link #holdToShoot} (MANUAL uses it, as the ShootRig the team tested 10 Dec): SHOOT held = gate OPEN and
+ * FEED at once (no back-off, no dwell); released = LOCK at once (no CLOSING). ManualLogic owns the real kicker
+ * command (only in FEED with the gate open); {@link #kicker} is only this sequence's own view.
  */
 public class ManualFeed {
     public enum State { IDLE, BACKOFF, OPEN, FEED, CLOSING }
 
     public static final double BACKOFF_S = 0.15, DWELL_S = 0.40, CLOSE_S = 0.30;
 
-    public double feedPower = 0.8, backoffPower = 0.2, kickerPower = 1.0;
+    /** 11 Dec: feed 0.8 -> 0.9 (ShootRig INDEXER_FEED_POWER, team) */
+    public double feedPower = 0.9, backoffPower = 0.2, kickerPower = 1.0;
+    /**
+     * 11 Dec, hold-to-shoot: SHOOT held = straight to FEED (gate open, feed + kicker while the flywheel is ok);
+     * released = straight to IDLE (gate LOCKED, feed + kicker off in the same loop). false = the old sequence
+     */
+    public boolean holdToShoot = false;
     /**
      * CLOSING: the blocker closes once the feed has been still CLOSE_S; 11 Dec: CLOSING never lasts longer than this
      * (from the real zero write) - past it the gate LOCKs anyway and {@link #closeCapped()} reports it (before, a feed
@@ -118,6 +125,13 @@ public class ManualFeed {
     public void update(double t, boolean shootHeld, boolean flywheelOk, boolean feedMoving, double sampleT) {
         double ts = Double.isFinite(sampleT) ? sampleT : t;
         double in = t - since;
+        if (holdToShoot) {
+            if (shootHeld && state != State.FEED) {
+                go(State.FEED, t);                          // gate open + feed at once
+            } else if (!shootHeld && state != State.IDLE) {
+                go(State.IDLE, t);                          // LOCK at once
+            }
+        }
         switch (state) {
             case IDLE:
                 if (shootHeld) {

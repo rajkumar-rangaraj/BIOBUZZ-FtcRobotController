@@ -29,7 +29,8 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Shooter;
  * Kept protections only: turret inside the soft limits when its zero was carried (TurretZeroMemory), else within
  * +-{@value ManualLogic#TURRET_RANGE_DEG} deg of where it was at INIT (the cable loop), a turret current cut-off and an
  * encoder watchdog; indexer / roller stall guards; the shooter guard; the blocker never closes on a
- * moving feed. 7 Dec: the kicker runs by itself whenever the flywheel is at speed; RB tap = SHOOT ALL.
+ * moving feed. 11 Dec: HOLD RB = shoot (gate opens, feed 0.9 + kicker at speed), release = gate LOCKED at once (as the
+ * ShootRig web test of 10 Dec); the kicker runs ONLY while shooting with the gate open.
  */
 @TeleOp(name = "LR1 TeleOp MANUAL (backup)", group = "LR1")
 public class LR1TeleOpManual extends LinearOpMode {
@@ -161,7 +162,7 @@ public class LR1TeleOpManual extends LinearOpMode {
             in.shooterDiag = shooter.faulted() ? shooter.diagnosis().label : null;
             in.shooterRearmNo = shooter.rearmRefusal(t);
             in.indexerFault = indexer.jammed() ? "INDEXER JAM: " + indexer.guard.lastReason() : null;
-            in.idxTicks = indexer.ticks();                  // SHOOT ALL: STACK EMPTY by forward travel
+            in.idxTicks = indexer.ticks();
             in.idxVel = indexer.vel();
             in.idxT = bulkT;                                // the close's still window and stale-gap check use it
             // review 10 Dec: only the samples of a hub whose read FAILED are invalid (shooter / indexer: their own hub)
@@ -291,8 +292,8 @@ public class LR1TeleOpManual extends LinearOpMode {
                         shooter.rpm(), shooter.amps(), shooter.faulted() ? "FAULT: " + shooter.diagnosis().label
                                 + " (Y re-arms)" : logic.atSpeed() ? "READY" : "");
                 telemetry.addData("Feed", "%s  %s  kicker %s  shots %d", logic.feed.state(),
-                        logic.volley() ? "SHOOT ALL (RB / B = stop)" : "RB tap = SHOOT ALL",
-                        logic.kickerOn() ? "ON" : logic.kickerReady() ? "ready (held: scoop / blocker closing)" : "off",
+                        logic.volley() ? "SHOOTING (release RB = lock)" : "HOLD RB = shoot",
+                        logic.kickerOn() ? "ON" : logic.kickerReady() ? "off (runs only while shooting)" : "off",
                         logic.shots());
                 if (turretZero) {
                     telemetry.addData("Turret", "%.0f deg (zero carried; limits %.0f..%.0f; HOLD BACK + D-pad left/right)",
