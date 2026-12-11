@@ -43,6 +43,9 @@ final class ShootRig {
     String lastFireSource = "-", lastClear = "-";
     /** NO_GATE (10 Dec: the gate's LR83 broke): no blocker - servo off, kicker always on, indexer still until FIRE */
     boolean noGate = false;
+    /** RB held (or dashboard UNLOCK true): gate unlocked + indexer feeding, locks again on release */
+    boolean held = false;
+    private int heldVolleys = 0;
 
     /** every loop to /sdcard/lr1/{name}_*.csv (call before start) */
     void log(String name) {
@@ -106,10 +109,6 @@ final class ShootRig {
         if (fireReq) {
             lastFireSource = "dashboard FIRE";
         }
-        if (fireBtn && !lastRb) {
-            fireReq = true;
-            lastFireSource = "gamepad RB";
-        }
         boolean abortReq = abort.changed() | (stopBtn && !lastLb);
         if (clear.changed() | (clearBtn && !lastY)) {
             indexer.guard.clearJam();
@@ -140,8 +139,19 @@ final class ShootRig {
             window.fire(t);
         }
 
+        // ---- HOLD-TO-SHOOT: RB held (or UNLOCK true) = gate unlocked + indexer feeding, no back-off, no wait;
+        //      released = gate locks at once (10 Dec, team's choice) ----
+        boolean wantHeld = run && !shooter.faulted() && rpmTarget > 0 && !window.busy()
+                && (fireBtn || cfg.bool("UNLOCK", false));
+        if (wantHeld && !held) {
+            lastFireSource = fireBtn ? "gamepad RB (held)" : "dashboard UNLOCK";
+        } else if (!wantHeld && held) {
+            heldVolleys++;
+        }
+        held = wantHeld;
+
         // ---- gate position (slew or jump) ----
-        gateOpenCmd = window.gateOpen();
+        gateOpenCmd = window.gateOpen() || held;
         double want = gateOpenCmd ? unlockDeg : lockDeg;
         if (want != gateTargetDeg) {
             gateTargetDeg = want;
@@ -162,7 +172,7 @@ final class ShootRig {
         window.update(t, atSpeed, gateArrived, still);
 
         // ---- HOLD: push the stack onto the locked gate, stop once packed (never a stall trip) ----
-        boolean holding = run && window.holding();
+        boolean holding = run && window.holding() && !held;
         double holdPower = cfg.num("INDEXER_HOLD_POWER", 0.4);
         if (!holding || holdPower <= 0) {
             holdStillSince = Double.NaN;
@@ -184,8 +194,8 @@ final class ShootRig {
         }
 
         // ---- feed FIRST, then the rollers, the blocker LAST ----
-        double kick = run && (noGate || window.kickerOn()) ? cfg.num("KICKER_POWER", LR1Config.KICKER_FEED_POWER) : 0;
-        double idx = !run ? 0 : window.feeding() ? cfg.num("INDEXER_FEED_POWER", 0.8)
+        double kick = run && (noGate || held || window.kickerOn()) ? cfg.num("KICKER_POWER", LR1Config.KICKER_FEED_POWER) : 0;
+        double idx = !run ? 0 : held || window.feeding() ? cfg.num("INDEXER_FEED_POWER", 0.8)
                 : noGate ? (cfg.bool("FEED", false) && atSpeed ? cfg.num("INDEXER_FEED_POWER", 0.8) : 0)   // no gate:
                                                               // FEED true = feed non-stop at speed, else wait for FIRE
                 : window.backingOff() ? -LR1Config.INDEXER_BACKOFF_POWER
@@ -200,11 +210,16 @@ final class ShootRig {
             hw.blocker.setPosition(gateDeg / LR1Config.SERVO_RANGE_DEG);   // PWM was enabled once in start()
         }
         if (log != null) {
-            log.row(t, window.state(), window.message().replace(',', ';'), rpmTarget, shooter.rpm(), atSpeed ? 1 : 0,
+            log.row(t, held ? "HELD_OPEN" : window.state(), window.message().replace(',', ';'), rpmTarget, shooter.rpm(), atSpeed ? 1 : 0,
                     shooter.faulted() ? String.valueOf(shooter.faultReason()).replace(',', ';') : "", gateDeg, gateArrived ? 1 : 0, idx,
                     indexer.lastOut(), indexer.vel(), indexer.jammed() ? String.valueOf(indexer.guard.lastReason()).replace(',', ';') : "",
-                    packed ? 1 : 0, kick, rollers.lastOut(), rollers.jammed() ? 1 : 0, readOk ? 1 : 0, window.volleys());
+                    packed ? 1 : 0, kick, rollers.lastOut(), rollers.jammed() ? 1 : 0, readOk ? 1 : 0, volleys());
         }
+    }
+
+    /** timed volleys (FIRE) + RB holds */
+    int volleys() {
+        return window.volleys() + heldVolleys;
     }
 
     private static double clamp(double p) {
@@ -216,9 +231,9 @@ final class ShootRig {
             tm.addLine("NO_GATE: gate servo OFF, kicker always on. Indexer: FEED true = non-stop at speed, or FIRE / RB = OPEN_S");
             tm.addData("FEED", cfg.bool("FEED", false) ? "ON (indexer feeds whenever the flywheel is at speed)" : "off");
         }
-        tm.addData("Gate", "%s  %.0f deg (lock %.0f / unlock %.0f)  %s", window.state(), gateDeg, lockDeg, unlockDeg,
-                window.message());
-        tm.addData("Volleys", "%d  (last FIRE from %s)", window.volleys(), lastFireSource);
+        tm.addData("Gate", "%s  %.0f deg (lock %.0f / unlock %.0f)  %s", held ? "HELD OPEN (RB)" : window.state(), gateDeg,
+                lockDeg, unlockDeg, held ? "feeding until RB is released" : window.message());
+        tm.addData("Volleys", "%d  (last from %s)", volleys(), lastFireSource);
         tm.addData("Flywheel", "target %.0f  now %.0f RPM  %.1f A  %s", rpmTarget, shooter.rpm(), shooter.amps(),
                 shooter.faulted() ? "FAULT: " + shooter.diagnosis().label : shooter.ready() ? "AT SPEED" : "spinning up");
         tm.addData("Indexer", "%.2f  %s%s", indexer.lastOut(), packed ? "packed on the gate  " : "",

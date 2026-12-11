@@ -38,6 +38,8 @@ public class LR1BenchShootWeb extends LinearOpMode {
     public static double GATE_SPEED_DEG_S = 0;
     /** true = no drop gate (only if LR83 is broken): gate servo off, kicker always on, indexer only on FIRE. Read at START */
     public static boolean NO_GATE = false;
+    /** true = gate unlocked + indexer feeding, as holding RB (false = locks again) */
+    public static boolean UNLOCK = false;
     /** NO_GATE only: true = the indexer feeds non-stop whenever the flywheel is at speed (false = only on FIRE / RB) */
     public static boolean FEED = false;
     /** false = flywheel, collector, indexer, kicker off */
@@ -59,7 +61,7 @@ public class LR1BenchShootWeb extends LinearOpMode {
         try {
             while (opModeInInit()) {
                 tm.addLine("SHOOT TEST - after START the flywheel, collector, indexer and kicker run. Hands clear.");
-                tm.addLine("FIRE: dashboard FIRE +1 (save) or gamepad RB.  ABORT: +1 or LB.  CLEAR JAM: +1 or X.  STOP = Driver Hub");
+                tm.addLine("HOLD RB (or UNLOCK true) = gate open + feed, release = lock.  FIRE +1 = timed volley.  ABORT: +1 or LB.  CLEAR JAM: +1 or X.  STOP = Driver Hub");
                 tm.addData("RPM", "%.0f   RUN %s", cfg.num("RPM", RPM), cfg.bool("RUN", RUN));
                 tm.addData("Not configured", hw.missingText());
                 tm.addData("Battery", "%.2f V", hw.volts());

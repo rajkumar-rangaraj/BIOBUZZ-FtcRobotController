@@ -71,6 +71,8 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
     public static boolean RUN = true;
     /** true = no drop gate (only if LR83 is broken): gate servo off, kicker always on, indexer only on FIRE. Read at START */
     public static boolean NO_GATE = false;
+    /** true = gate unlocked + indexer feeding, as holding RB (false = locks again) */
+    public static boolean UNLOCK = false;
     /** NO_GATE only: true = the indexer feeds non-stop whenever the flywheel is at speed (false = only on FIRE / RB) */
     public static boolean FEED = false;
     /** what to write with the next SAVE: balls in / balls shot (SHOTS 0 = "this RPM worked") and a note */
@@ -263,7 +265,7 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
             }
 
             if (loop % 4 == 0) {
-                tm.addLine("RB / FIRE = volley  LB / ABORT = stop  A / SAVE = save spot  HOLD B = undo  HOLD Y = pose reset  X = clear JAM");
+                tm.addLine("HOLD RB = shoot (release locks)  FIRE +1 = timed volley  LB / ABORT = stop  A / SAVE = save spot  HOLD B = undo  HOLD Y = pose reset  X = clear JAM");
                 tm.addData("Pose", "%.1f, %.1f in  %.0f deg  %s", loc.xIn(), loc.yIn(), Math.toDegrees(loc.headingRad()),
                         poseOk ? "ok" : "!! NOT TRUSTED - SAVE refused");
                 tm.addData("CELL " + cellSel, "distance %.1f in  (table %s)  table RPM %.0f", dist,
