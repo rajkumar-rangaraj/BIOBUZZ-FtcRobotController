@@ -199,8 +199,8 @@ final class ShootRig {
 
         // ---- feed FIRST, then the rollers, the blocker LAST ----
         double kick = run && (noGate || held || window.kickerOn()) ? cfg.num("KICKER_POWER", LR1Config.KICKER_FEED_POWER) : 0;
-        double idx = !run ? 0 : held || window.feeding() ? cfg.num("INDEXER_FEED_POWER", 0.8)
-                : noGate ? (cfg.bool("FEED", false) && atSpeed ? cfg.num("INDEXER_FEED_POWER", 0.8) : 0)   // no gate:
+        double idx = !run ? 0 : held || window.feeding() ? cfg.num("INDEXER_FEED_POWER", 0.9)
+                : noGate ? (cfg.bool("FEED", false) && atSpeed ? cfg.num("INDEXER_FEED_POWER", 0.9) : 0)   // no gate:
                                                               // FEED true = feed non-stop at speed, else wait for FIRE
                 : window.backingOff() ? -LR1Config.INDEXER_BACKOFF_POWER
                 : holding && !packed ? holdPower : 0;

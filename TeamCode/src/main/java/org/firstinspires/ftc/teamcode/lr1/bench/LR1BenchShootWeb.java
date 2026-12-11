@@ -30,7 +30,7 @@ public class LR1BenchShootWeb extends LinearOpMode {
     /** indexer while the gate is LOCKED (pushes the stack against the gate) */
     public static double INDEXER_HOLD_POWER = 0.4;
     /** indexer while the gate is OPEN */
-    public static double INDEXER_FEED_POWER = 0.8;
+    public static double INDEXER_FEED_POWER = 0.9;
     public static double KICKER_POWER = 1.0;
     /** feed time per volley with the gate open (s) */
     public static double OPEN_S = 2.0;

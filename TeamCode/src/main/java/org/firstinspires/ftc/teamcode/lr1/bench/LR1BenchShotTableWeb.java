@@ -63,7 +63,7 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
     public static double CAMERA_FPS = 5;
     public static double COLLECTOR_POWER = 0.8;
     public static double INDEXER_HOLD_POWER = 0.4;
-    public static double INDEXER_FEED_POWER = 0.8;
+    public static double INDEXER_FEED_POWER = 0.9;
     public static double KICKER_POWER = 1.0;
     public static double OPEN_S = 2.0;
     /** 0 = jump (as MANUAL); try 60 if the gate does not move */
