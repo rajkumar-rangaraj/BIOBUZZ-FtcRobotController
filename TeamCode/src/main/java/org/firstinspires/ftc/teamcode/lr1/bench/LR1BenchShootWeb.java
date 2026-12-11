@@ -36,6 +36,8 @@ public class LR1BenchShootWeb extends LinearOpMode {
     public static double OPEN_S = 2.0;
     /** gate turn speed (servo deg/s); 0 = jump (as MANUAL). If the gate does not move, try 60 */
     public static double GATE_SPEED_DEG_S = 0;
+    /** true = no drop gate (10 Dec: LR83 broke): gate servo off, kicker always on, indexer only on FIRE. Read at START */
+    public static boolean NO_GATE = true;
     /** false = flywheel, collector, indexer, kicker off */
     public static boolean RUN = true;
     /** raise by 1 + save = one volley */

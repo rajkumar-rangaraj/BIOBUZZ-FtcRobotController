@@ -69,6 +69,8 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
     /** 0 = jump (as MANUAL); try 60 if the gate does not move */
     public static double GATE_SPEED_DEG_S = 0;
     public static boolean RUN = true;
+    /** true = no drop gate (10 Dec: LR83 broke): gate servo off, kicker always on, indexer only on FIRE. Read at START */
+    public static boolean NO_GATE = true;
     /** what to write with the next SAVE: balls in / balls shot (SHOTS 0 = "this RPM worked") and a note */
     public static int MADE = 0;
     public static int SHOTS = 0;

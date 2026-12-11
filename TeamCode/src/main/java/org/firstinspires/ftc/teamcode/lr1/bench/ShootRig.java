@@ -40,6 +40,8 @@ final class ShootRig {
     private CsvLog log;
     double rpmTarget = 0;
     String lastFireSource = "-", lastClear = "-";
+    /** NO_GATE (10 Dec: the gate's LR83 broke): no blocker - servo off, kicker always on, indexer still until FIRE */
+    boolean noGate = false;
 
     /** every loop to /sdcard/lr1/{name}_*.csv (call before start) */
     void log(String name) {
@@ -65,7 +67,10 @@ final class ShootRig {
      * until the lock has settled (as MANUAL's blockerClosedAt).
      */
     void start(double t) {
-        if (hw.blocker != null) {
+        noGate = cfg.bool("NO_GATE", true);
+        if (noGate) {
+            hw.servoOff(hw.blocker);                         // the broken gate: never driven
+        } else if (hw.blocker != null) {
             hw.servoTo(hw.blocker, lockDeg / LR1Config.SERVO_RANGE_DEG);
         }
         gateOpenCmd = false;
@@ -108,7 +113,9 @@ final class ShootRig {
         if (clear.changed() | (clearBtn && !lastY)) {
             indexer.guard.clearJam();
             rollers.guard.clearJam();
-            lastClear = String.format(java.util.Locale.US, "JAMs cleared at %.1f s", t);
+            boolean rearmed = shooter.faulted() && shooter.resetFault(t);   // a latched flywheel fault (as MANUAL's Y)
+            lastClear = String.format(java.util.Locale.US, "JAMs cleared at %.1f s%s", t,
+                    rearmed ? ", flywheel re-armed" : shooter.faulted() ? ", flywheel: " + shooter.rearmRefusal(t) : "");
         }
         lastRb = fireBtn;
         lastLb = stopBtn;
@@ -149,7 +156,7 @@ final class ShootRig {
         if (Double.isNaN(gateReachedAt) && Math.abs(gateDeg - gateTargetDeg) < 0.05) {
             gateReachedAt = t + (speed <= 0 ? GATE_JUMP_S : 0.05);
         }
-        boolean gateArrived = !Double.isNaN(gateReachedAt) && t >= gateReachedAt;
+        boolean gateArrived = noGate || (!Double.isNaN(gateReachedAt) && t >= gateReachedAt);
         boolean still = !indexer.present() || (readOk && Math.abs(indexer.vel()) < STILL_TPS);
         window.update(t, atSpeed, gateArrived, still);
 
@@ -176,8 +183,9 @@ final class ShootRig {
         }
 
         // ---- feed FIRST, then the rollers, the blocker LAST ----
-        double kick = run && window.kickerOn() ? cfg.num("KICKER_POWER", LR1Config.KICKER_FEED_POWER) : 0;
+        double kick = run && (noGate || window.kickerOn()) ? cfg.num("KICKER_POWER", LR1Config.KICKER_FEED_POWER) : 0;
         double idx = !run ? 0 : window.feeding() ? cfg.num("INDEXER_FEED_POWER", 0.8)
+                : noGate ? 0                                  // no gate: the stack waits on the stopped indexer
                 : window.backingOff() ? -LR1Config.INDEXER_BACKOFF_POWER
                 : holding && !packed ? holdPower : 0;
         boolean readAmps = loop++ % 5 == 0;
@@ -186,7 +194,7 @@ final class ShootRig {
         }
         indexer.set(t, clamp(idx), readAmps);
         rollers.set(t, run ? clamp(cfg.num("COLLECTOR_POWER", 0.8)) : 0, readAmps);
-        if (hw.blocker != null) {
+        if (hw.blocker != null && !noGate) {
             hw.blocker.setPosition(gateDeg / LR1Config.SERVO_RANGE_DEG);   // PWM was enabled once in start()
         }
         if (log != null) {
@@ -202,6 +210,9 @@ final class ShootRig {
     }
 
     void telemetry(Telemetry tm) {
+        if (noGate) {
+            tm.addLine("NO_GATE: gate servo OFF, kicker always on, indexer feeds only on FIRE (at speed)");
+        }
         tm.addData("Gate", "%s  %.0f deg (lock %.0f / unlock %.0f)  %s", window.state(), gateDeg, lockDeg, unlockDeg,
                 window.message());
         tm.addData("Volleys", "%d  (last FIRE from %s)", window.volleys(), lastFireSource);
@@ -221,8 +232,8 @@ final class ShootRig {
         }
         boolean interrupted = Thread.interrupted();
         boolean canCommand = !LR1Hardware.dangerousWritesBlocked();
-        hw.stopAll(!gateOpenCmd);
-        if (gateOpenCmd && canCommand) {
+        hw.stopAll(!gateOpenCmd && !noGate);
+        if (gateOpenCmd && !noGate && canCommand) {
             interrupted |= hw.blockWhenFeedStill(0.30, 0.35);
         }
         if (interrupted) {
