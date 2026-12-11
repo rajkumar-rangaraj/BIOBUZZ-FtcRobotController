@@ -376,10 +376,10 @@ write, so a slow release loop gave only about 20 ms of real coast.
 
 **The OpModes.**
 - **LR1 AUTO COLLECT FLOWER + PARK RED / BLUE** (group LR1).
-  - The robot starts EMPTY, with the preloads left on the floor as in LEAVE BALLS.
+  - The robot starts EMPTY; no balls are placed around it (11 Dec afternoon, coach - see 12c).
   - INIT works as in the PARK AUTOs: A / B picks the slot, D-pad LEFT = CELL WALL / RIGHT = ALLIANCE WALL (it never
     drives until the start is confirmed), D-pad up / down sets the wait, HOLD X 1 s zeros the turret.
-  - Route: back 24 in off the start wall, Pedro to the deploy station of **our alliance-wall FLOWER**, collect, then
+  - Route: back 6 in off the start wall (was 24 in, see 12c), Pedro to the deploy station of **our alliance-wall FLOWER**, collect, then
     the PARK AUTO's lane into the slot. The collect starts only if the worst case (12.2 s) plus the park still fits
     by 27 s; otherwise it parks straight away.
   - Model time is about 20-21 s worst case; the full sim parks at about 10 s.
@@ -419,34 +419,43 @@ write, so a slow release loop gave only about 20 ms of real coast.
 - There is no proven ball count on LR1: the collect stops on its 6 s cap (AUTO) or on X / 20 s (Teleop).
 - The POLLEN size (5 in) is an assumption.
 - The DEPLOY / CONTACT distances and the creep gains are design numbers until the robot test.
-- The 24 in back-off is longer than the PARK AUTO's 12 in.
+- The back-off is now 6 in (12c); check the first turn on the robot.
 - All `FlowerCollect` tuning constants are TODO (robot tune).
 - Robot checklist: README_LR1.md "FLOWER collect", steps 1-8. These cover the scoop on blocks, collecting by hand,
   the A sequence, the limp / stop cases, JAMs, packing on the gate, the full AUTO on all 16 combinations, and the
   partner rehearsal.
 
-## 12. 11 Dec afternoon: early deploy + prompt strokes (event-13dec, after the robot runs - not reviewed yet)
+## 12. 11 Dec afternoon: prompt strokes (event-13dec, after the robot runs - not reviewed yet)
 
-- **Early deploy** (coach): the scoop goes DOWN during the last approach leg when the window allows (within 6 in of
-  the deploy station, heading within 2 deg, within 1 in of the station line, < 25 in/s, localization healthy, the
-  budget fits, never > 1 in past the station incl. braking); else today's stop + settle + deploy. Collector + indexer
-  start with IN (not during the swing). A fault during the leg leaves the scoop limp DOWN (never stowed there).
-  Saves (model) ~0.57 s from the ALLIANCE-wall start, ~0.33 s from the CELL-wall start (its last leg backs out of
-  the old station, only its last 1 in qualifies). Footprint tests with the scoop DOWN over the whole window.
+- **Early deploy: DROPPED** (coach: "not worth 0.6 s"). It was built and reviewed once this afternoon (the scoop down
+  during the last approach leg), then removed completely: no EARLY state, no window / hold rules, no sequencer hooks,
+  no tests left. The AUTO stops, settles and deploys every time.
 - **Prompt strokes** (log `flower_20261211_131435`, WIGGLE_BACK 1.03 s / WIGGLE_IN 0.90 s): the P creep crawled at
   1-3 in/s near the targets, the back stroke waited for a 2.8 deg heading drift to settle, its target was 2 in from
   the planned (not the real) contact, and the contact needed 0.3 s of no progress. Now: >= 0.10 power on the strokes,
   along-error arrival with a 3 deg heading tolerance, 2 in from the real contact, contact confirmed after 0.2 s once
   moving. Sim (50 % drag): back <= 0.6 s, in <= 0.7 s.
-- Robot check: one AUTO from each start; log `note` shows "EARLY DEPLOY at ..." (or the screen's "Early deploy: not
-  yet: <why>"); the scoop must land clear of the FLOWER; strokes ~0.3-0.6 s each.
+- Robot check: one AUTO from each start; the scoop must land clear of the FLOWER; strokes ~0.3-0.6 s each.
 
-### 12b. Early deploy review round 1 + collector tail (not reviewed yet)
+### 12b. Collect review round 1 + collector tail (not reviewed yet)
 
-- The early window is re-checked every loop until the arrival: out of it = Pedro stopped, scoop limp DOWN (FAULT).
-- An arrival after the PWM-off no longer strands the AUTO in DEPLOY.
 - Contact needs >= 0.3 in of forward travel; a stall > 1.5 in short = failed stroke -> normal back-off (logged).
 - Collector tail: collector + indexer keep running through the settle, the lift and 1.5 s after the STOW command
   (into the first PARK leg); off at once on a jam / fault / B / the 28 s cut. Same in Scoop Flower.
 - Roller dips 0.4-0.7 in log 131435 = the MotorGuard current taper on the read loops (3.5-4+ A, heavy load, not a
   false trip); 0.17 s at >= 4 A, the guard trips at 0.3 s. Thresholds unchanged; roller amps / speed now logged.
+
+### 12c. Early deploy dropped, review round 2, no balls around the robot (not reviewed yet)
+
+- Early deploy removed (above). Kept: station 3 in back, DRIVE_SPEED 0.8, CREEP_POWER 0.20, DWELL 0.3 s, 1 wiggle,
+  the stroke fixes, the false-contact rule, the collector tail, the roller logging.
+- Scoop Flower: B after an X stop (CLEAR_WAIT, feed on) stops the collector + indexer on that loop, then the lift.
+- In CLEAR_WAIT the feed stops after `FEED_CLEAR_WAIT_MAX_S` 1.5 s whatever the lift does (the 20 s manual cap
+  had left the rollers running 60 s).
+- Coach: the FLOWER AUTO is not combined with the 4-balls-outside (LEAVE BALLS) setup. The robot starts EMPTY, no
+  balls around it; the preload clearance is gone from the plan and the tests; INIT screen says so.
+- Back-off 24 -> **6 in** on both starts: 5 in is the smallest whole inch that keeps every leg clear (walls, HIVE,
+  FLOWERs, a partner on the other start) and lets the robot turn in place to any heading there; + 1 in margin
+  (`theBackOffIsTheSmallestClearOnePlusMargin`). One leg from there straight to the station: the ALLIANCE-wall
+  slide and the CELL-wall detour via the old station are no longer needed (the diagonal clears the HIVE from 6 in).
+  Model: approach ~0.8 s shorter from the CELL WALL (3.6 -> 2.8 s), ~1.1 s from the ALLIANCE WALL (2.9 -> 1.8 s).

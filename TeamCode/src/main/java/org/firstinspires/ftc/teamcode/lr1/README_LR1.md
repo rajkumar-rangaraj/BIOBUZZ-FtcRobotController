@@ -283,12 +283,15 @@ see open items), a collector / indexer JAM (feed off at once). Pose lost 0.25 s 
 drive 0, scoop DOWN limp until clear (review round 1 below).
 
 **LR1 AUTO COLLECT FLOWER + PARK RED / BLUE** (group LR1, `LR1FlowerAutoBase`, `FlowerAutoSequencer`, `FlowerPlan`).
-The robot starts **EMPTY**: preloads as LEAVE BALLS (all 4 on the floor, each touching the robot, our side). INIT =
+The robot starts **EMPTY** and collects at the FLOWER - **no balls are placed around it** (11 Dec coach: not combined
+with the LEAVE BALLS preloads). INIT =
 the PARK AUTOs': A / B slot, D-pad LEFT = CELL WALL / RIGHT = ALLIANCE WALL (unconfirmed = never drives), D-pad up /
 down = wait (clamped so the worst case still parks by 27 s; the max is on the INIT screen), HOLD X 1 s = turret zero.
-Route: back straight off the start wall **24 in** (clears a preload touching the rear end of a robot side; ALLIANCE
-WALL then slides along the wall to the FLOWER's row), Pedro to the deploy station, the collect, then the PARK AUTO's
-lane into the slot. FLOWER = **ours on our ALLIANCE WALL** (RED FLOWER_3 x -68.1 y -23.4, column 1 R2/R3 seam; BLUE
+Route: back straight off the start wall **6 in** (`BACK_OFF_CELL_IN` / `BACK_OFF_ALLIANCE_IN`, was 24 in for the
+preloads: 5 in is the smallest whole inch that keeps every leg clear and lets the robot turn in place to any heading
+there, + 1 in margin), then ONE Pedro leg straight to the deploy station (the ALLIANCE-wall slide along the wall and
+the CELL-wall detour via the old station are gone: from 6 in out the diagonal clears the HIVE), the collect, then the
+PARK AUTO's lane into the slot. Model: the approach is ~0.8 s (CELL WALL) / ~1.1 s (ALLIANCE WALL) shorter. FLOWER = **ours on our ALLIANCE WALL** (RED FLOWER_3 x -68.1 y -23.4, column 1 R2/R3 seam; BLUE
 FLOWER_4): nearest to both starts, on our side, at the audience end of our wall - the opposite end from the LOADING
 ZONE where the partner parks - and the park drive from it is the proven lane. The rear-wall FLOWER is behind the HIVE
 next to the LOADING ZONE traffic and ~30 in further. **Tell the partner: we use the alliance-wall FLOWER from ~3 to
@@ -299,8 +302,8 @@ estimate - 2 back-offs - stow) that the park still ends by 27 s. All ParkSequenc
 rules (6 s leg timeout, 8 in corridor, latched localization loss, 28 s drive cut - also checked at the collect's own
 drive writes). A fault while the scoop is down: drive 0, collector off, scoop limp (UP only if clear of the FLOWER). Log
 `/sdcard/lr1/flower_*.csv`. Tests (`FlowerAutoTest`): every leg + the wiggle at EVERY FLOWER clear of walls / whole
-HIVE / FLOWERs (body 0.5 in from its own FLOWER, also with a 0.5 in overshoot), the preloads never touched after the
-back-off, a partner on the ALLIANCE-wall start >= 1 in, the 30 s budget for every start / slot / max wait, a full
+HIVE / FLOWERs (body 0.5 in from its own FLOWER, also with a 0.5 in overshoot), the back-off is the smallest clear
+whole inch + 1 in (every value inside the margin clear incl. a turn in place, 2 in less is not), a partner on the ALLIANCE-wall start >= 1 in, the 30 s budget for every start / slot / max wait, a full
 kinematic sim of all 16 combinations (DONE before 28 s, parked within 1 in, every real pose clear).
 
 **Review round 1 (11 Dec):**
@@ -370,29 +373,10 @@ more room (sim: a 2.5 in / 5 deg return after 1.9 s still parks, the real scoop 
   a short one, before the 0.25 s limp) ends the inward collection at once and goes straight to the controlled
   back-off (then the bullet above).
 
-**Early deploy + prompt strokes (11 Dec afternoon, coach; branch event-13dec - not reviewed yet):**
+**Prompt strokes (11 Dec afternoon, coach; branch event-13dec - not reviewed yet).** (An "early deploy" - the scoop
+down during the last approach leg - was tried the same afternoon and DROPPED by the coach: "not worth 0.6 s". The
+AUTO stops, settles and deploys every time.)
 
-* **Early deploy** (`FlowerAutoSequencer.EARLY_DEPLOY`, `FlowerPlan.earlyRefusal`): the scoop is commanded DOWN while
-  Pedro still drives the LAST approach leg, once ALL hold: within `DEPLOY_EARLY_IN` 6 in of the deploy station,
-  heading within 2 deg and the tracking centre within 1 in of the station line, slower than 25 in/s, localization
-  healthy (and no latch), the whole collect + park still fits by 27 s, and the robot - now plus its stopping distance
-  toward the FLOWER (one 50 ms loop + v^2 / (2 x 80 in/s^2)) - never more than 1 in PAST the station. The collector
-  + indexer stay OFF during the swing (as every scoop swing; they start with IN); the PWM still goes off 1.0 s after
-  the DEPLOY command. On arrival the scoop is (nearly) down: no SETTLE, the rest of the 0.57 s swing (drive 0), then
-  IN. Not in the window (misaligned, fast, late) = today's stop + settle + deploy. A fault / pose loss before the
-  arrival (Pedro latch 0.1 s, a POSE JUMP) = Pedro stopped, the scoop limp DOWN, never stowed near the FLOWER.
-  - ALLIANCE WALL start: the last leg comes straight in on the station line - the window opens at ~5 in.
-  - CELL WALL start: the last leg BACKS 3 in out of the old station (where the scoop landed ON the FLOWER), so the
-    window is only its last ~1 in (the "never past the station by more than 1 in" rule).
-  - Time saved (model `FlowerPlan.earlySavingS`: the 0.15 s settle + the swing overlapping a 60 in/s^2 deceleration):
-    **~0.57 s ALLIANCE WALL, ~0.33 s CELL WALL**; the kinematic sim: 0.38 s / 0.16 s (its robot settles in one loop;
-    the robot log shows SETTLE 0.18 s + DEPLOY 0.56 s = 0.74 s today). The worst-case budget is unchanged (it is the
-    fallback).
-  - Tests: the robot with the scoop DOWN (a box of the robot's width to `SCOOP_LAND_REACH_IN` 16.2 in - from the old
-    station it reached the FLOWER) anywhere in the window (+1 in overshoot, +-1 in, +-2 deg) is clear of the walls,
-    the HIVE, every FLOWER (its own by 0.5 in: the scoop never reaches it before the creep), the preloads and a
-    partner, for every alliance / start / slot; the sim checks the robot is never more than 1 in past the station
-    while the scoop swings. The window's 1 in / 2 deg come from these tests (2 in / 5 deg reached the preloads).
 * **Prompt strokes** (robot log `flower_20261211_131435`: WIGGLE_BACK 1.03 s, WIGGLE_IN 0.90 s). Found: (1) the P
   controller (0.05 power / in, min 0.04) commanded only 0.04-0.12 near the targets and backing out of the FLOWER
   drags - the robot crawled at 1-3 in/s; (2) the back stroke could only "arrive" once the heading drift (up to 2.8
@@ -405,14 +389,8 @@ more room (sim: a 2.5 in / 5 deg return after 1.9 s still parks, the real scoop 
   once the stroke has made progress (a reversal at its start never counts). Sim with a 50 % drag and a 2.5 deg
   drift: back <= 0.6 s, in <= 0.7 s.
 
-**Early deploy review round 1 + collector tail (11 Dec afternoon - not reviewed yet):**
+**Collect review round 1 + collector tail (11 Dec afternoon - not reviewed yet):**
 
-* The early-deploy window is enforced EVERY loop until the arrival (`FlowerPlan.earlyHoldRefusal`): past the station
-  by > 1 in (now, or with the braking distance), > 1 in off the line or > 2 deg off heading = FAULT "early deploy
-  aborted": Pedro stopped at once (wheels 0), the scoop left DOWN limp, never stowed there (sim: Pedro creeping on
-  past the station at 2-15 in/s never gets more than 1 in past it).
-* The early swing start is kept apart from the PWM-off timer (an arrival 1.12 s after the deploy, after the PWM-off,
-  goes straight to IN - it was stranded in DEPLOY).
 * A contact needs >= 0.3 in of forward travel along the stroke to arm the 0.2 s timer (`STROKE_ARM_IN`); a stall more
   than 1.5 in short of the planned contact (`STALL_SHORT_IN`) is a failed stroke - the collect ends through the
   normal back-off, end reason "stroke stalled N in short of the contact".
@@ -423,6 +401,10 @@ more room (sim: a 2.5 in / 5 deg return after 1.9 s still parks, the real scoop 
   stick takeover, AUTO fault and at the 28 s cut. TeleOp: the same tail after A's collect; X's normal stop keeps them
   on through the limp-wait, the lift and the tail; B stops them (also a running tail). The old "no feed during a scoop
   swing" rule now only applies to the swing DOWN.
+* **Review round 2:** TeleOp B after an X stop (scoop limp, feed still on in CLEAR_WAIT) stops the collector +
+  indexer on that loop, then requests the lift (X again keeps them through the lift + tail). In CLEAR_WAIT the feed
+  stops after `FEED_CLEAR_WAIT_MAX_S` 1.5 s whatever the lift does (the 20 s manual cap left the rollers running 60 s
+  while the scoop waited to be clear).
 * **Roller command dips** (0.40-0.73 during the strokes in log 131435): every dip is on a loop where the roller
   current is READ (every 3rd loop) - the `MotorGuard` taper: 0.40 = its floor (50 % of 0.8 at >= 4.0 A), 0.58-0.73 =
   3.5-3.9 A. These are real readings of a heavily loaded roller (a free roller draws < 0.9 A), not a false trip at
@@ -450,10 +432,9 @@ Tuning constants (`FlowerCollect`, all TODO(robot tune)): `WIGGLE_BACK_IN` 2.0, 
 (11 Dec afternoon) `STROKE_KP_IN` 0.15, `STROKE_MIN_POWER` 0.10, `STROKE_TOL_IN` 0.25, `STROKE_TOL_DEG` 3,
 `CONTACT_BLOCKED_S` 0.2; powers `COLLECTOR_POWER` = MANUAL's 0.8, `STORE_POWER` = MANUAL's 0.4.
 `FlowerPlan`: `DEPLOY_STATION_IN` 25.3 (22.3 + `DEPLOY_STATION_BACK_IN` 3, 11 Dec) / `CONTACT_IN` 17.2 (SOFTWARE_PLAN
-C3r numbers, as the Dry Run), `BACK_OFF_CELL_IN` / `BACK_OFF_ALLIANCE_IN` 24, `POLLEN_R_IN` 2.5, `DRIVE_SPEED` 0.8
-(11 Dec); early deploy `DEPLOY_EARLY_IN` 6, `EARLY_HEADING_DEG` 2, `EARLY_MAX_LATERAL_IN` 1, `EARLY_MAX_SPEED_IN_S` 25,
-`EARLY_MAX_ALONG_IN` 1, `EARLY_BRAKE_IN_S2` 80, `SCOOP_LAND_REACH_IN` 16.2 (derived), model
-`PEDRO_DECEL_MODEL_IN_S2` 60, `SETTLE_NOMINAL_S` 0.15.
+C3r numbers, as the Dry Run), `BACK_OFF_CELL_IN` / `BACK_OFF_ALLIANCE_IN` 6 (11 Dec, was 24), `DRIVE_SPEED` 0.8
+(11 Dec). `FlowerCollect` (11 Dec afternoon): `STROKE_ARM_IN` 0.3, `STALL_SHORT_IN` 1.5, `COLLECT_TAIL_S` 1.5,
+`FEED_CLEAR_WAIT_MAX_S` 1.5.
 
 Robot test checklist (practice FLOWER with 4 POLLEN, robot EMPTY, then on the field):
 
@@ -471,12 +452,14 @@ Robot test checklist (practice FLOWER with 4 POLLEN, robot EMPTY, then on the fi
 5. Hold a POLLEN in the rollers until the guard trips: feed off at once, back off, scoop UP, "COLLECTOR JAM".
 6. 4 POLLEN collected: the stack packs on the gate, the indexer rests / retries, no INDEXER JAM.
 7. AUTO COLLECT FLOWER + PARK on an empty field, both starts, both slots, wait 0 and max: parked < 28 s (log `t`),
-   never touches the preloads, the HIVE or the FLOWER body; then the TeleOp shoots the 4.
+   robot EMPTY and no balls around it, backs 6 in off the wall and turns clear of the wall, never touches the HIVE or
+   the FLOWER body; then the TeleOp shoots what it collected.
 8. Partner rehearsal: their route keeps off the audience half of our wall.
 
 Open items: no proven ball count (G407 grip / pack counts not verified on LR1) - the collect stops by its 6 s cap
 (AUTO) / X or 20 s (TeleOp), `balls` is wired for when one exists; POLLEN size assumed 5 in; DEPLOY / CONTACT
-distances and the creep gains are design numbers until step 3; the 24 in back-off is longer than the PARK AUTO's 12.
+distances and the creep gains are design numbers until step 3; the 6 in back-off (was 24) is from the footprint
+tests - check the first turn on the robot.
 
 ## LR1 TeleOp MANUAL (backup) (group "LR1")
 
