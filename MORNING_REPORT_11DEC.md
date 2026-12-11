@@ -424,3 +424,19 @@ write, so a slow release loop gave only about 20 ms of real coast.
 - Robot checklist: README_LR1.md "FLOWER collect", steps 1-8. These cover the scoop on blocks, collecting by hand,
   the A sequence, the limp / stop cases, JAMs, packing on the gate, the full AUTO on all 16 combinations, and the
   partner rehearsal.
+
+## 12. 11 Dec afternoon: early deploy + prompt strokes (event-13dec, after the robot runs - not reviewed yet)
+
+- **Early deploy** (coach): the scoop goes DOWN during the last approach leg when the window allows (within 6 in of
+  the deploy station, heading within 2 deg, within 1 in of the station line, < 25 in/s, localization healthy, the
+  budget fits, never > 1 in past the station incl. braking); else today's stop + settle + deploy. Collector + indexer
+  start with IN (not during the swing). A fault during the leg leaves the scoop limp DOWN (never stowed there).
+  Saves (model) ~0.57 s from the ALLIANCE-wall start, ~0.33 s from the CELL-wall start (its last leg backs out of
+  the old station, only its last 1 in qualifies). Footprint tests with the scoop DOWN over the whole window.
+- **Prompt strokes** (log `flower_20261211_131435`, WIGGLE_BACK 1.03 s / WIGGLE_IN 0.90 s): the P creep crawled at
+  1-3 in/s near the targets, the back stroke waited for a 2.8 deg heading drift to settle, its target was 2 in from
+  the planned (not the real) contact, and the contact needed 0.3 s of no progress. Now: >= 0.10 power on the strokes,
+  along-error arrival with a 3 deg heading tolerance, 2 in from the real contact, contact confirmed after 0.2 s once
+  moving. Sim (50 % drag): back <= 0.6 s, in <= 0.7 s.
+- Robot check: one AUTO from each start; log `note` shows "EARLY DEPLOY at ..." (or the screen's "Early deploy: not
+  yet: <why>"); the scoop must land clear of the FLOWER; strokes ~0.3-0.6 s each.

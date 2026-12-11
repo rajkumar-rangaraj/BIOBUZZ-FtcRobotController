@@ -370,6 +370,41 @@ more room (sim: a 2.5 in / 5 deg return after 1.9 s still parks, the real scoop 
   a short one, before the 0.25 s limp) ends the inward collection at once and goes straight to the controlled
   back-off (then the bullet above).
 
+**Early deploy + prompt strokes (11 Dec afternoon, coach; branch event-13dec - not reviewed yet):**
+
+* **Early deploy** (`FlowerAutoSequencer.EARLY_DEPLOY`, `FlowerPlan.earlyRefusal`): the scoop is commanded DOWN while
+  Pedro still drives the LAST approach leg, once ALL hold: within `DEPLOY_EARLY_IN` 6 in of the deploy station,
+  heading within 2 deg and the tracking centre within 1 in of the station line, slower than 25 in/s, localization
+  healthy (and no latch), the whole collect + park still fits by 27 s, and the robot - now plus its stopping distance
+  toward the FLOWER (one 50 ms loop + v^2 / (2 x 80 in/s^2)) - never more than 1 in PAST the station. The collector
+  + indexer stay OFF during the swing (as every scoop swing; they start with IN); the PWM still goes off 1.0 s after
+  the DEPLOY command. On arrival the scoop is (nearly) down: no SETTLE, the rest of the 0.57 s swing (drive 0), then
+  IN. Not in the window (misaligned, fast, late) = today's stop + settle + deploy. A fault / pose loss before the
+  arrival (Pedro latch 0.1 s, a POSE JUMP) = Pedro stopped, the scoop limp DOWN, never stowed near the FLOWER.
+  - ALLIANCE WALL start: the last leg comes straight in on the station line - the window opens at ~5 in.
+  - CELL WALL start: the last leg BACKS 3 in out of the old station (where the scoop landed ON the FLOWER), so the
+    window is only its last ~1 in (the "never past the station by more than 1 in" rule).
+  - Time saved (model `FlowerPlan.earlySavingS`: the 0.15 s settle + the swing overlapping a 60 in/s^2 deceleration):
+    **~0.57 s ALLIANCE WALL, ~0.33 s CELL WALL**; the kinematic sim: 0.38 s / 0.16 s (its robot settles in one loop;
+    the robot log shows SETTLE 0.18 s + DEPLOY 0.56 s = 0.74 s today). The worst-case budget is unchanged (it is the
+    fallback).
+  - Tests: the robot with the scoop DOWN (a box of the robot's width to `SCOOP_LAND_REACH_IN` 16.2 in - from the old
+    station it reached the FLOWER) anywhere in the window (+1 in overshoot, +-1 in, +-2 deg) is clear of the walls,
+    the HIVE, every FLOWER (its own by 0.5 in: the scoop never reaches it before the creep), the preloads and a
+    partner, for every alliance / start / slot; the sim checks the robot is never more than 1 in past the station
+    while the scoop swings. The window's 1 in / 2 deg come from these tests (2 in / 5 deg reached the preloads).
+* **Prompt strokes** (robot log `flower_20261211_131435`: WIGGLE_BACK 1.03 s, WIGGLE_IN 0.90 s). Found: (1) the P
+  controller (0.05 power / in, min 0.04) commanded only 0.04-0.12 near the targets and backing out of the FLOWER
+  drags - the robot crawled at 1-3 in/s; (2) the back stroke could only "arrive" once the heading drift (up to 2.8
+  deg) was back inside 1.5 deg; (3) the back target was 2 in from the PLANNED contact, not from where the stop face
+  stopped the robot (1.75 in instead of 2; in the 3-wiggle run `130827` the face was 0.9 in short and the first two
+  back strokes moved 0.1 in, then ended "blocked" - those strokes looked fast but barely happened); (4) the in stroke
+  waits 0.3 s of no progress to confirm the contact. Not a timeout and not the yaw (1 cycle = yaw 0). Fix: the
+  strokes drive at >= 0.10 (`STROKE_KP_IN` 0.15, capped by the creep 0.20), arrive on the along error (0.25 in) with
+  a 3 deg heading tolerance, the back stroke is 2 in from the real contact, and a contact is confirmed after 0.2 s
+  once the stroke has made progress (a reversal at its start never counts). Sim with a 50 % drag and a 2.5 deg
+  drift: back <= 0.6 s, in <= 0.7 s.
+
 
 | Button | Job |
 |---|---|
@@ -382,12 +417,17 @@ more room (sim: a 2.5 in / 5 deg return after 1.9 s still parks, the real scoop 
 
 Never shoots (flywheel / kicker off, gate locked; shoot in the match TeleOps). Log `/sdcard/lr1/scoopflower_*.csv`.
 
-Tuning constants (`FlowerCollect`, all TODO(robot tune)): `WIGGLE_BACK_IN` 2.0, `WIGGLE_CYCLES` 3, `WIGGLE_YAW_DEG`
-4, `DWELL_S` 0.6, `COLLECT_MAX_S` 6.0, `MANUAL_MAX_S` 20, `CREEP_POWER` 0.15, `TURN_POWER_MAX` 0.15,
+Tuning constants (`FlowerCollect`, all TODO(robot tune)): `WIGGLE_BACK_IN` 2.0, `WIGGLE_CYCLES` 1 (11 Dec), `WIGGLE_YAW_DEG`
+4, `DWELL_S` 0.3 (11 Dec), `COLLECT_MAX_S` 6.0, `MANUAL_MAX_S` 20, `CREEP_POWER` 0.20 (11 Dec), `TURN_POWER_MAX` 0.15,
 `MAX_WHEEL_POWER` 0.25, `KP_IN` 0.05, `KP_DEG` 0.01, `MIN_POWER` 0.04, `TOL_IN` 0.5, `TOL_DEG` 1.5,
-`MOVE_TIMEOUT_S` 1.5, `BLOCKED_S` 0.3, `CONTACT_OVERREACH_IN` 0.5, `CONTACT_TOL_IN` 0.15, `STOW_CLEAR_IN` 3; powers `COLLECTOR_POWER` = MANUAL's 0.8, `STORE_POWER` = MANUAL's 0.4.
-`FlowerPlan`: `DEPLOY_STATION_IN` 22.3 / `CONTACT_IN` 17.2 (SOFTWARE_PLAN C3r numbers, as the Dry Run),
-`BACK_OFF_CELL_IN` / `BACK_OFF_ALLIANCE_IN` 24, `POLLEN_R_IN` 2.5, `DRIVE_SPEED` 0.6 (the PARK AUTOs').
+`MOVE_TIMEOUT_S` 1.5, `BLOCKED_S` 0.3, `CONTACT_OVERREACH_IN` 0.5, `CONTACT_TOL_IN` 0.15, `STOW_CLEAR_IN` 3; strokes
+(11 Dec afternoon) `STROKE_KP_IN` 0.15, `STROKE_MIN_POWER` 0.10, `STROKE_TOL_IN` 0.25, `STROKE_TOL_DEG` 3,
+`CONTACT_BLOCKED_S` 0.2; powers `COLLECTOR_POWER` = MANUAL's 0.8, `STORE_POWER` = MANUAL's 0.4.
+`FlowerPlan`: `DEPLOY_STATION_IN` 25.3 (22.3 + `DEPLOY_STATION_BACK_IN` 3, 11 Dec) / `CONTACT_IN` 17.2 (SOFTWARE_PLAN
+C3r numbers, as the Dry Run), `BACK_OFF_CELL_IN` / `BACK_OFF_ALLIANCE_IN` 24, `POLLEN_R_IN` 2.5, `DRIVE_SPEED` 0.8
+(11 Dec); early deploy `DEPLOY_EARLY_IN` 6, `EARLY_HEADING_DEG` 2, `EARLY_MAX_LATERAL_IN` 1, `EARLY_MAX_SPEED_IN_S` 25,
+`EARLY_MAX_ALONG_IN` 1, `EARLY_BRAKE_IN_S2` 80, `SCOOP_LAND_REACH_IN` 16.2 (derived), model
+`PEDRO_DECEL_MODEL_IN_S2` 60, `SETTLE_NOMINAL_S` 0.15.
 
 Robot test checklist (practice FLOWER with 4 POLLEN, robot EMPTY, then on the field):
 
