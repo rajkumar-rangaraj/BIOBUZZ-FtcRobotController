@@ -33,6 +33,8 @@ from the other branch) are not affected.
 | LR1 TeleOp MANUAL (backup) | LR1 | backup TeleOp (hold-to-shoot since 11 Dec) |
 | LR1 PARK RED / BLUE | LR1 | event AUTO |
 | LR1 LEAVE BALLS + PARK RED / BLUE | LR1 | event AUTO |
+| LR1 AUTO COLLECT FLOWER + PARK RED / BLUE | LR1 | event AUTO option (merged from auto-scoop 11 Dec; gate LOCKED throughout) |
+| LR1 Scoop Flower | LR1 | FLOWER collect TeleOp (merged from auto-scoop 11 Dec; gate LOCKED throughout) |
 | LR1 Field Tour (every tile) | LR1 Test | pose / drive check on the field |
 | LR1 Shoot Test (web) | LR1 Bench | ShootRig: the shooting reference the team tested 10 Dec |
 | LR1 Shot Table Builder (web) | LR1 Bench | same ShootRig; the RED / BLUE shot table is still being tuned |
@@ -272,7 +274,8 @@ later, it rests on the bottom stop) -> IN (collector 0.8 + indexer at the STORE 
 in until CONTACT = the scoop's stop face on the FLOWER) -> 3 x WIGGLE (back 2 in, in again; yaw 0 / +4 / -4 deg) ->
 DWELL 0.6 s -> BACK_OFF to the station (collector + indexer still on) -> STOW (collector + indexer OFF, scoop UP).
 Safety, every loop: flywheel 0, kicker 0, gate LOCKED; the indexer only ever gets the store power (never the 0.9 shot
-feed) with MANUAL's packed-stack rule (stalled 0.1 s -> rests 0.3 s, before the 0.3 s stall guard can latch a JAM);
+feed) with MANUAL's packed-stack rule (stalled 0.1 s -> rests 0.3 s, before the 0.3 s stall guard can latch a JAM;
+event-13dec merge: "stalled" = |speed| < 45 t/s, the still threshold, so a parked -20 / 0 / +20 encoder packs too);
 no feed and no drive while the scoop swings; no wheel above 0.25 (creep 0.15 = ~0.3 m/s under the hub's speed
 control); a move with no progress for 0.3 s (the stop face on the FLOWER) ends - it never keeps pushing. Ends early
 (-> back off, stow): 6 s after IN began (time cap), the AUTO deadline, 4 balls (only when a count is known - none yet,

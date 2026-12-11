@@ -572,8 +572,9 @@ public final class FlowerCollect {
     }
 
     /**
-     * ManualLogic's RB-store packed-stack rule: stalled (|vel| < packStallTicksPerS) for packStallS after packMinRunS
-     * of running = PACKED: indexer 0, rest packRestS, push again - before MotorGuard's 0.3 s stall rule can latch a JAM.
+     * ManualLogic's RB-store packed-stack rule: stalled (|vel| < idxStillTicksPerS - 11 Dec: 45, a parked encoder reads
+     * -20 / 0 / +20) for packStallS after packMinRunS of running = PACKED: indexer 0, rest packRestS, push again -
+     * before MotorGuard's 0.3 s stall rule can latch a JAM, and never pushing on the LOCKED gate for long.
      */
     private double packRule(double t, double idx, double vel, boolean storing) {
         if (!storing) {
@@ -590,7 +591,7 @@ public final class FlowerCollect {
         if (Double.isNaN(idxRunSince)) {
             idxRunSince = t;
         }
-        boolean stalled = Double.isFinite(vel) && Math.abs(vel) < cfg.packStallTicksPerS;
+        boolean stalled = Double.isFinite(vel) && Math.abs(vel) < cfg.idxStillTicksPerS;
         if (!stalled) {
             idxStallSince = Double.NaN;
             if (t - idxRunSince >= cfg.packMinRunS) {

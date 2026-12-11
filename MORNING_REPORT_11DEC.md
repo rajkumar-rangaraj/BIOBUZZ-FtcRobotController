@@ -16,9 +16,12 @@ Robot LR1, team 37102. The robot was off: nothing was installed, pushed or merge
   proposal (section 4) for the team to decide.
 - **AUTO:** only the threshold and the cap. The shooting AUTO stays `@Disabled`.
 - **Loop time:** measured on the sims only. No code change (section 5).
-- **OpMode list:** 33 more OpModes hidden with `@Disabled` (36 hidden in all, no code deleted). 23 are kept. Lists are in section 6 and in
+- **OpMode list:** 33 more OpModes hidden with `@Disabled` (36 hidden in all, no code deleted). 26 are kept, including
+  the 3 new FLOWER OpModes. Lists are in section 6 and in
   README_LR1.md.
-- **Tests:** 866 unit tests, 0 failures. `assembleDebug` succeeded (after review round 3).
+- **Tests (final, after merging auto-scoop):** **914 unit tests, 0 failures**, 120 result files. `assembleDebug`
+  succeeded.
+- **auto-scoop merged** (FLOWER collect AUTO + "LR1 Scoop Flower"). It merged cleanly with no conflicts. See section 11.
 - **Review round 1 (01:24):** 4 items fixed in ddfaceb. See section 8.
 - **Review round 2 (01:36):** 4 items fixed. See section 9.
 - **Review round 3 (01:45):** 1 item fixed. See section 10.
@@ -39,7 +42,10 @@ Branch **`event-13dec`** (from `shoot-web`, with `driver-map` merged in). Not pu
 | adb11a1 | Morning report |
 | ddfaceb | Review round 1: MANUAL open delay + lock once still, forced-close fault, bench kicker interlock |
 | 559285c | Morning report: review round 1 |
-| (next) | Review round 2 fixes + report |
+| e26a473 | Review round 2: open delay from the first real unlock, kicker coast, forced-close on every timeout |
+| 313a769 | Review round 3: kicker coast from the first zero write (fresh clock) |
+| 7a87b21 | Merge branch 'auto-scoop' into event-13dec (HEAD 4a9fcaa, 24 commits, no conflicts) |
+| (next) | Merge follow-up: FLOWER pack rule at 45 t/s, OpMode list, report |
 
 What changed, by task:
 
@@ -71,8 +77,8 @@ What changed, by task:
 
 ## 2. Test results
 
-`.\gradlew.bat -q :TeamCode:testDebugUnitTest assembleDebug`: **866 tests, 0 failures, 0 errors** (116 result
-files), re-run after review round 3. The APK built (`TeamCode-debug.apk`). The baseline before the work was 858 tests, 0 failures. MANUAL lost the
+`.\gradlew.bat -q :TeamCode:testDebugUnitTest assembleDebug`: **914 tests, 0 failures, 0 errors** (120 result
+files), the final run after merging auto-scoop. The APK built (`TeamCode-debug.apk`). The baseline before the work was 858 tests, 0 failures. MANUAL lost the
 tests for the removed tap-volley features, and new tests were added.
 
 New or changed tests:
@@ -226,13 +232,15 @@ All hiding is done with `@Disabled` (each line says why). No code was deleted. U
 use the BIOBUZZ classes. The other agent's FLOWER-scoop AUTO and "scoop from flowers" OpMode are not affected. When
 merging that branch, keep its new OpModes enabled.
 
-**KEPT (visible, 23):**
+**KEPT (visible, 26):**
 
 | OpMode | Why |
 |---|---|
 | LR1 TeleOp RED / BLUE | competition TeleOp |
 | LR1 TeleOp MANUAL (backup) | backup TeleOp (hold-to-shoot) |
 | LR1 PARK RED / BLUE, LR1 LEAVE BALLS + PARK RED / BLUE | event AUTOs |
+| LR1 AUTO COLLECT FLOWER + PARK RED / BLUE | event AUTO option (auto-scoop); the gate stays LOCKED throughout |
+| LR1 Scoop Flower | FLOWER collect TeleOp (auto-scoop); the gate stays LOCKED throughout |
 | LR1 Field Tour (every tile) | pose / drive check on the field |
 | LR1 Shoot Test (web) | ShootRig, the shooting reference |
 | LR1 Shot Table Builder (web) | uses the same ShootRig; the shot table is still being tuned |
@@ -350,3 +358,69 @@ write, so a slow release loop gave only about 20 ms of real coast.
   - `aPauseBeforeTheReleaseStartsTheCoastAtThePause`.
 - Impact: with a still stack, the lock now comes 0.10 s after the release loop's zero write (one loop later than in
   round 2).
+
+## 11. FLOWER collect (branch auto-scoop, merged into event-13dec)
+
+**Merge.** `git merge auto-scoop` (HEAD 4a9fcaa) gave merge commit 7a87b21, with **no conflicts**.
+- MotorGuard took auto-scoop's version (the overcurrent timer is kept across unread loops, and a zero command resets
+  it first), because this branch never changed MotorGuard.
+- LR1Config and README_LR1.md merged on their own. LR1Config keeps both the 45 t/s still threshold and the 1 s cap.
+  The README has both the OpMode list and the FLOWER section.
+- Follow-up after the merge:
+  - `FlowerCollect`'s packed-stack rule (the indexer storing into the LOCKED gate) now uses the 45 t/s still
+    threshold (`cfg.idxStillTicksPerS`), not 20. A new FlowerCollectTest case shows the rule rests on a -20 / 0 / +20
+    encoder.
+  - The FLOWER OpModes never open the gate. They write LOCK at PLAY, keep the kicker and flywheel at 0 every loop, and
+    shut down with `stopAll` (LOCK), so there is no CLOSING and the 1 s cap does not apply.
+  - The 3 new OpModes are enabled and in the KEPT list.
+
+**The OpModes.**
+- **LR1 AUTO COLLECT FLOWER + PARK RED / BLUE** (group LR1).
+  - The robot starts EMPTY, with the preloads left on the floor as in LEAVE BALLS.
+  - INIT works as in the PARK AUTOs: A / B picks the slot, D-pad LEFT = CELL WALL / RIGHT = ALLIANCE WALL (it never
+    drives until the start is confirmed), D-pad up / down sets the wait, HOLD X 1 s zeros the turret.
+  - Route: back 24 in off the start wall, Pedro to the deploy station of **our alliance-wall FLOWER**, collect, then
+    the PARK AUTO's lane into the slot. The collect starts only if the worst case (12.2 s) plus the park still fits
+    by 27 s; otherwise it parks straight away.
+  - Model time is about 20-21 s worst case; the full sim parks at about 10 s.
+  - **Tell the partner:** we use the alliance-wall FLOWER from about 3 to 13 s, so they should stay off the audience
+    half of our wall.
+- **LR1 Scoop Flower** (TeleOp).
+  - At PLAY the scoop state is UNKNOWN: drive clear, then press **B** to lift.
+  - **A** = AUTO COLLECT at the current pose (any stick stops it).
+  - **X** = MANUAL COLLECT: scoop down, collector and indexer on, the driver drives. X again stops; X or B once more
+    lifts at once.
+  - **B** = stop, and lift when clear (B again = lift now). **Y** = clear a JAM.
+  - Never shoots.
+- **The collect sequence** (`FlowerCollect`, pure Java and unit tested): SETTLE, DEPLOY (scoop down onto its stop),
+  IN (collector 0.8 + indexer at the store power 0.4 into the LOCKED gate, creep in until the stop face touches the
+  FLOWER), 3 wiggles, DWELL 0.6 s, BACK_OFF, then STOW.
+  - No wheel ever goes above 0.25, and none above 0.35 while the scoop is down.
+  - A move with no progress for 0.3 s ends, so it never keeps pushing.
+  - It never stows AT the FLOWER: the scoop stays limp until the robot is 3 in clear and still.
+
+**Decisions (auto-scoop rounds 1-4, reviewed).**
+- Scoop UP at PLAY in the AUTO.
+- The contact overreach is 0.5 in.
+- A pose loss leaves the scoop limp. In the AUTO, a pose that comes back gives one controlled back-off.
+- MotorGuard keeps its overcurrent timer across unread loops.
+- One button action per loop in Scoop Flower.
+- A pose jump check: 4 in / 20 deg while the collect holds the wheels. A reboot to (0, 0, 0) is a hard fault.
+- A recovery may only start if the park still fits by 27 s; otherwise it stays put.
+
+**Round 5 fixes: made AFTER the final review round, NOT reviewed.**
+- **No park on an uncertain pose:** any pose that comes back after a dropout of more than 0.1 s during the collect
+  leads to the controlled back-off and stow, then the robot **stays put** (phase `NO_PARK`, "!! no park: pose
+  uncertain after dropout").
+- **No inward stroke on a corrected pose:** a return after a gap of more than 0.1 s during IN / WIGGLE / DWELL ends
+  the inward collection at once and goes straight to the controlled back-off.
+
+**Open items (from auto-scoop).**
+- There is no proven ball count on LR1: the collect stops on its 6 s cap (AUTO) or on X / 20 s (Teleop).
+- The POLLEN size (5 in) is an assumption.
+- The DEPLOY / CONTACT distances and the creep gains are design numbers until the robot test.
+- The 24 in back-off is longer than the PARK AUTO's 12 in.
+- All `FlowerCollect` tuning constants are TODO (robot tune).
+- Robot checklist: README_LR1.md "FLOWER collect", steps 1-8. These cover the scoop on blocks, collecting by hand,
+  the A sequence, the limp / stop cases, JAMs, packing on the gate, the full AUTO on all 16 combinations, and the
+  partner rehearsal.

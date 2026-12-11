@@ -401,6 +401,21 @@ public class FlowerCollectTest {
         assertTrue(guard.state() != MotorGuard.State.JAM && guard.totalTrips() == 0);
     }
 
+    /** 11 Dec merge: a parked encoder reads -20 / 0 / +20 - still at 45 t/s, so the packed-stack rule still rests */
+    @Test
+    public void thePackedStackRuleRestsOnAPlusMinus20Encoder() {
+        Run r = new Run(station(), Double.NaN);
+        r.fc.startAuto(0);
+        double[] noise = {-20, 0, 20};
+        boolean rested = false;
+        for (int i = 0; r.t < 20 && r.fc.state() != FlowerCollect.State.DONE; i++) {
+            r.in.idxVel = noise[i % 3];
+            r.step();
+            rested |= r.fc.packed();
+        }
+        assertTrue("the old 20 t/s test never saw the stall", rested);
+    }
+
     /** review 1 (Opus): pose lost at the FLOWER = limp, never a stow there; the pose back = a controlled back-off */
     @Test
     public void poseLostAtTheFlowerGoesLimpThenBacksOffWhenThePoseReturns() {
