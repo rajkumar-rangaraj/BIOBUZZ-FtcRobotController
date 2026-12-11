@@ -141,6 +141,8 @@ public class FlowerAutoTest {
         double loseAt = Double.NaN, loseUntil = Double.POSITIVE_INFINITY;
         /** after the dropout the localizer reports this instead of the real pose (a rebooted Pinpoint) */
         AutoField.Pose returnsAs;
+        /** after the dropout the localizer reports the real pose shifted by {dx, dy, dh} (a small genuine error) */
+        double[] returnShift;
         AutoField.Pose poseAt28;
 
         Sim(AutoField.Alliance a, AutoField.Start s, AutoField.Slot slot, double wait) {
@@ -160,7 +162,10 @@ public class FlowerAutoTest {
                     robot.stepLeg(DT);
                 }
                 AutoField.Pose here = !healthy ? null
-                        : returnsAs != null && !Double.isNaN(loseAt) && t >= loseUntil ? returnsAs : robot.pose();
+                        : returnsAs != null && !Double.isNaN(loseAt) && t >= loseUntil ? returnsAs
+                        : returnShift != null && !Double.isNaN(loseAt) && t >= loseUntil
+                        ? new AutoField.Pose(robot.x + returnShift[0], robot.y + returnShift[1], robot.hDeg + returnShift[2])
+                        : robot.pose();
                 if (poseAt28 == null && t >= ParkSequencer.DRIVE_CUT_S) {
                     poseAt28 = robot.pose();
                 }
@@ -327,6 +332,46 @@ public class FlowerAutoTest {
         ok.returnsAs = new AutoField.Pose(ok.robot.x + 1.0, ok.robot.y, ok.robot.hDeg + 3);   // within the envelope
         ok.run(ok.t + 0.6);
         assertTrue(ok.seq.collect().poseFault() == null);
+    }
+
+    /** review 4: a ~2 s Pinpoint reboot to the Pedro origin is rejected on every alliance / start / slot; a genuine
+     *  small return after the same gap is accepted and the robot parks */
+    @Test
+    public void aNear2sRebootIsRejectedEverywhereAndASmallReturnIsAccepted() {
+        for (AutoField.Alliance a : ALL) {
+            for (AutoField.Start s : AutoField.Start.values()) {
+                for (AutoField.Slot slot : AutoField.Slot.values()) {
+                    for (boolean reboot : new boolean[]{true, false}) {
+                        Sim sim = new Sim(a, s, slot, 0);
+                        while (sim.seq.collect().state() != FlowerCollect.State.WIGGLE_IN && sim.t < 20) {
+                            sim.run(sim.t + DT / 2);
+                        }
+                        sim.loseAt = sim.t;
+                        sim.loseUntil = sim.t + 1.9;
+                        if (reboot) {
+                            sim.returnsAs = new AutoField.Pose(-72, -72, 0);   // Pedro (0, 0, 0)
+                        } else {
+                            sim.returnShift = new double[]{2.0, -1.5, 5.0};    // 2.5 in / 5 deg: coast + error
+                        }
+                        AutoField.Pose at = sim.robot.pose();
+                        sim.run(30);
+                        String id = a + " " + s + " " + slot + (reboot ? " reboot" : " small");
+                        assertTrue(id + " " + sim.problems, sim.problems.isEmpty());
+                        if (reboot) {
+                            assertEquals(id, FlowerAutoSequencer.Phase.FAULT, sim.seq.phase());
+                            assertTrue(id, sim.seq.localizationLost().startsWith("POSE JUMP"));
+                            assertTrue(id, sim.robot.pose().distanceTo(at) < 1e-9);
+                            assertEquals(id, 0, sim.stows);
+                        } else {
+                            assertNull(id, sim.seq.collect().poseFault());
+                            assertEquals(id + " " + sim.seq.fault(), FlowerAutoSequencer.Phase.DONE, sim.seq.phase());
+                            assertTrue(id + " done at " + sim.doneAt, sim.doneAt < ParkSequencer.DRIVE_CUT_S);
+                            assertEquals(id, 1, sim.stows);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /** review 3: an outage late in the collect never pushes the park past the cut - parked in time, or limp and put */

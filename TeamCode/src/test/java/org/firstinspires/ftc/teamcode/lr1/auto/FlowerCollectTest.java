@@ -476,6 +476,37 @@ public class FlowerCollectTest {
         assertEquals(stows, r.stows);
     }
 
+    /** review 4: with the wheels held by the sequence the envelope is fixed (4 in / 20 deg) whatever the gap - at every
+     *  FLOWER: a return 5 in or 25 deg off after 1.9 s is rejected, 3 in / 15 deg is accepted */
+    @Test
+    public void theJumpEnvelopeDoesNotGrowWithTheGapWhileTheWheelsAreHeld() {
+        for (FieldMap.Place f : FieldMap.Place.values()) {
+            if (!f.name().startsWith("FLOWER")) {
+                continue;
+            }
+            double[][] cases = {{5, 0, 0}, {0, 0, 25}, {3, 0, 0}, {0, 0, 15}, {2, 2, 10}};
+            boolean[] rejected = {true, true, false, false, false};
+            for (int k = 0; k < cases.length; k++) {
+                Run r = new Run(FlowerPlan.station(f), Double.NaN);
+                r.fc.startAuto(0);
+                while (r.fc.state() != FlowerCollect.State.WIGGLE_IN && r.t < 10) {
+                    r.step();
+                }
+                AutoField.Pose last = r.sim.pose();
+                for (double e = 0; e < 1.9; e += DT) {
+                    r.in.pose = null;
+                    FlowerCollect.Out o = r.fc.update(r.t, r.in);
+                    assertTrue(o.drive != null && maxAbs(o.drive) == 0);   // the wheels held at 0 meanwhile
+                    r.t += DT;
+                }
+                r.in.pose = new AutoField.Pose(last.x + cases[k][0], last.y + cases[k][1], last.headingDeg + cases[k][2]);
+                r.in.still = true;
+                r.fc.update(r.t, r.in);
+                assertEquals(f + " case " + k, rejected[k], r.fc.poseFault() != null);
+            }
+        }
+    }
+
     /** review 3: a pose back after the recovery deadline = no back-off: limp, robot stays (the AUTO's budget) */
     @Test
     public void noRecoveryPastRecoverBy() {
@@ -601,6 +632,10 @@ public class FlowerCollectTest {
                         f.y) > FlowerPlan.FLOWER_R_IN);
                 prev = p;
             }
+            // review 4: the back-off may go JUMP_MAX_IN further back (pose uncertainty after a dropout)
+            AutoField.Pose back = FlowerPlan.offset(anchor, -FlowerCollect.JUMP_MAX_IN, 0);
+            assertNull(f + " extended back-off", FlowerPlan.sweptProblem(FlowerPlan.offset(anchor,
+                    FlowerPlan.APPROACH_TO_CONTACT_IN, 0), back, FlowerPlan.WALL_GAP_IN, f));
         }
     }
 }

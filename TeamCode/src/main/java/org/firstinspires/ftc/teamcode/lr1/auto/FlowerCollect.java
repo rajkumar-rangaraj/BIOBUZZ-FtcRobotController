@@ -178,6 +178,17 @@ public final class FlowerCollect {
     private String poseFault = null;
     /** review 3: a returned pose must be within this of the last good one (robot commanded still meanwhile) */
     public static final double JUMP_IN = 2.0, JUMP_IN_S = 30.0, JUMP_DEG = 15.0, JUMP_DEG_S = 90.0;
+    /**
+     * review 4: while THIS sequence had the wheels (commanded 0 or the creep, never the driver) since the last good
+     * pose, the envelope never grows past this, whatever the gap: coast + a nudge by another robot. TODO(robot tune)
+     */
+    public static final double JUMP_MAX_IN = 4.0, JUMP_MAX_DEG = 20.0;
+    /** every loop since the last good pose had the wheels under this sequence (o.drive != null) */
+    private boolean wheelsOursSinceGood = true;
+    /** review 4: the largest accepted pose correction after a dropout (in) - widens the back-off and "clear" */
+    private double poseErr = 0;
+    /** a pose gap longer than this is a dropout (not a loop) */
+    public static final double POSE_GAP_S = 0.1;
     private String fault = null, endReason = "";
     private final Out out = new Out();
     // packed-stack rule (as ManualLogic's RB store)
@@ -206,6 +217,7 @@ public final class FlowerCollect {
         anchor = null;
         poseFault = null;
         forced = false;
+        poseErr = 0;
         stopPose = null;
         fault = null;
         endReason = "";
@@ -268,10 +280,10 @@ public final class FlowerCollect {
         if (p == null) {
             return false;
         }
-        if (wiggle && anchor != null && along(anchor, p) <= FlowerPlan.APPROACH_TO_CONTACT_IN - STOW_CLEAR_IN) {
+        if (wiggle && anchor != null && along(anchor, p) <= FlowerPlan.APPROACH_TO_CONTACT_IN - STOW_CLEAR_IN - poseErr) {
             return true;
         }
-        return stopPose != null && -along(stopPose, p) >= STOW_CLEAR_IN;
+        return stopPose != null && -along(stopPose, p) >= STOW_CLEAR_IN + poseErr;
     }
 
     /** how far {@code p} is ahead of {@code ref} along ref's heading (in) */
@@ -291,7 +303,12 @@ public final class FlowerCollect {
         } else if (active() && in.pose != null && lastGood != null) {   // idle: the driver may drive fast
             double gap = t - lastGoodT, d = in.pose.distanceTo(lastGood);
             double dh = Math.abs(AutoField.normalizeDeg(in.pose.headingDeg - lastGood.headingDeg));
-            if (d > JUMP_IN + JUMP_IN_S * gap || dh > JUMP_DEG + JUMP_DEG_S * gap) {
+            double maxIn = JUMP_IN + JUMP_IN_S * gap, maxDeg = JUMP_DEG + JUMP_DEG_S * gap;
+            if (wheelsOursSinceGood) {
+                maxIn = Math.min(maxIn, JUMP_MAX_IN);        // review 4: the gap never widens it (wheels held)
+                maxDeg = Math.min(maxDeg, JUMP_MAX_DEG);
+            }
+            if (d > maxIn || dh > maxDeg) {
                 poseFault = String.format(Locale.US, "POSE JUMP %.0f in / %.0f deg after %.2f s (Pinpoint reset?)",
                         d, dh, gap);
                 fault = poseFault;
@@ -304,12 +321,17 @@ public final class FlowerCollect {
                 } else if (active() && state != State.STOW && state != State.CLEAR_WAIT) {
                     limp(t);
                 }
+            } else if (gap > POSE_GAP_S) {
+                // review 4: an accepted return after a dropout may still be this far off: the back-off goes that much
+                // further and "clear" needs that much more room
+                poseErr = Math.max(poseErr, d);
             }
         }
         if (in.pose != null) {
             lastPose = in.pose;
             lastGood = in.pose;
             lastGoodT = t;
+            wheelsOursSinceGood = true;
         }
         if (!Double.isNaN(deployT) && t - deployT >= LR1Config.SCOOP_PWM_OFF_S && state != State.STOW) {
             deployT = Double.NaN;
@@ -464,6 +486,9 @@ public final class FlowerCollect {
                 || state == State.DWELL || state == State.HOLD || state == State.BACK_OFF);
         o.rollers = feed ? COLLECTOR_POWER : 0;
         o.indexer = packRule(t, feed ? STORE_POWER : 0, in.idxVel, feed);
+        if (o.drive == null) {
+            wheelsOursSinceGood = false;                     // the driver (TeleOp) has the wheels: speed envelope
+        }
         return o;
     }
 
@@ -493,8 +518,11 @@ public final class FlowerCollect {
             o.drive = zero();
             return false;
         }
-        double[] tgt = targets()[i];
+        double[] tgt = targets()[i].clone();
         boolean contact = contactTarget(i);
+        if (i == targets().length - 1) {
+            tgt[0] -= poseErr;                               // review 4: back off past the pose uncertainty
+        }
         AutoField.Pose goal = FlowerPlan.offset(anchor, tgt[0], tgt[1]);
         double[] p = CreepDrive.powers(in.pose, goal, contact ? CONTACT_TOL_IN : TOL_IN);
         // blocked (e.g. the stop face on the FLOWER): no progress for BLOCKED_S = done - the hub's speed control would
