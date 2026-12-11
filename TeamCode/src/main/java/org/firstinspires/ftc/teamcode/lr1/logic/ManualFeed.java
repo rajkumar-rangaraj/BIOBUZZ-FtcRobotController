@@ -28,8 +28,9 @@ public class ManualFeed {
      */
     public static final double HOLD_CLOSE_MAX_S = 0.15;
     /**
-     * Review round 2: the kicker has no feedback - after its last powered write the LOCK waits at least this long for
-     * its coast (still capped by {@link #HOLD_CLOSE_MAX_S}). TODO(bench-verify): film the kicker stopping after RB release
+     * Review round 2: the kicker has no feedback - the LOCK waits at least this long for its coast, counted (review round
+     * 3) from the FIRST ZERO kicker write after it was powered (the release / B / fault / LB-pause loop's write, stamped
+     * with a fresh clock in {@link #feedWritten}) - still capped by {@link #HOLD_CLOSE_MAX_S}. TODO(bench-verify): film the kicker stopping after RB release
      */
     public static final double KICKER_COAST_S = 0.10;
 
@@ -95,9 +96,9 @@ public class ManualFeed {
      * write cannot shorten them (as ManualLogic.blockerWritten for the settle).
      */
     public void feedWritten(double tWrite) {
-        if (kickerWritePending) {
-            kickerOnT = Math.max(kickerOnT, tWrite);        // review round 2: the coast counts from the real write
-            kickerWritePending = false;
+        if (kickerOffPending) {
+            kickerOffT = Math.max(kickerOffT, tWrite);      // review round 3: the coast counts from the real ZERO write
+            kickerOffPending = false;
         }
         if (stopPending && state == State.CLOSING) {
             since = Math.max(since, tWrite);
@@ -234,9 +235,10 @@ public class ManualFeed {
                     go(t - openT >= OPEN_DELAY_S - 1e-9 ? State.FEED : State.OPEN, t);
                 } else {
                     boolean newStill = !feedMoving && ts > holdCloseSampleT && sampleFresh(ts);
-                    // review round 2: and the kicker (no feedback) has coasted KICKER_COAST_S since its last powered
+                    // review round 2 / 3: and the kicker (no feedback) has coasted KICKER_COAST_S since its first zero
                     // write; HOLD_CLOSE_MAX_S caps it all
-                    boolean kickerCoasted = Double.isNaN(kickerOnT) || t - kickerOnT >= KICKER_COAST_S - 1e-9;
+                    boolean kickerCoasted = !kickerPowered
+                            && (Double.isNaN(kickerOffT) || t - kickerOffT >= KICKER_COAST_S - 1e-9);
                     if ((newStill && kickerCoasted) || t - closingT0 >= HOLD_CLOSE_MAX_S - 1e-9) {
                         go(State.IDLE, t);                  // LOCK
                     }
@@ -250,8 +252,13 @@ public class ManualFeed {
         kicker = state == State.FEED && flywheelOk ? kickerPower : 0;
         blockerRetract = state != State.IDLE;
         if (kicker > 0) {
-            kickerOnT = t;                                  // provisional: feedWritten moves it to the real write
-            kickerWritePending = true;
+            kickerPowered = true;
+            kickerOffT = Double.NaN;
+            kickerOffPending = false;
+        } else if (kickerPowered) {
+            kickerPowered = false;                          // the first zero after power (release / B / fault / LB)
+            kickerOffT = t;                                 // provisional: feedWritten moves it to the real write
+            kickerOffPending = true;
         }
     }
 
@@ -267,8 +274,9 @@ public class ManualFeed {
     }
 
     /** hold-to-shoot: when the FIRST unlock of this open period was commanded / really written (NaN = locked) */
-    private double openT = Double.NaN, kickerOnT = Double.NaN;
-    private boolean unlockPending = false, kickerWritePending = false;
+    private double openT = Double.NaN, kickerOffT = Double.NaN;
+    /** hold-to-shoot: the kicker is powered (this sequence's view); its coast starts at the first zero write after it */
+    private boolean unlockPending = false, kickerPowered = false, kickerOffPending = false;
 
     private void goHoldClosing(double t, double ts) {
         go(State.CLOSING, t);

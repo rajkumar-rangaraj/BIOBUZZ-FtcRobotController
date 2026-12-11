@@ -239,9 +239,11 @@ public class ManualFeedTest {
         assertEquals(ManualFeed.State.CLOSING, f.state());
         assertTrue(f.blockerRetract);
         assertEquals(0.0, f.indexer + f.kicker, E);
-        f.update(0.22, false, true, false);                  // the next sample reads still, but the kicker last ran
-        assertTrue("at 0.14: still coasting (review round 2)", f.blockerRetract);
-        f.update(0.24, false, true, false);                  // 0.10 s after the kicker's last power: LOCK
+        f.update(0.22, false, true, false);                  // the next sample reads still, but the kicker went to
+        assertTrue("0 at 0.16: still coasting (review rounds 2 / 3)", f.blockerRetract);
+        f.update(0.24, false, true, false);
+        assertTrue(f.blockerRetract);
+        f.update(0.26, false, true, false);                  // 0.10 s after the kicker's first zero: LOCK
         assertEquals(ManualFeed.State.IDLE, f.state());
         assertFalse(f.blockerRetract);
         // again; this time it keeps reading moving: LOCK at HOLD_CLOSE_MAX_S, never later
@@ -275,7 +277,9 @@ public class ManualFeedTest {
         assertTrue(f.blockerRetract);
         f.update(0.22, false, true, false, 0.20);            // the same sample again (no new read)
         assertTrue(f.blockerRetract);
-        f.update(0.24, false, true, false, 0.24);            // a new still sample
+        f.update(0.24, false, true, false, 0.24);            // a new still sample, the kicker off only 0.04 s
+        assertTrue(f.blockerRetract);
+        f.update(0.30, false, true, false, 0.30);            // the kicker's coast over too
         assertFalse(f.blockerRetract);
     }
 
@@ -329,12 +333,53 @@ public class ManualFeedTest {
         assertTrue(f.kicker > 0);
         f.feedWritten(1.13);                                 // the kicker's last powered write
         f.update(1.14, false, true, false);                  // released, still
-        f.feedWritten(1.15);
-        f.update(1.16, false, true, false);                  // a new still sample, kicker 0.03 s off
+        f.feedWritten(1.15);                                 // review round 3: the coast starts at this ZERO write
+        f.update(1.16, false, true, false);                  // a new still sample, kicker 0.01 s off
         assertTrue("the kicker still coasts", f.blockerRetract);
-        f.update(1.22, false, true, false);                  // 0.09 s
+        f.update(1.24, false, true, false);                  // 0.09 s
         assertTrue(f.blockerRetract);
-        f.update(1.23, false, true, false);                  // 0.10 s after the kicker's last powered write
+        f.update(1.25, false, true, false);                  // 0.10 s after the kicker's first zero write
+        assertFalse(f.blockerRetract);
+    }
+
+    /** review round 3: a SLOW release loop - the coast counts from the real zero write, not the last powered one */
+    @Test
+    public void aDelayedReleaseWriteStillGivesTheKickerItsFullCoast() {
+        ManualFeed f = new ManualFeed();
+        f.holdToShoot = true;
+        f.update(1.00, true, true, false);
+        f.update(1.12, true, true, false);
+        f.feedWritten(1.13);                                 // the kicker's last powered write
+        f.update(1.14, false, true, false);                  // release decided at 1.14 ...
+        f.feedWritten(1.30);                                 // ... the zero power really went out at 1.30 (slow loop)
+        for (double t = 1.32; t < 1.395; t += DT) {          // still samples 1.32 .. 1.38
+            f.update(t, false, true, false);
+            assertTrue("coast only " + (t - 1.30) + " s after the real zero write", f.blockerRetract);
+        }
+        f.update(1.40, false, true, false);                  // 0.10 s after the real zero write
+        assertFalse(f.blockerRetract);
+        // a moving stack: the 0.15 s cap counts from the same real write
+        f.update(2.00, true, true, true);
+        f.update(2.12, true, true, true);
+        f.update(2.14, false, true, true);
+        f.feedWritten(2.30);
+        f.update(2.44, false, true, true);
+        assertTrue(f.blockerRetract);
+        f.update(2.45, false, true, true);
+        assertFalse("LOCKED at the cap, 0.15 s after the real zero write", f.blockerRetract);
+    }
+
+    /** review round 3: an LB pause (flywheel-ok false) is the kicker's first zero too - its coast counts from there */
+    @Test
+    public void aPauseBeforeTheReleaseStartsTheCoastAtThePause() {
+        ManualFeed f = new ManualFeed();
+        f.holdToShoot = true;
+        f.update(1.00, true, true, false);
+        f.update(1.12, true, true, false);                   // kicker on
+        f.update(1.14, true, false, false);                  // paused (LB / sag): kicker 0
+        f.feedWritten(1.15);
+        f.update(1.30, false, true, false);                  // released long after the pause
+        f.update(1.32, false, true, false);                  // new still sample, the kicker stopped 0.17 s ago
         assertFalse(f.blockerRetract);
     }
 

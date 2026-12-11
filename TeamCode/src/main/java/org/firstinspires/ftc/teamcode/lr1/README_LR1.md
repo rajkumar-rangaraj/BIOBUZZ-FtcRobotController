@@ -329,8 +329,8 @@ MANUAL details (11 Dec: HOLD-TO-SHOOT, as the "LR1 Shoot Test (web)" ShootRig th
   NON-STOP through every ball's dip. The one pause left (kept from 10 Dec): the flywheel below 85 % of its preset (a
   4-ball volley sags 2600 -> ~1450 RPM) - the gate stays open, feed + kicker wait, on again at 90 %. **RELEASE RB
   (and B, a fault, the flywheel off) = indexer + kicker 0 in the SAME loop; the gate stays open until a NEW indexer
-  reading is still (< 45 t/s) AND the kicker has coasted `ManualFeed.KICKER_COAST_S` = 0.10 s since its last powered
-  write (review round 2, TODO bench-verify) - or `ManualFeed.HOLD_CLOSE_MAX_S` = 0.15 s after the zero write - then
+  reading is still (< 45 t/s) AND the kicker has coasted `ManualFeed.KICKER_COAST_S` = 0.10 s since its FIRST ZERO
+  write (review round 3: stamped with a fresh clock at the release / B / fault / LB-pause loop's real write) (review round 2, TODO bench-verify) - or `ManualFeed.HOLD_CLOSE_MAX_S` = 0.15 s after the zero write - then
   LOCKs** (review round 1: no pinch on a coasting stack; the lock is written after the zero feed powers). Pressed again
   while it is still closing = feed at once if the FIRST unlock is already 0.12 s old, else it waits for the rest of the
   0.12 s (review round 2: tap / release / re-press). The 0.12 s counts from the REAL unlock write (the OpMode reads a

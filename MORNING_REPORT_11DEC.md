@@ -18,9 +18,10 @@ Robot LR1, team 37102. The robot was off: nothing was installed, pushed or merge
 - **Loop time:** measured on the sims only. No code change (section 5).
 - **OpMode list:** 33 more OpModes hidden with `@Disabled` (36 hidden in all, no code deleted). 23 are kept. Lists are in section 6 and in
   README_LR1.md.
-- **Tests:** 864 unit tests, 0 failures. `assembleDebug` succeeded (after review round 2).
+- **Tests:** 866 unit tests, 0 failures. `assembleDebug` succeeded (after review round 3).
 - **Review round 1 (01:24):** 4 items fixed in ddfaceb. See section 8.
 - **Review round 2 (01:36):** 4 items fixed. See section 9.
+- **Review round 3 (01:45):** 1 item fixed. See section 10.
 
 ## 1. Branch and commits
 
@@ -70,8 +71,8 @@ What changed, by task:
 
 ## 2. Test results
 
-`.\gradlew.bat -q :TeamCode:testDebugUnitTest assembleDebug`: **864 tests, 0 failures, 0 errors** (116 result
-files), re-run after review round 2. The APK built (`TeamCode-debug.apk`). The baseline before the work was 858 tests, 0 failures. MANUAL lost the
+`.\gradlew.bat -q :TeamCode:testDebugUnitTest assembleDebug`: **866 tests, 0 failures, 0 errors** (116 result
+files), re-run after review round 3. The APK built (`TeamCode-debug.apk`). The baseline before the work was 858 tests, 0 failures. MANUAL lost the
 tests for the removed tap-volley features, and new tests were added.
 
 New or changed tests:
@@ -333,3 +334,19 @@ merging that branch, keep its new OpModes enabled.
    CLOSED": the `closeMaxWaitS` close with no still readings, and the `closeCapS` cap. The text is "... with NO
    indexer speed reading" when the speed is missing. Only a close on proven stillness is a normal close.
    - Tested: missing readings, sustained motion (300 t/s), and the still close (no fault).
+
+## 10. Review round 3 (01:45)
+
+**(GPT MED) The kicker coast counted from the wrong write.** The 0.10 s timer started at the kicker's last powered
+write, so a slow release loop gave only about 20 ms of real coast.
+- `ManualFeed` now starts it at the FIRST ZERO kicker write after the kicker was powered: the release, B, fault or
+  LB-pause loop.
+- The time is moved to the real write by `feedWritten`, which the OpMode calls with a fresh clock read right after
+  the kicker and indexer writes, as for `unlockWritten`.
+- The 0.15 s cap counts from the same real zero write and is unchanged.
+- Tests:
+  - `aDelayedReleaseWriteStillGivesTheKickerItsFullCoast`: a 160 ms late zero write does not lock before 0.10 s after
+    it, and the cap is at 0.15 s after it;
+  - `aPauseBeforeTheReleaseStartsTheCoastAtThePause`.
+- Impact: with a still stack, the lock now comes 0.10 s after the release loop's zero write (one loop later than in
+  round 2).

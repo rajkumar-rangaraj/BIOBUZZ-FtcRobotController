@@ -125,11 +125,11 @@ public class ManualLogicTest {
         assertEquals("release: feed 0 at once", 0, out.kicker + out.indexer, EPS);
         assertTrue("the gate waits for a new still reading", out.blockerRetract);
         assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> gate locking"));
-        for (int i = 0; i < 3; i++) {                        // still readings, but the kicker coasts (review round 2)
+        for (int i = 0; i < 4; i++) {                        // still readings, but the kicker coasts (review round 2)
             step();
             assertTrue("kicker coast " + i, out.blockerRetract);
         }
-        step();                                              // 0.10 s after the kicker's last power
+        step();                                              // 0.10 s after the kicker's first zero (release loop)
         assertFalse("still (idxVel 0) + the kicker coasted: LOCKED", out.blockerRetract);
         assertTrue(m.lastButton(), m.lastButton().startsWith("RB -> gate LOCKED: RB released"));
         in.b = true;                                         // B: flywheel off + clear faults
@@ -372,8 +372,10 @@ public class ManualLogicTest {
         step();
         assertTrue("the kicker's 0.10 s coast is not over yet", out.blockerRetract);
         step();
+        assertTrue("review round 3: the coast counts from the release loop's zero write", out.blockerRetract);
+        step();
         assertFalse(out.blockerRetract);
-        assertEquals(0.08, t - 0.02 - rel, 1e-6);
+        assertEquals(0.10, t - 0.02 - rel, 1e-6);
         in.idxVel = 0;
     }
 
