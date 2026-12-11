@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.lr1.bench;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShotWindow;
@@ -36,8 +37,16 @@ final class ShootRig {
     private double holdStillSince = Double.NaN, packedUntil = Double.NaN;
     private boolean gateOpenCmd = true, lastRb = false, lastLb = false, lastY = false, packed = false;
     private int loop = 0;
+    private CsvLog log;
     double rpmTarget = 0;
     String lastFireSource = "-", lastClear = "-";
+
+    /** every loop to /sdcard/lr1/{name}_*.csv (call before start) */
+    void log(String name) {
+        log = new CsvLog(name, "t", "state", "message", "targetRpm", "rpm", "atSpeed", "shooterFault", "gateDeg",
+                "gateArrived", "idxCmd", "idxOut", "idxVel", "idxJam", "packed", "kicker", "rollersOut", "rollersJam",
+                "readOk", "volleys");
+    }
 
     ShootRig(LR1Hardware hw, WebCfg cfg) {
         this.hw = hw;
@@ -180,6 +189,12 @@ final class ShootRig {
         if (hw.blocker != null) {
             hw.blocker.setPosition(gateDeg / LR1Config.SERVO_RANGE_DEG);   // PWM was enabled once in start()
         }
+        if (log != null) {
+            log.row(t, window.state(), window.message().replace(',', ';'), rpmTarget, shooter.rpm(), atSpeed ? 1 : 0,
+                    shooter.faulted() ? String.valueOf(shooter.faultReason()).replace(',', ';') : "", gateDeg, gateArrived ? 1 : 0, idx,
+                    indexer.lastOut(), indexer.vel(), indexer.jammed() ? String.valueOf(indexer.guard.lastReason()).replace(',', ';') : "",
+                    packed ? 1 : 0, kick, rollers.lastOut(), rollers.jammed() ? 1 : 0, readOk ? 1 : 0, window.volleys());
+        }
     }
 
     private static double clamp(double p) {
@@ -201,6 +216,9 @@ final class ShootRig {
 
     /** shutdown as MANUAL: everything off; an OPEN gate locks only once the feed is seen still */
     void shutdown() {
+        if (log != null) {
+            log.close();
+        }
         boolean interrupted = Thread.interrupted();
         boolean canCommand = !LR1Hardware.dangerousWritesBlocked();
         hw.stopAll(!gateOpenCmd);

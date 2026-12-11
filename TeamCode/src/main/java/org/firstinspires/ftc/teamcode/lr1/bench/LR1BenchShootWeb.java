@@ -65,6 +65,7 @@ public class LR1BenchShootWeb extends LinearOpMode {
                 return;
             }
             rig = new ShootRig(hw, cfg);          // FIRE / ABORT counters start from the values saved now
+            rig.log("shoottest");
             ElapsedTime clock = new ElapsedTime();
             rig.start(clock.seconds());
             double volts = hw.volts();

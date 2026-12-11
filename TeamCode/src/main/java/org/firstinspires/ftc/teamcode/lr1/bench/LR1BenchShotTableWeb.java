@@ -183,6 +183,7 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
         WebCfg.Counter save = new WebCfg.Counter(cfg, "SAVE", 0), undo = new WebCfg.Counter(cfg, "UNDO", 0),
                 reset = new WebCfg.Counter(cfg, "RESET_POSE", 0);
         HoldToConfirm undoHold = new HoldToConfirm(1.0), resetHold = new HoldToConfirm(1.0);
+        rig.log("shottable");
         ElapsedTime clock = new ElapsedTime();
         rig.start(clock.seconds());
         double volts = hw.volts(), heldRpm = Double.NaN;
