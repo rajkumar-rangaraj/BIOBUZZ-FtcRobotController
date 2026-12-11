@@ -67,7 +67,7 @@ final class ShootRig {
      * until the lock has settled (as MANUAL's blockerClosedAt).
      */
     void start(double t) {
-        noGate = cfg.bool("NO_GATE", true);
+        noGate = cfg.bool("NO_GATE", false);
         if (noGate) {
             hw.servoOff(hw.blocker);                         // the broken gate: never driven
         } else if (hw.blocker != null) {
