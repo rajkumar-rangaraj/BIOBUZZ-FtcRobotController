@@ -75,6 +75,34 @@ public final class CellCheck {
     }
 
     /**
+     * Review 12 Dec, round 3: the SDK stamps a webcam frame when its callback takes it from the native buffer, so ONE
+     * buffered frame from before the settle can carry a time after it. The first frame stamped after {@code afterNanos}
+     * is therefore not used to verify UP (a DOWN reading on it still vetoes, in the op mode); only a SECOND, distinct
+     * frame (newer stamp than the first) is.
+     */
+    public static final class SecondFrame {
+        public enum Verdict { IGNORE, FIRST, USE }
+
+        private final long afterNanos;
+        private long firstNanos = 0;
+
+        public SecondFrame(long afterNanos) {
+            this.afterNanos = afterNanos;
+        }
+
+        public Verdict offer(long frameNanos, long nowNanos) {
+            if (!capturedAfter(frameNanos, afterNanos, nowNanos)) {
+                return Verdict.IGNORE;
+            }
+            if (firstNanos == 0) {
+                firstNanos = frameNanos;
+                return Verdict.FIRST;
+            }
+            return frameNanos > firstNanos ? Verdict.USE : Verdict.IGNORE;   // the same frame again: not a second one
+        }
+    }
+
+    /**
      * The verdict over an aim's frames (oldest first): UP only when the median of the last {@link #FRAMES} AND the latest
      * frame are both up. A latest frame that reads DOWN vetoes the shot (the CELL may just have tipped): G417 fails safe.
      */

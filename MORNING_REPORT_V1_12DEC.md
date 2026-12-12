@@ -107,3 +107,16 @@ Now (reserve 1.0 s, return by 14.65 s):
 Tests: `CellCheckTest.gardenFeedFrameMustBeCapturedAfterTheSettleAndRecent` and `GardenFeedGateTest`. Totals: 24 result files, 233 tests, 0 failures; `assembleDebug` OK.
 
 **Robot check:** in the GARDEN volley log, the line `CELL in front still UP right before the GARDEN feed (… frame captured x.xx s after the flywheel was ready)` must appear, and FIRE done must not say `the UP frame was … old`. If it says that every time, the camera latency is above 0.3 s: tell the programmers. The plan still fails safe (POLLEN kept, it parks).
+
+## Review round 3 (GPT) — fixed
+
+**Late frame stamps:** the SDK stamps a webcam frame when the callback takes it from the native buffer, so one buffered pre-settle frame could carry a time after the flywheel-ready moment. Now:
+
+- The **first** frame stamped after that moment is discarded; a DOWN reading on it still vetoes.
+- A **second, distinct** frame (newer stamp) must read UP within the 0.5 s re-check.
+- That second frame must be ≤ 0.3 s old at the first pocket.
+- Otherwise the POLLEN are kept (log: `no SECOND frame of the CELL in front captured after the settle`).
+
+The code is `CellCheck.SecondFrame`; the test is `gardenFeedUsesTheSecondFrameAfterTheSettle`. Totals: 24 result files, 234 tests, 0 failures; `assembleDebug` OK. Opus confirmed that `frameAcquisitionNanoTime` is on `System.nanoTime()`.
+
+**Robot check:** if the log often says `no SECOND frame`, the camera is below ~4 processed frames/s. The plan fails safe (it parks).

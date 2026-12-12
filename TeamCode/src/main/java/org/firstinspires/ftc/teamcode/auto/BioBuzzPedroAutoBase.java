@@ -703,7 +703,9 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
     /**
      * G417 for the GARDEN volley, right before its feed (review 12 Dec: the aim's verdict was 0.5 s+ old): the flywheel at
      * speed (it kept spinning since the pre-loads), then a frame of the CELL in front CAPTURED after that moment
-     * (CellCheck.capturedAfter: an unread old frame from a stalled camera doesn't count), and the verdict with it UP
+     * (CellCheck.capturedAfter: an unread old frame from a stalled camera doesn't count) - the SECOND such frame, as the
+     * SDK may stamp one buffered pre-settle frame late (CellCheck.SecondFrame; a DOWN first one vetoes) - and the verdict
+     * with it UP
      * (CellCheck.freshUp). Returns that frame's capture time (fire() also needs it at most
      * CellCheck.FEED_FRAME_MAX_AGE_SEC old when the first pocket starts), 0 = keep the POLLEN: no such frame in
      * GARDEN_RECHECK_SEC, not UP, the flywheel not ready or a pose loss.
@@ -718,6 +720,7 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
             ready = robot.updateLauncherReady();
         }
         long readyNanos = System.nanoTime();                    // frames captured before this don't count
+        CellCheck.SecondFrame second = new CellCheck.SecondFrame(readyNanos);
         int framesBefore = aimHeights.size();
         long frameNanos = 0;
         double end = Math.min(now() + GARDEN_RECHECK_SEC, fireDeadline());
@@ -726,8 +729,11 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
             if (vision.update()) {
                 HiveVision.Target t = frontCell();
                 lastTarget = t;
-                if (t != null && CellCheck.capturedAfter(t.frameNanos, readyNanos, System.nanoTime())) {
-                    noteAimFrame(t);
+                CellCheck.SecondFrame.Verdict v = t == null ? CellCheck.SecondFrame.Verdict.IGNORE
+                        : second.offer(t.frameNanos, System.nanoTime());
+                if (v == CellCheck.SecondFrame.Verdict.USE
+                        || (v == CellCheck.SecondFrame.Verdict.FIRST && !CellCheck.up(t.heightIn()))) {
+                    noteAimFrame(t);                            // the 2nd frame verifies; a DOWN 1st frame vetoes
                     frameNanos = t.frameNanos;
                 }
             }
@@ -739,7 +745,7 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
                 + " captured %.2f s after the flywheel was ready)", aimHeights.get(aimHeights.size() - 1),
                 (frameNanos - readyNanos) / 1e9)
                 : "GARDEN POLLEN kept: " + (poseLostOnce ? "pose lost" : !ready ? "flywheel not at speed"
-                : aimHeights.size() == framesBefore ? "no frame of the CELL in front captured after the settle"
+                : aimHeights.size() == framesBefore ? "no SECOND frame of the CELL in front captured after the settle"
                 : String.format("CELL in front not UP now (last frame %.1f in)", aimHeights.get(aimHeights.size() - 1))));
         return ok ? frameNanos : 0;
     }

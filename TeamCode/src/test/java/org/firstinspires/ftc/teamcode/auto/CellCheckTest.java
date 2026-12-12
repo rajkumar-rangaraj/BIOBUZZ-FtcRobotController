@@ -48,6 +48,26 @@ public class CellCheckTest {
         assertFalse(CellCheck.stillRecent(0, frame));
     }
 
+    /**
+     * Review 12 Dec, round 3: one buffered pre-settle frame can be stamped after the ready moment. The first frame
+     * stamped after it never verifies UP; a second, distinct (newer) frame does.
+     */
+    @Test
+    public void gardenFeedUsesTheSecondFrameAfterTheSettle() {
+        long ready = 5_000_000_000L, ms = 1_000_000L;
+        CellCheck.SecondFrame f = new CellCheck.SecondFrame(ready);
+        assertEquals("stamped before the ready moment", CellCheck.SecondFrame.Verdict.IGNORE,
+                f.offer(ready - 40 * ms, ready + 10 * ms));
+        assertEquals("first after it: maybe a buffered old frame", CellCheck.SecondFrame.Verdict.FIRST,
+                f.offer(ready + 20 * ms, ready + 30 * ms));
+        assertEquals("the same frame again is not a second one", CellCheck.SecondFrame.Verdict.IGNORE,
+                f.offer(ready + 20 * ms, ready + 60 * ms));
+        assertEquals("older than the first", CellCheck.SecondFrame.Verdict.IGNORE, f.offer(ready + 10 * ms, ready + 70 * ms));
+        assertEquals(CellCheck.SecondFrame.Verdict.USE, f.offer(ready + 70 * ms, ready + 90 * ms));
+        assertEquals("no capture time never counts", CellCheck.SecondFrame.Verdict.IGNORE,
+                new CellCheck.SecondFrame(ready).offer(0, ready + 90 * ms));
+    }
+
     /** The real readings at the S1 shot spot fall clearly on their side of the threshold. */
     @Test
     public void realReadingsAreClear() {
