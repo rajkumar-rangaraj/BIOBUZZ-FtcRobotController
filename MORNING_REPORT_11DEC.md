@@ -558,3 +558,11 @@ forward via cos / sin - no change (tested at the new start).
    hard reasons (no solution, untrusted / faulted turret, CELL out of reach) block at once (`AimBlock`).
 2. (GPT) The turret seek / drive now runs BEFORE the aim check and the feed write, so its guard validates this loop's
    encoder sample (a JUMP faults the turret and blocks the feed in the same loop).
+
+### Final review (round 5): Opus nothing significant; GPT 1 MED (bench only), fixed AFTER the final review - NOT reviewed
+
+- Shot Table Builder: manual aim left the aim filter "allowed", so switching AIM_TURRET on with a reachable CELL 60 deg
+  off allowed firing for 0.2 s (NO_GATE + FEED could feed while the turret slewed). Now the `AimBlock` is reset to
+  BLOCKED when auto-aim is switched on or the wanted bearing jumps by more than 2 deg, and an aim error blocks at once;
+  the 0.2 s grace applies only to a feed already in progress (`ShootRig.feeding()`: a volley, an RB hold or the
+  NO_GATE FEED). Tests: `LR1BenchShotTableWebTest`. 943 tests, 0 failures; assembleDebug OK.

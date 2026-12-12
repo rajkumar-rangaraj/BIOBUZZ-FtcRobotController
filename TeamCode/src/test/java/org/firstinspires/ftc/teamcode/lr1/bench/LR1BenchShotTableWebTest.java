@@ -48,22 +48,38 @@ public class LR1BenchShotTableWebTest {
         assertEquals(0, ShootRig.noGateFeedPower(false, true, null, 0.9), 1e-9);
     }
 
-    /** round 4: an aim error blocks only after 0.2 s; a hard reason at once; allowed again after 0.2 s clean */
+    /** rounds 4 + 5: an aim error blocks at once, but a feed in progress gets 0.2 s; hard reasons at once */
     @Test
-    public void theAimBlockHoldsAnAimErrorForPoint2SecondsAndHardReasonsNot() {
+    public void theAimBlockGivesOnlyAFeedInProgressAPoint2SecondGrace() {
         LR1BenchShotTableWeb.AimBlock b = new LR1BenchShotTableWeb.AimBlock(0.2);
-        assertEquals("not aimed yet", b.update(0.0, null));
-        assertEquals("not aimed yet", b.update(0.1, null));
-        assertNull("aimed 0.2 s", b.update(0.2, null));
-        assertNull("one loop of jitter", b.update(0.22, "aim error 2.5 deg > 2.0"));
-        assertNull(b.update(0.24, null));
-        assertNull(b.update(0.26, "aim error 3.0 deg > 2.0"));
-        assertNull(b.update(0.40, "aim error 3.0 deg > 2.0"));
-        assertTrue(b.update(0.46, "aim error 3.0 deg > 2.0").startsWith("aim error"));
-        assertTrue("still blocked", b.update(0.50, null) != null);
-        assertNull(b.update(0.70, null));
-        assertTrue("hard reason: at once", b.update(0.72, "turret angle not trusted (no zero or a turret fault)")
+        assertEquals("not aimed yet", b.update(0.0, null, false));
+        assertEquals("not aimed yet", b.update(0.1, null, false));
+        assertNull("aimed 0.2 s", b.update(0.2, null, false));
+        assertNull("feeding: one loop of jitter", b.update(0.22, "aim error 2.5 deg > 2.0", true));
+        assertNull(b.update(0.24, null, true));
+        assertNull(b.update(0.26, "aim error 3.0 deg > 2.0", true));
+        assertNull(b.update(0.40, "aim error 3.0 deg > 2.0", true));
+        assertTrue(b.update(0.46, "aim error 3.0 deg > 2.0", true).startsWith("aim error"));
+        assertTrue("still blocked", b.update(0.50, null, false) != null);
+        assertNull(b.update(0.70, null, false));
+        assertTrue("not feeding: no grace", b.update(0.72, "aim error 2.5 deg > 2.0", false).startsWith("aim error"));
+        assertTrue("hard reason: at once", b.update(1.20, "turret angle not trusted (no zero or a turret fault)", true)
                 .startsWith("turret angle not trusted"));
+    }
+
+    /** round 5: auto-aim switched on (or the bearing jumped) with the turret 60 deg off: blocked at once, no 0.2 s window */
+    @Test
+    public void aResetBlocksAtOnceUntilAimedAgain() {
+        LR1BenchShotTableWeb.AimBlock b = new LR1BenchShotTableWeb.AimBlock(0.2);
+        b.update(0.0, null, false);
+        assertNull("manual mode: allowed", b.update(0.3, null, false));
+        b.reset("auto-aim just switched on - aiming");
+        String r = b.update(0.32, LR1BenchShotTableWeb.aimInhibit(true, 60, 0, 2.0), true);
+        assertTrue(r, r.startsWith("aim error 60.0"));
+        assertTrue(b.update(0.34, null, true) != null);
+        assertNull("aimed 0.2 s", b.update(0.54, null, true));
+        b.reset("the CELL bearing jumped - aiming");
+        assertEquals("the CELL bearing jumped - aiming", b.update(0.56, null, true));
     }
 
     @Test

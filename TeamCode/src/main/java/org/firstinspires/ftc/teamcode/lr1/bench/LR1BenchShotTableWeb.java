@@ -68,11 +68,16 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
     /** an aim error must last this long to block / be gone this long to allow (the TeleOp's AimGate hold) */
     static final double AIM_HOLD_S = 0.2;
     private final AimBlock aimBlock = new AimBlock(AIM_HOLD_S);
+    /** round 5: auto-aim was on last loop / the wanted bearing last loop (a jump > AIM_TOL_DEG re-blocks) */
+    private boolean lastAutoAim = false;
+    private double lastWantedDeg = Double.NaN;
 
     /**
-     * Review 13 Dec (round 4): time filter on {@link #aimInhibit}. A hard reason (no solution, untrusted / faulted
-     * turret, CELL out of reach) blocks at once; an "aim error" blocks only after {@code holdS} in a row; once blocked,
-     * shooting is allowed again only after {@code holdS} with no reason. Starts blocked ("not aimed yet").
+     * Review 13 Dec (rounds 4 + 5): time filter on {@link #aimInhibit}. A hard reason (no solution, untrusted / faulted
+     * turret, CELL out of reach) blocks at once; an "aim error" blocks at once too, EXCEPT while a feed is already in
+     * progress ({@code feeding}): then only after {@code holdS} in a row (one loop of jitter never aborts a volley).
+     * Once blocked, shooting is allowed again only after {@code holdS} with no reason. Starts blocked ("not aimed
+     * yet"); {@link #reset} = blocked again (auto-aim switched on, the wanted bearing jumped).
      */
     static final class AimBlock {
         private final double holdS;
@@ -83,8 +88,15 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
             this.holdS = holdS;
         }
 
+        /** blocked until aimed again for holdS */
+        void reset(String why) {
+            blocked = why;
+            badSince = Double.NaN;
+            okSince = Double.NaN;
+        }
+
         /** @return the block reason now (null = may shoot) */
-        String update(double t, String reason) {
+        String update(double t, String reason, boolean feeding) {
             if (reason == null) {
                 badSince = Double.NaN;
                 if (blocked != null) {
@@ -103,8 +115,9 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
                 badSince = Double.NaN;
                 return blocked;
             }
-            if (blocked != null) {
+            if (blocked != null || !feeding) {
                 blocked = reason;
+                badSince = Double.NaN;
                 return blocked;
             }
             if (Double.isNaN(badSince)) {
@@ -369,9 +382,18 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
             }
             // review 13 Dec: in auto-aim mode no FIRE / RB volley unless the turret really points at the CELL (a 2 deg
             // aim error must last 0.2 s to block - as the TeleOp's AimGate, no abort on one loop of jitter)
-            rig.fireInhibit = aimBlock.update(t, aimInhibit(autoAim,
-                    solver.valid && poseOk ? solver.turretWantedDeg : Double.NaN,
-                    turret.zeroTrusted() && !turret.guard().faulted() ? turret.deg() : Double.NaN, AIM_TOL_DEG));
+            double wantedNow = solver.valid && poseOk ? solver.turretWantedDeg : Double.NaN;
+            if (autoAim && !lastAutoAim) {
+                aimBlock.reset("auto-aim just switched on - aiming");
+            } else if (autoAim && Double.isFinite(wantedNow) && Double.isFinite(lastWantedDeg)
+                    && Math.abs(TurretMath.wrap180(wantedNow - lastWantedDeg)) > AIM_TOL_DEG) {
+                aimBlock.reset("the CELL bearing jumped - aiming");
+            }
+            lastAutoAim = autoAim;
+            lastWantedDeg = wantedNow;
+            rig.fireInhibit = aimBlock.update(t, aimInhibit(autoAim, wantedNow,
+                    turret.zeroTrusted() && !turret.guard().faulted() ? turret.deg() : Double.NaN, AIM_TOL_DEG),
+                    rig.feeding());
             rig.update(t, volts, rpm, readOk, gamepad1.right_bumper || gamepad2.right_bumper,
                     gamepad1.left_bumper || gamepad2.left_bumper, gamepad1.x || gamepad2.x);
 

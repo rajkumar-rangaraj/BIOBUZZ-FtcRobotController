@@ -302,6 +302,11 @@ final class ShootRig {
         }
     }
 
+    /** a feed is in progress: a timed volley, an RB hold, or the NO_GATE FEED continuous feed */
+    boolean feeding() {
+        return window.busy() || held || (noGate && cfg.bool("FEED", false));
+    }
+
     /**
      * kicker power: NO_GATE = the always-on kicker, stopped by an aim block ({@code inhibit}); gated = only while a hold
      * / window wants it ({@code gatedWanted}) - an aim block does not cut it there (the window aborts to STOPPING and
