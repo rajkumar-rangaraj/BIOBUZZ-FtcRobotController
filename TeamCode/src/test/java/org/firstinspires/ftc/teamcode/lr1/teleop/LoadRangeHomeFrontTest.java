@@ -15,6 +15,12 @@ import org.junit.Test;
  */
 public class LoadRangeHomeFrontTest {
     @Test
+    public void theInitWarningKnowsWhenTheLoadRangeIsUnreachable() {
+        assertFalse("shipped 90..270 vs -90..+90", new TeleOpConfig().loadRangeReachable());
+        assertTrue(FrontLoad.cfg().loadRangeReachable());
+    }
+
+    @Test
     public void onTheMarkTheShippedLoadRangeRefusesToStore() {
         DriverMapHarness s = new DriverMapHarness().shippedLoadRange();
         assertEquals(TurretMath.MARK_DEG, s.sim.turretDeg, 1e-9);

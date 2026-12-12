@@ -48,6 +48,21 @@ public class TeleOpConfig {
         return org.firstinspires.ftc.teamcode.lr1.logic.TurretMath.loadRangeText(loadCenterDeg, loadHalfDeg);
     }
 
+    /**
+     * 13 Dec: can the turret reach the LOAD RANGE at all inside its soft limits (with the slow-zone deadband margin)?
+     * false = RB store / SHOOT ALL can never feed (the shipped 90..270 with HOME = FRONT +-90): shown at INIT.
+     */
+    public boolean loadRangeReachable() {
+        double lo = org.firstinspires.ftc.teamcode.lr1.logic.TurretMath.MIN_DEG + loadRangeMarginDeg;
+        double hi = org.firstinspires.ftc.teamcode.lr1.logic.TurretMath.MAX_DEG - loadRangeMarginDeg;
+        for (double d = lo; d <= hi; d += 0.5) {
+            if (inLoadRange(d)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // ---- shot geometry (review 1 Dec #6) ----
     /**
      * turret axis relative to the Pinpoint tracking centre (forward +, in): CAD y -42 vs -10.5 mm = 31.5 mm BEHIND
