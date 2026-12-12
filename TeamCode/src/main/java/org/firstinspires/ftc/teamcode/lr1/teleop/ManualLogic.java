@@ -36,7 +36,7 @@ import java.util.Locale;
  * A                             scoop OUT / IN (one press; the first press = OUT)
  * Y                             clear faults
  * MANUAL only:  R3              RPM preset NEAR -> MID -> FAR -> NEAR
- *               HOLD BACK + D-pad left / right   turret by hand: inside the soft limits 10..350 deg (with a margin)
+ *               HOLD BACK + D-pad left / right   turret by hand: inside the soft limits -90..+90 deg (with a margin)
  *                                                when the zero was carried (TurretZeroMemory), else +-{@value
  *                                                #TURRET_RANGE_DEG} deg from INIT; only a NEW D-pad press made with
  *                                                BACK held jogs (a drive press stays a drive press); encoder watchdog
@@ -50,7 +50,7 @@ public class ManualLogic {
     public static final String[] PRESET_NAMES = {"NEAR", "MID", "FAR"};
     public static final double COLLECT_POWER = 0.8, EJECT_POWER = 0.6, PACK_POWER = 0.4, UNJAM_POWER = 0.4;
     public static final double TURRET_POWER = 0.25, TURRET_RANGE_DEG = 120.0, TURRET_TRIP_S = 0.25;
-    /** with a carried zero: stay this far inside TurretMath's soft limits (10..350) */
+    /** with a carried zero: stay this far inside TurretMath's soft limits (-90..+90, HOME = FRONT) */
     public static final double TURRET_LIMIT_MARGIN_DEG = 5.0;
     /** encoder watchdog (8 Dec bug bash BB04 #1): powered this long with less than this much motion = trip */
     public static final double TURRET_ENC_S = 0.3, TURRET_ENC_DEG = 3.0;

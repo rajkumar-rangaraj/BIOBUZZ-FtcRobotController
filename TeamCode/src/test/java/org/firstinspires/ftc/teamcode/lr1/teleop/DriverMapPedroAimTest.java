@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.firstinspires.ftc.teamcode.lr1.logic.ShotTable;
+import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
 import org.junit.Test;
 
 import java.util.Locale;
@@ -62,6 +63,7 @@ public class DriverMapPedroAimTest {
     @Test
     public void turretAngleAndRpmFromThePoseMatchTheHandCalculation() {
         StringBuilder report = new StringBuilder();
+        TeleOpConfig cfg = FrontLoad.cfg();
         for (FieldConstants.Alliance a : FieldConstants.Alliance.values()) {
             for (FieldConstants.Cell c : FieldConstants.Cell.values()) {
                 double[] cell = literalCell(a, c);
@@ -74,7 +76,7 @@ public class DriverMapPedroAimTest {
                         for (int hDeg = 0; hDeg < 360; hDeg += 30) {
                             poses++;
                             double h = Math.toRadians(hDeg);
-                            DriverMapLogic logic = new DriverMapLogic(a, new TeleOpConfig(), ShotTable.lr1());
+                            DriverMapLogic logic = new DriverMapLogic(a, cfg, ShotTable.lr1());
                             logic.setCell(c);
                             TeleOpLogic.Inputs in = new TeleOpLogic.Inputs();
                             in.poseX = x;
@@ -86,7 +88,7 @@ public class DriverMapPedroAimTest {
                             in.hasBlocker = in.hasScoop = true;
                             in.turretZeroed = true;
                             in.turretZeroTrusted = true;
-                            in.turretDeg = 180;
+                            in.turretDeg = TurretMath.MARK_DEG;
                             in.turretVelDegS = 0;
                             in.idxTicks = 0;
                             in.idxVel = 0;
@@ -98,6 +100,7 @@ public class DriverMapPedroAimTest {
                             double ax = x + Math.cos(h) * AXIS_FWD_IN, ay = y + Math.sin(h) * AXIS_FWD_IN;
                             double bearing = Math.toDegrees(Math.atan2(cell[1] - ay, cell[0] - ax) - h);
                             double want = ((bearing % 360) + 360) % 360;
+                            want = want >= 180 ? want - 360 : want;  // 13 Dec: signed [-180, 180), HOME = FRONT
                             double dist = Math.hypot(cell[0] - ax, cell[1] - ay) - TABLE_OFFSET_IN;
                             double off = Math.abs(Math.toDegrees(Math.atan2(Math.sin(Math.atan2(ay - cell[1],
                                     ax - cell[0]) - Math.toRadians(cell[2])), Math.cos(Math.atan2(ay - cell[1],
@@ -107,10 +110,10 @@ public class DriverMapPedroAimTest {
                             assertEquals(at + " distance", dist, logic.solver.realDistanceIn, 1e-6);
                             assertEquals(at + " flywheel RPM", handRpm(dist), o.shooterRpm, 1e-6);
                             assertEquals(at + " off-axis", off, logic.solver.offAxisDeg, 1e-6);
-                            boolean inRange = want >= 10 && want <= 350;
+                            boolean inRange = want >= -90 && want <= 90;
                             assertEquals(at + " in range", inRange, logic.solver.turretInRange);
                             double target = logic.turretTargetDeg();
-                            assertTrue(at + " target inside the soft limits", target >= 10 && target <= 350);
+                            assertTrue(at + " target inside the soft limits", target >= -90 && target <= 90);
                             String w = o.warnings.toString();
                             assertFalse(at + " blocker shut on the first loop", o.blockerRetract);
                             if (inRange) {
@@ -119,7 +122,7 @@ public class DriverMapPedroAimTest {
                                 outOfRange++;
                                 assertTrue(at + " warning", w.contains("OUT OF TURRET RANGE"));
                             }
-                            boolean load = want >= 90 && want <= 270;
+                            boolean load = cfg.inLoadRange(want);
                             if (inRange && !load) {
                                 outLoad++;
                             }
@@ -134,14 +137,14 @@ public class DriverMapPedroAimTest {
                                 offAxis++;
                                 assertTrue(at + " off-axis warning", w.contains("off the CELL axis"));
                             }
-                            if (load && dist >= 36 && off <= 35) {
+                            if (inRange && load && dist >= 36 && off <= 35) {
                                 shootable++;
                             }
                         }
                     }
                 }
                 report.append(String.format(Locale.US, "%s %s CELL: %d poses: %d out of turret range, %d turret outside "
-                                + "90..270 (turn the robot), %d too close (< 36 in), %d beyond 78 in (clamped RPM, "
+                                + cfg.loadRangeText() + " (turn the robot), %d too close (< 36 in), %d beyond 78 in (clamped RPM, "
                                 + "warning), %d more than 35 deg off the CELL axis; %d shootable as they are%n", a, c,
                         poses, outOfRange, outLoad, tooClose, beyond, offAxis, shootable));
                 assertTrue(outOfRange > 0 && shootable > 0);

@@ -36,7 +36,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
  * SHOT TABLE BUILDER from a BROWSER (10 Dec): http://192.168.43.1:8080/dash -> Configuration -> ShotTableWeb. Run it
  * from the DRIVER HUB (its STOP is the emergency stop). The drive wheels are loose (FLOAT): push the robot by hand.
  * <p>
- * Start: robot on the AUTO start mark (intake against the audience wall, turret camera toward the HIVE). INIT: HOLD X
+ * Start: robot on the start mark (13 Dec: REAR on the audience wall, intake + turret camera toward the HIVE). INIT: HOLD X
  * = turret zero on the mark (if it has none), HOLD A with the robot still = Pinpoint recalibration + start pose. Then
  * START, push the robot to a spot, aim (turn the robot, or AIM_TURRET), FIRE (RB / FIRE +1) and change RPM until it
  * scores. SAVE (A / SAVE +1) writes the spot: Pedro pose, table distance to the CELL, RPM, MADE / SHOTS, NOTE.
@@ -149,7 +149,7 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
                     loc.calibrateAtStart();
                     PoseSession.markValid("start mark confirmed in the Shot Table Builder INIT");
                 }
-                tm.addLine("SHOT TABLE BUILDER " + alliance + " - robot on the start mark (intake on the audience wall)");
+                tm.addLine("SHOT TABLE BUILDER " + alliance + " - robot on the start mark (REAR on the audience wall, intake toward the HIVE)");
                 tm.addLine("HOLD X 1 s = turret zero on the mark.  HOLD A 1 s (robot still) = start pose.  Then START.");
                 tm.addData("Turret", turret.zeroed() ? "zeroed" : "NOT ZEROED (AIM_TURRET will not move it)");
                 tm.addData("Pose", "%.1f, %.1f in  %.0f deg  %s  %s", loc.xIn(), loc.yIn(),

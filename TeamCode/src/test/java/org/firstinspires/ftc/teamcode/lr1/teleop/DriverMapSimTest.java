@@ -108,11 +108,11 @@ public class DriverMapSimTest {
         assertTrue(s.warning("NO SHOOTING"));
         noViolations(s);
 
-        // target out of turret range: the robot faces the CELL (turret would have to point forward)
+        // target out of turret range: the robot turns its BACK to the CELL (13 Dec: HOME = FRONT, +-90)
         s = new DriverMapHarness();
         s.preload(2);
         FieldConstants.Pose cell = FieldConstants.cell(FieldConstants.Alliance.RED, FieldConstants.Cell.AUDIENCE);
-        s.sim.h = Math.atan2(cell.y - s.sim.y, cell.x - s.sim.x);
+        s.sim.h = Math.atan2(cell.y - s.sim.y, cell.x - s.sim.x) + Math.PI;
         s.tap("x");
         s.run(3);
         assertFalse(s.logic.solver.turretInRange);

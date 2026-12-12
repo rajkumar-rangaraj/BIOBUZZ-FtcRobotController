@@ -17,19 +17,19 @@ public class ShotSolverTest {
     private final FieldConstants.Pose start = FieldConstants.start(FieldConstants.Alliance.RED);
 
     @Test
-    public void stillAtTheStartAimsStraightBackAtTheTableRpm() {
+    public void stillAtTheStartAimsStraightOverTheIntakeAtTheTableRpm() {
         ShotSolver s = new ShotSolver().solve(start.x, start.y, start.headingRad, 0, 0, 0, cell, table, cfg, 0);
         assertTrue(s.valid);
         assertEquals(cell.x, s.goalX, 1e-12);
         assertEquals(cell.y, s.goalY, 1e-12);
-        // from the turret axis (31.5 mm behind the tracking centre = toward the CELL here), minus the table's 42 mm
+        // from the turret axis (31.5 mm behind the tracking centre = AWAY from the CELL since 13 Dec), minus 42 mm
         double ax = start.x + Math.cos(start.headingRad) * cfg.turretAxisFwdIn;
         double ay = start.y + Math.sin(start.headingRad) * cfg.turretAxisFwdIn;
         assertEquals(Math.hypot(cell.x - ax, cell.y - ay) - 42.0 / 25.4, s.distanceIn, 1e-9);
-        assertTrue("axis is closer than the tracking centre here",
-                s.distanceIn < Math.hypot(cell.x - start.x, cell.y - start.y) - 1.6);
+        assertTrue("axis is further than the tracking centre here",
+                s.distanceIn > Math.hypot(cell.x - start.x, cell.y - start.y) - 1.6);
         assertEquals(table.rpmAt(s.distanceIn), s.rpm, 1e-9);
-        assertEquals(180, s.turretWantedDeg, 1.0);
+        assertEquals(0, s.turretWantedDeg, 1.0);                  // 13 Dec: intake toward the HIVE, HOME = FRONT
         assertTrue(s.turretInRange);
         assertTrue(s.geometryOk());
         assertNull(s.geometryProblem());
@@ -95,19 +95,22 @@ public class ShotSolverTest {
     }
 
     @Test
-    public void targetInFrontIsOutOfTurretRange() {
-        // robot facing the CELL with its intake: the CELL is at turret 0 = inside the 10 deg dead zone
-        double h = Math.atan2(cell.y - start.y, cell.x - start.x);
+    public void targetBehindIsOutOfTurretRange() {
+        // robot with its BACK to the CELL: the CELL is at turret 180 = outside -90..+90 (13 Dec: HOME = FRONT)
+        double h = Math.atan2(cell.y - start.y, cell.x - start.x) + Math.PI;
         ShotSolver s = new ShotSolver().solve(start.x, start.y, h, 0, 0, 0, cell, table, cfg, 0);
         assertTrue(s.valid);
         assertFalse(s.turretInRange);
         assertTrue(s.turretLegalDeg == TurretMath.MIN_DEG || s.turretLegalDeg == TurretMath.MAX_DEG);
         assertFalse(s.geometryOk());
         assertTrue(s.geometryProblem().startsWith("TARGET OUT OF TURRET RANGE"));
-        // a little to the side: back in range
-        ShotSolver side = new ShotSolver().solve(start.x, start.y, h + Math.toRadians(30), 0, 0, 0, cell, table, cfg, 0);
+        assertEquals(180, Math.abs(s.turretWantedDeg), 1.0);
+        // facing it, 30 deg to the side: back in range, through 0 on the negative side
+        ShotSolver side = new ShotSolver().solve(start.x, start.y, h - Math.PI + Math.toRadians(30), 0, 0, 0, cell,
+                table, cfg, 0);
         assertTrue(side.turretInRange);
-        assertEquals(330, side.turretWantedDeg, 1.0);            // the axis sits 1.2 in off the centre
+        assertEquals(-30, side.turretWantedDeg, 1.0);            // the axis sits 1.2 in off the centre
+        assertEquals(side.turretWantedDeg, side.turretLegalDeg, 1e-9);
     }
 
     @Test

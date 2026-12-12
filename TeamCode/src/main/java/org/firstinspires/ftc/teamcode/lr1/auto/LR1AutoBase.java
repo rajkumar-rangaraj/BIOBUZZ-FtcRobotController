@@ -38,7 +38,8 @@ import org.firstinspires.ftc.teamcode.lr1.teleop.TeleOpConfig;
  *   <li>TODO turret loading flow (SOFTWARE_PLAN LOAD RANGE / G407 counting) - only the kicker feeds here;</li>
  *   <li>TODO Plan A (GARDEN, partner preloads, FLOWER, 2 TIPs) from SOFTWARE_PLAN "AUTO".</li>
  * </ul>
- * INIT: turn the turret by hand onto the alignment mark and press X (zero). Without the zero the turret does not move.
+ * INIT: turn the turret by hand onto the alignment mark (13 Dec: shooter over the intake = 0) and press X (zero).
+ * Without the zero the turret does not move.
  * Shooting interlocks ({@link ShootInterlock}): blocker, kicker, indexer, shooter and turret configured, turret zeroed,
  * no turret / shooter / indexer fault - else AUTO skips straight to PARK and shows why. Feeding also waits for the
  * turret aim (AimGate: within 2 deg for 0.2 s; aim loss stops the feed at once, no grace). Shooting also needs a
@@ -136,8 +137,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
             pedroProblem = "Pedro NOT TUNED (LR1PedroConstants.FORESIGHT_TUNED): AUTO does not drive; it shoots from "
                     + "the start pose only if the interlocks pass";
         }
-        // ONE start pose source (review 1 Dec #7): lr1.localization.StartPoses (CAD: tracking centre 9.86 in off the
-        // wall) - the same pose the TeleOp's resetToStart uses. VERIFY on the tape mark.
+        // ONE start pose source (review 1 Dec #7): lr1.localization.StartPoses (13 Dec: rear on the audience wall,
+        // intake toward the HIVE, tracking centre 7.99 in off it) - the same pose the TeleOp's resetToStart uses.
         AutoField.Pose start = AutoAim.start(alliance());
         AutoField.Pose park = AutoField.slot(AutoField.Slot.A).forAlliance(alliance());
         if (hw.blocker != null) {
@@ -156,7 +157,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
                 gamepad1.rumble(300);
             }
             telemetry.addLine("LR1 AUTO " + alliance() + " (SKELETON - see TODOs)");
-            telemetry.addLine("Place: CELL-wall start mark, facing the audience (StartPoses)");
+            telemetry.addLine("Place: " + org.firstinspires.ftc.teamcode.lr1.localization.StartPoses.INIT_TEXT);
             telemetry.addData("Turret", turret.zeroCarried() ? "zero carried (check the lines; HOLD X 1 s to re-zero)"
                     : turret.zeroed() ? "zeroed on the mark" : "turn it onto the mark, HOLD X 1 s");
             String why = interlock();
@@ -449,7 +450,7 @@ public abstract class LR1AutoBase extends LinearOpMode {
             case FEED:
                 backOffStart = Double.NaN;
                 // the indexer may push a ball into the turret only inside the LOAD RANGE
-                double p = TurretMath.inLoadRange(turret.deg()) ? LR1Config.INDEX_LOAD_POWER : 0;
+                double p = shotCfg.inLoadRange(turret.deg()) ? LR1Config.INDEX_LOAD_POWER : 0;
                 indexer.set(t, p, p != 0);
                 break;
             default:

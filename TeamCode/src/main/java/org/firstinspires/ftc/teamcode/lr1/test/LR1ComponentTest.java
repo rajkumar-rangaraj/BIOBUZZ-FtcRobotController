@@ -15,7 +15,7 @@ import java.util.List;
  *   A                 run the selected check (power-limited, timed, MotorProtection current cut-off)
  *   B                 stop at once: the running check's motors 0, kicker 0, blocker to BLOCK, scoop PWM OFF (limp
  *                     where it is - it does not return), then every motor 0
- *   X                 turret: ZERO here - turn the turret by hand onto the alignment mark first (= 180 deg)
+ *   X                 turret: ZERO here - turn the turret by hand onto the alignment mark first (= 0 deg, shooter over the intake)
  *   LB + RB + A       scoop only: the confirmation chord, HELD for the whole swing (release = scoop stops, PWM off)
  *   Y / RB            servos and kicker have no sensor: after a run, Y = I saw it move right (PASS),
  *                     RB = it did not (FAIL)
@@ -71,7 +71,7 @@ public class LR1ComponentTest extends LR1CheckBase {
                 }
                 if (gamepad1.xWasPressed() && turret.present()) {
                     turret.zeroOnMark(hw::refresh);
-                    msg = "Turret zeroed: now = 180 deg (alignment mark)";
+                    msg = "Turret zeroed: now = 0 deg (alignment mark, shooter over the intake)";
                     gamepad1.rumble(200);
                 }
                 if (c.needsConfirm() && c.result() != null && c.result().confirmable()) {

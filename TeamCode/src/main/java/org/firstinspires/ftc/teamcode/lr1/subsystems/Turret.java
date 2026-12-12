@@ -13,7 +13,7 @@ import org.firstinspires.ftc.teamcode.lr1.logic.TurretZeroMemory;
 /**
  * The turret motor behind the v13 software limits. Every power goes through {@link TurretMath#limitPower} and the
  * {@link TurretGuard}; nothing moves until the encoder has been zeroed on the alignment mark ({@link #zeroOnMark},
- * turret turned there by hand, = 180 deg = straight back).
+ * turret turned there by hand, = TurretMath.MARK_DEG = 0 = shooter over the intake since 13 Dec).
  */
 public class Turret {
     /**

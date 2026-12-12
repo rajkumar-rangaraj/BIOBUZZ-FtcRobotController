@@ -9,7 +9,8 @@ package org.firstinspires.ftc.teamcode.lr1.localization;
  *   <li>Field = Pedro field (inches, radians CCW +) = the FieldMap / AutoField frame (origin field centre, +x toward the
  *       BLUE alliance wall, +y away from the audience) shifted by +72 in on both axes, exactly as LR1AutoBase.pedro().</li>
  *   <li>Robot = Pinpoint tracking centre (CAD robot x 0, y -10.5 mm), x FORWARD (intake), y LEFT.</li>
- *   <li>Turret angle (deg): 0 = shooter forward, 180 = straight back (alignment mark), + = CCW from above (VERIFY).</li>
+ *   <li>Turret angle (deg): 0 = shooter forward (over the intake) = the alignment mark since 13 Dec, +-180 = straight back, signed,
+ *       + = CCW from above (VERIFY). The camera math only uses cos / sin of it: any representation works.</li>
  * </ul>
  */
 public final class LocalizationConfig {

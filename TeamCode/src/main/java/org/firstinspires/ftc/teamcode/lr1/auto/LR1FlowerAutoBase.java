@@ -119,13 +119,13 @@ public abstract class LR1FlowerAutoBase extends LinearOpMode {
             telemetry.addLine("LR1 COLLECT FLOWER + PARK  " + alliance() + "  (never shoots)");
             telemetry.addLine("FLOWER: the one on OUR ALLIANCE WALL (audience end) - tell the partner to keep clear");
             telemetry.addData("Park slot (A / B)", slot.label);
-            telemetry.addLine((start == null ? "!! START " : "Start ") + ParkPlan.startMark(start));
+            telemetry.addLine((start == null ? "!! START " : "Start ") + FlowerPlan.startMark(start));
             telemetry.addData("Wait (D-pad up/down)", "%.0f s (max %.0f: backs off at once, then waits)", wait,
                     maxWait);
             telemetry.addData("Estimate", "parked by %.1f s (worst case)",
                     FlowerPlan.totalSeconds(alliance(), forWait, slot, wait));
             telemetry.addLine("!! ROBOT EMPTY: all 4 preloads on the floor (it collects 4 at the FLOWER)");
-            for (String l : ParkPlan.LEAVE_BALLS_SETUP) {
+            for (String l : FlowerPlan.LEAVE_BALLS_SETUP) {
                 telemetry.addLine(l);
             }
             if (start == AutoField.Start.ALLIANCE_WALL) {
@@ -154,7 +154,7 @@ public abstract class LR1FlowerAutoBase extends LinearOpMode {
         if (!confirmed) {
             start = AutoField.Start.CELL_WALL;
         }
-        AutoField.Pose startPose = ParkPlan.start(alliance(), start);
+        AutoField.Pose startPose = FlowerPlan.start(alliance(), start);
         FlowerAutoSequencer seq = new FlowerAutoSequencer(alliance(), start, slot, wait, new TeleOpConfig());
         FlowerCollect.Motion motion = new FlowerCollect.Motion();
         PoseSession.invalidate("AUTO running");

@@ -35,7 +35,7 @@ public class LR1AutoCheck extends LR1CheckBase {
                 "NO = the drive checks are skipped.");
         if (turret.present()) {
             if (ask("Is the turret ON its alignment mark (turned there by hand)?",
-                    "YES = zero it there (180 deg) and test it, NO = skip the turret.")) {
+                    "YES = zero it there (0 deg, shooter over the intake) and test it, NO = skip the turret.")) {
                 turret.zeroOnMark(hw::refresh);
             }
         }

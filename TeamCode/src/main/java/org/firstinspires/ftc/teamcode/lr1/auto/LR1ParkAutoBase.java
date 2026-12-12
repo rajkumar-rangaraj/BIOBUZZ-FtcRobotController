@@ -23,7 +23,8 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
 import java.util.List;
 
 /**
- * LR1 parking AUTOs ({@link ParkPlan}, {@link ParkSequencer}): no shooting, the turret stays still. INIT (gamepad 1):
+ * LR1 parking AUTOs ({@link ParkPlan}, {@link ParkSequencer}): no shooting, the turret stays still. 13 Dec: the robot
+ * starts with the REAR bumper on the wall and the INTAKE toward the HIVE; leg 0 drives FORWARD. INIT (gamepad 1):
  * A / B = park slot, D-pad LEFT = start CELL WALL / RIGHT = ALLIANCE WALL (8 Dec: UNCONFIRMED at every INIT - an
  * unconfirmed start never drives), D-pad up / down = wait (s), HOLD X 1 s = turret zero on the mark (carried to the
  * TeleOp). Localization health is checked every loop: a 0.1 s loss stops the robot for the rest of AUTO; so do a
@@ -121,7 +122,7 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
             telemetry.addData("Park slot (A / B)", slot.label);
             telemetry.addLine((start == null ? "!! START " : "Start ") + ParkPlan.startMark(start));
             telemetry.addData("Wait (D-pad up/down)", "%.0f s %s", wait, mode() == ParkPlan.Mode.LEAVE_BALLS
-                    ? "(backs off at once, parks after this)" : "(then leaves the wall and parks)");
+                    ? "(drives FORWARD off the wall at once, parks after this)" : "(then drives forward off the wall and parks)");
             if (mode() == ParkPlan.Mode.LEAVE_BALLS) {
                 for (String l : ParkPlan.LEAVE_BALLS_SETUP) {
                     telemetry.addLine(l);
@@ -271,7 +272,7 @@ public abstract class LR1ParkAutoBase extends LinearOpMode {
     }
 
     private static Path path(com.pedropathing.math.Pose from, com.pedropathing.math.Pose to) {
-        // the short way round: -90 -> 180 deg must turn 90 deg, not 270
+        // the short way round: 90 -> 0 deg must turn 90 deg, not 270 (ParkPlan never plans a 180)
         double end = from.heading() + ParkPlan.shortTurnRad(from.heading(), to.heading());
         double speed = LR1PedroConstants.legSpeed(PARK_SPEED, from, to);
         return line(from, to).linear(from.heading(), end)

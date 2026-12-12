@@ -37,7 +37,7 @@ public class FlowerAutoTest {
     public void everyLegIsClear() {
         for (AutoField.Alliance a : ALL) {
             for (AutoField.Start s : AutoField.Start.values()) {
-                AutoField.Pose p = ParkPlan.start(a, s);
+                AutoField.Pose p = FlowerPlan.start(a, s);
                 List<AutoField.Pose> legs = FlowerPlan.approachLegs(a, s);
                 for (int i = 0; i < legs.size(); i++) {
                     assertNull(a + " " + s + " approach leg " + i, FlowerPlan.sweptProblem(p, legs.get(i),
@@ -61,7 +61,7 @@ public class FlowerAutoTest {
     public void theRouteNeverTouchesTheLeftPreloads() {
         for (AutoField.Alliance a : ALL) {
             for (AutoField.Start s : AutoField.Start.values()) {
-                AutoField.Pose st = ParkPlan.start(a, s);
+                AutoField.Pose st = FlowerPlan.start(a, s);
                 List<double[]> balls = preloads(st);
                 List<AutoField.Pose> legs = FlowerPlan.approachLegs(a, s);
                 AutoField.Pose p = legs.get(0);
@@ -85,8 +85,8 @@ public class FlowerAutoTest {
     @Test
     public void aPartnerOnTheAllianceWallStartIsKeptClear() {
         for (AutoField.Alliance a : ALL) {
-            AutoField.Pose partner = ParkPlan.start(a, AutoField.Start.ALLIANCE_WALL);
-            AutoField.Pose p = ParkPlan.start(a, AutoField.Start.CELL_WALL);
+            AutoField.Pose partner = FlowerPlan.start(a, AutoField.Start.ALLIANCE_WALL);
+            AutoField.Pose p = FlowerPlan.start(a, AutoField.Start.CELL_WALL);
             List<AutoField.Pose> route = new ArrayList<>(FlowerPlan.approachLegs(a, AutoField.Start.CELL_WALL));
             for (double[] tg : FlowerCollect.targets()) {
                 route.add(FlowerPlan.offset(FlowerPlan.approach(a), tg[0], tg[1]));
@@ -148,7 +148,7 @@ public class FlowerAutoTest {
         Sim(AutoField.Alliance a, AutoField.Start s, AutoField.Slot slot, double wait) {
             this.a = a;
             seq = new FlowerAutoSequencer(a, s, slot, wait, new TeleOpConfig());
-            robot = new FlowerSim(ParkPlan.start(a, s));
+            robot = new FlowerSim(FlowerPlan.start(a, s));
             // the FLOWER's stop face meets the scoop 0.3 in before the planned contact
             robot.blockFrom = FlowerPlan.approach(a);
             robot.blockDirDeg = FlowerPlan.approach(a).headingDeg;
@@ -243,7 +243,7 @@ public class FlowerAutoTest {
                         assertTrue(id, sim.startStow);
                         assertTrue(id + " collected " + sim.collectOn, sim.collectOn > 3.0);
                         assertTrue(id + " parked at " + sim.robot.pose(),
-                                sim.robot.pose().distanceTo(ParkPlan.park(a, slot)) < 1.0);
+                                sim.robot.pose().distanceTo(FlowerPlan.park(a, slot)) < 1.0);
                         assertTrue(id, sim.seq.note().startsWith("collect: wiggle done"));
                     }
                 }
@@ -430,7 +430,7 @@ public class FlowerAutoTest {
     public void theScoopGoesUpAtPlayBeforeAnyDrive() {
         FlowerAutoSequencer seq = new FlowerAutoSequencer(AutoField.Alliance.RED, AutoField.Start.CELL_WALL,
                 AutoField.Slot.A, 0, new TeleOpConfig());
-        AutoField.Pose st = ParkPlan.start(AutoField.Alliance.RED, AutoField.Start.CELL_WALL);
+        AutoField.Pose st = FlowerPlan.start(AutoField.Alliance.RED, AutoField.Start.CELL_WALL);
         FlowerAutoSequencer.Out o = seq.update(0, null, false, st, true, false, false, 0);
         assertEquals(ScoopControl.Cmd.STOW, o.scoop);
         assertFalse(o.pedroDrives);

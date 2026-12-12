@@ -146,16 +146,18 @@ public final class LR1Config {
     public static final double TURRET_RATIO = 176.0 / 64.0;
     public static final double TURRET_TICKS_PER_DEG = TICKS_435 * TURRET_RATIO / 360.0;
     /**
-     * Turret angles: 0 = shooter forward, + = CCW from above (CHECK), 180 = straight back. The allowed range is
-     * TURRET_CENTER_DEG +- TURRET_HALF_RANGE_DEG (v13: 10 .. 350 around the rear). Nothing mechanical stops the
+     * Turret angles are SIGNED degrees, 0 = shooter straight over the INTAKE (robot front), + = CCW from above
+     * (CHECK), 180 / -180 = straight back. 13 Dec (coach): HOME = FRONT - the wiring now runs that way, so the alignment
+     * mark is at 0 and the allowed range is TURRET_CENTER_DEG +- TURRET_HALF_RANGE_DEG. Nothing mechanical stops the
      * turret: these are software limits only.
      */
-    public static final double TURRET_CENTER_DEG = 180.0;
-    public static final double TURRET_HALF_RANGE_DEG = 170.0;
+    public static final double TURRET_CENTER_DEG = 0.0;
+    /** THE one constant for the range: 90 = +-90 around the front for now; 180 later (then every direction is legal) */
+    public static final double TURRET_HALF_RANGE_DEG = 90.0;
     public static final double TURRET_MIN_DEG = TURRET_CENTER_DEG - TURRET_HALF_RANGE_DEG;
     public static final double TURRET_MAX_DEG = TURRET_CENTER_DEG + TURRET_HALF_RANGE_DEG;
-    /** the alignment mark (ring gear line meets housing line) = turret straight back; INIT zeroes the encoder there */
-    public static final double TURRET_MARK_DEG = 180.0;
+    /** the alignment mark (ring gear line meets housing line) = shooter straight over the intake; INIT zeroes there */
+    public static final double TURRET_MARK_DEG = 0.0;
     public static final double TURRET_SLOW_ZONE_DEG = 25.0;
     public static final double TURRET_SLOW_POWER = 0.15;
     public static final double TURRET_SPEED_CAP_DEG_S = 300.0;

@@ -31,7 +31,8 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
  *       currents only when the logic asks (each is a hub command), battery every 10th loop, telemetry every 4th;</li>
  *   <li>{@link LR1Hardware#stopAll()} in finally (also on a crash).</li>
  * </ul>
- * INIT: turret by hand onto the alignment mark + X (zero). Robot STILL on the start mark + A = Pinpoint IMU
+ * INIT: turret by hand onto the alignment mark + X (zero; 13 Dec: the mark = shooter over the intake = 0). Robot STILL
+ * on the start mark (StartPoses.INIT_TEXT: REAR on the audience wall, intake toward the HIVE) + A = Pinpoint IMU
  * calibration + start pose (otherwise the Pinpoint keeps the pose it has, e.g. from AUTO - VERIFY).
  */
 public abstract class LR1TeleOpBase extends LinearOpMode {
@@ -209,6 +210,7 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
                         + " PLAY: HOLD B 1.5 s)");
             }
             telemetry.addData("Start mark", FieldConstants.start(alliance()).toString());
+            telemetry.addLine("Start: " + org.firstinspires.ftc.teamcode.lr1.localization.StartPoses.INIT_TEXT);
             if (rollerCal != null) {
                 telemetry.addLine(rollerCal);
             }

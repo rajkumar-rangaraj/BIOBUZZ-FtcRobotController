@@ -764,26 +764,26 @@ public class ManualLogicTest {
     @Test
     public void aCarriedZeroGivesAbsoluteTurretLimits() {
         in.turretZeroed = true;
-        in.turretDeg = 200;
+        in.turretDeg = 20;                                   // 13 Dec: HOME = FRONT, soft limits -90..+90
         in.back = true;
         step();
         in.right = true;
         step();
         assertEquals(ManualLogic.TURRET_POWER, out.turretPower, EPS);
-        in.turretDeg = 344;                                  // keeps moving (no watchdog trip)
+        in.turretDeg = 84;                                   // keeps moving (no watchdog trip)
         step();
         assertEquals(ManualLogic.TURRET_POWER, out.turretPower, EPS);
-        in.turretDeg = 345;                                  // 350 - 5 deg margin
+        in.turretDeg = 85;                                   // 90 - 5 deg margin
         step();
         assertEquals(0, out.turretPower, EPS);
-        assertTrue(m.lastButton(), m.lastButton().contains("15..345 deg limit"));
+        assertTrue(m.lastButton(), m.lastButton().contains("-85..85 deg limit"));
         in.right = false;
         step();
-        in.turretDeg = 16;
+        in.turretDeg = -84;
         in.left = true;
         step();
         assertEquals(-ManualLogic.TURRET_POWER, out.turretPower, EPS);
-        in.turretDeg = 15;
+        in.turretDeg = -85;                                  // across 0 to the other limit
         step();
         assertEquals(0, out.turretPower, EPS);
     }
@@ -897,7 +897,7 @@ public class ManualLogicTest {
     @Test
     public void aClearedCurrentTripKeepsTheAbsoluteLimitsAnEncoderTripEndsTheJog() {
         in.turretZeroed = true;
-        in.turretDeg = 330;
+        in.turretDeg = 60;
         in.back = true;
         step();
         in.right = true;
@@ -918,11 +918,11 @@ public class ManualLogicTest {
         assertFalse(m.turretTripped());
         in.back = true;
         step();
-        in.turretDeg = 346;                                  // the absolute 345 limit still holds after the clear
+        in.turretDeg = 86;                                   // the absolute 85 limit still holds after the clear
         in.right = true;
         step();
         assertEquals(0, out.turretPower, EPS);
-        in.turretDeg = 300;
+        in.turretDeg = 30;
         step();
         assertEquals(ManualLogic.TURRET_POWER, out.turretPower, EPS);
         for (int i = 0; i < 25; i++) {                       // the encoder stops counting: ENCODER trip

@@ -60,7 +60,7 @@ public final class FlowerAutoSequencer {
         this.alliance = a;
         this.slot = slot;
         approach = new ParkSequencer(FlowerPlan.approachLegs(a, s), ParkPlan.Mode.LEAVE_BALLS, waitS,
-                ParkPlan.start(a, s));
+                FlowerPlan.start(a, s));
         collect = new FlowerCollect(cfg);
         parkLegs = FlowerPlan.parkLegs(a, slot);
         parkS = FlowerPlan.parkSeconds(a, slot);

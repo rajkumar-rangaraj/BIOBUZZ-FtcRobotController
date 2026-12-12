@@ -14,10 +14,11 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
 import java.util.Locale;
 
 /**
- * Turret swing test (11 Dec, coach): 90 deg either side of straight back, SLOWLY. Only the turret moves.
- * Turn the turret by hand onto the alignment mark (straight back) and press X - in INIT or after START (while
- * stopped). D-pad left = 90 deg one way (angle 90), D-pad right = 90 deg the other way (270), A = back to the mark
- * (180), Y = keep swinging 90 <-> 270, B = stop, D-pad up / down = faster / slower (10 .. 90 deg/s).
+ * Turret swing test (11 Dec, coach): 90 deg either side of the mark, SLOWLY. Only the turret moves. 13 Dec: HOME =
+ * FRONT - the mark is 0 = shooter straight over the intake, the soft limits -90 / +90 (TurretMath). Turn the turret by
+ * hand onto the alignment mark (over the intake) and press X - in INIT or after START (while stopped). D-pad left =
+ * -90, D-pad right = +90 (goals clamped to the soft limits), A = back to the mark (0), Y = keep swinging -90 <-> +90,
+ * B = stop, D-pad up / down = faster / slower (10 .. 90 deg/s).
  * <p>
  * Speed control, not a ramped position target (v1 sat at the 0.10 friction floor and the encoder watchdog stopped it
  * before it moved): the power starts at 0.12 and climbs 0.8 / s until the turret moves (breakaway well inside the
@@ -30,6 +31,11 @@ public class LR1BenchTurretSwing extends LinearOpMode {
     static final double SWING_DEG = 90.0, DEADBAND_DEG = 1.5, RESTART_DEG = 4.0, SLOW_IN_DEG = 15.0, MIN_V = 8.0;
     static final double P_START = 0.12, P_MIN = 0.06, BREAK_RATE = 0.8, KI = 0.008, MOVING_V = 3.0;
     static final double WRONG_V = 5.0, WRONG_S = 0.15, SWING_PAUSE_S = 0.5;
+
+    /** SWING_DEG to one side of the mark (dir -1 / +1), never past a soft limit */
+    static double goalFor(int dir) {
+        return TurretMath.clampToSoftLimits(TurretMath.MARK_DEG + dir * SWING_DEG);
+    }
 
     @Override
     public void runOpMode() {
@@ -45,8 +51,9 @@ public class LR1BenchTurretSwing extends LinearOpMode {
                 telemetry.addLine("TURRET SWING 90 - only the turret moves. Keep hands and cables clear.");
                 telemetry.addData("Turret", !turret.present() ? "NOT CONFIGURED ('turret')" : turret.zeroed()
                         ? String.format(Locale.US, "ZEROED (%.1f deg) - press START", turret.deg())
-                        : "NOT zeroed: turn it BY HAND onto the mark (straight back), press X");
-                telemetry.addLine("RUN: D-pad L = 90 | D-pad R = 270 | A = 180 | Y = swing | B = stop | D-pad up/down = speed");
+                        : "NOT zeroed: turn it BY HAND onto the mark (over the intake), press X");
+                telemetry.addLine("RUN: D-pad L = " + (int) goalFor(-1) + " | D-pad R = " + (int) goalFor(1) + " | A = "
+                        + (int) TurretMath.MARK_DEG + " | Y = swing | B = stop | D-pad up/down = speed");
                 telemetry.update();
             }
             if (isStopRequested()) {
@@ -90,7 +97,7 @@ public class LR1BenchTurretSwing extends LinearOpMode {
                 if ((l || r || a || y) && turret.zeroed() && !wrongWay) {
                     active = true;
                     swing = y;
-                    goal = l ? mark - SWING_DEG : r ? mark + SWING_DEG : y ? mark - SWING_DEG : mark;
+                    goal = l ? goalFor(-1) : r ? goalFor(1) : y ? goalFor(-1) : mark;
                     arrived = false;
                     arrivedAt = Double.NaN;
                     p = P_START;
@@ -109,7 +116,7 @@ public class LR1BenchTurretSwing extends LinearOpMode {
                         arrivedAt = t;
                     }
                     if (arrived && swing && t - arrivedAt >= SWING_PAUSE_S) {
-                        goal = goal < mark ? mark + SWING_DEG : mark - SWING_DEG;
+                        goal = goal < mark ? goalFor(1) : goalFor(-1);
                         arrived = false;
                         p = P_START;
                         err = goal - deg;
@@ -147,7 +154,7 @@ public class LR1BenchTurretSwing extends LinearOpMode {
                 if (!turret.present()) {
                     status = "Turret NOT CONFIGURED ('turret')";
                 } else if (!turret.zeroed()) {
-                    status = "NOT ZEROED: turn it BY HAND onto the mark (straight back), then press X";
+                    status = "NOT ZEROED: turn it BY HAND onto the mark (over the intake), then press X";
                 } else if (wrongWay) {
                     status = "STOPPED: it turned the WRONG WAY (motor or encoder reversed). Tell the coach / programmer.";
                 } else if (faulted) {
@@ -156,7 +163,8 @@ public class LR1BenchTurretSwing extends LinearOpMode {
                             ? " (or it did not move even at 0.35 power: turret stuck / cable caught?)" : "")
                             + " - fix it, put it on the mark, press X";
                 } else if (!active) {
-                    status = "READY - D-pad L = 90 | D-pad R = 270 | A = 180 | Y = swing";
+                    status = "READY - D-pad L = " + (int) goalFor(-1) + " | D-pad R = " + (int) goalFor(1) + " | A = "
+                            + (int) TurretMath.MARK_DEG + " | Y = swing";
                 } else {
                     status = (arrived ? "AT " : "MOVING TO ") + (int) goal + (swing ? " (swing)" : "");
                 }

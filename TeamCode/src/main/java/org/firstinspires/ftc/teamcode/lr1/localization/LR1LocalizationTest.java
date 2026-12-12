@@ -7,6 +7,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.teamcode.auto.AutoField;
+import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
 import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
@@ -19,7 +20,7 @@ import java.util.Locale;
  *   INIT   LB = RED / BLUE,  X = turret is on the alignment mark -> zero it (turn it there by hand first)
  *   Y      resetToStart (robot on the start mark of the chosen alliance)
  *   X      zero the turret on the mark again
- *   D-pad L / R   turret target -30 / +30 deg (seek, soft limits 10 .. 350),  A = turret back to 180 (mark)
+ *   D-pad L / R   turret target -30 / +30 deg (seek, soft limits -90 .. +90),  A = turret back to 0 (mark)
  *   B      turret stop (no seek)
  *
  * Shows: Pinpoint pose + velocity + health, turret angle, camera (state, fps, solve time), the last CELL sighting and
@@ -70,7 +71,7 @@ public class LR1LocalizationTest extends LinearOpMode {
                     : "missing");
             telemetry.addData("Missing devices", hw.missingText());
             telemetry.addData("Localizer", loc.status());
-            telemetry.addLine("RUN: Y = resetToStart, D-pad L/R = turret -/+30, A = turret 180, B = turret stop");
+            telemetry.addLine("RUN: Y = resetToStart, D-pad L/R = turret -/+30, A = turret 0 (mark), B = turret stop");
             telemetry.update();
         }
         if (isStopRequested()) {
@@ -82,7 +83,7 @@ public class LR1LocalizationTest extends LinearOpMode {
         CsvLog velLog = new CsvLog("locvel", "t", "headingDeg", "velX", "velY", "dPosXdt", "dPosYdt", "posX",
                 "posY", "healthy");
         ElapsedTime clock = new ElapsedTime();
-        double turretTarget = 180;
+        double turretTarget = TurretMath.MARK_DEG;
         boolean seek = false;
         Sighting logged = null;
         VelCheck vel = new VelCheck();
@@ -108,15 +109,15 @@ public class LR1LocalizationTest extends LinearOpMode {
                 msg = "turret zeroed on the mark";
             }
             if (gamepad1.dpadLeftWasPressed()) {
-                turretTarget = Math.max(10, turretTarget - 30);
+                turretTarget = Math.max(TurretMath.MIN_DEG, turretTarget - 30);
                 seek = true;
             }
             if (gamepad1.dpadRightWasPressed()) {
-                turretTarget = Math.min(350, turretTarget + 30);
+                turretTarget = Math.min(TurretMath.MAX_DEG, turretTarget + 30);
                 seek = true;
             }
             if (gamepad1.aWasPressed()) {
-                turretTarget = 180;
+                turretTarget = TurretMath.MARK_DEG;
                 seek = true;
             }
             if (gamepad1.bWasPressed()) {

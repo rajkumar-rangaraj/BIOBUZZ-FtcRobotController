@@ -22,13 +22,20 @@ class DriverMapHarness {
     private boolean wasOpen = false;
     private DriverMapLogic.Gate lastGate = DriverMapLogic.Gate.CLOSED;
 
+    /** 13 Dec: back to the SHIPPED (physical) LOAD RANGE 90..270 - unreachable inside -90..+90 (FrontLoad) */
+    DriverMapHarness shippedLoadRange() {
+        cfg.loadCenterDeg = org.firstinspires.ftc.teamcode.lr1.hw.LR1Config.TURRET_LOAD_CENTER_DEG;
+        cfg.loadHalfDeg = org.firstinspires.ftc.teamcode.lr1.hw.LR1Config.TURRET_LOAD_HALF_DEG;
+        return this;
+    }
+
     DriverMapHarness(FieldConstants.Alliance alliance, boolean warmUp) {
         this(alliance, warmUp, true);
     }
 
     /** calibrated = the pit calibration ("LR1 Roller Calibrate", rollers EMPTY) was run on this sim before the match */
     DriverMapHarness(FieldConstants.Alliance alliance, boolean warmUp, boolean calibrated) {
-        this.cfg = new TeleOpConfig();
+        this.cfg = FrontLoad.cfg();                         // 13 Dec: the hand-off at the front (FrontLoad)
         this.alliance = alliance;
         this.sim = new SimRobot(cfg);
         FieldConstants.Pose s = FieldConstants.start(alliance);

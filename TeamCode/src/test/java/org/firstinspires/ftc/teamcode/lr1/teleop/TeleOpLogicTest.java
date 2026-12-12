@@ -160,7 +160,7 @@ public class TeleOpLogicTest {
         s.run(1.0);
         int before = s.rumbles;
         FieldConstants.Pose c = FieldConstants.cell(FieldConstants.Alliance.RED, FieldConstants.Cell.AUDIENCE);
-        s.sim.h = Math.atan2(c.y - s.sim.y, c.x - s.sim.x);
+        s.sim.h = Math.atan2(c.y - s.sim.y, c.x - s.sim.x) + Math.PI;   // back to the CELL: turret 180
         s.in.rt = 1;
         s.run(3.0);
         assertTrue(s.rumbles > before);
@@ -484,9 +484,9 @@ public class TeleOpLogicTest {
 
     @Test
     public void intakeShowsThatTheTurretIsHeldOffTheHive() {
-        SimHarness s = new SimHarness();
+        SimHarness s = new SimHarness().shippedLoadRange();
         s.step();
-        // turn the robot so the CELL is at turret ~60 deg: outside the LOAD RANGE (90..270)
+        // turn the robot so the CELL is at turret ~60 deg: outside the SHIPPED LOAD RANGE (90..270)
         FieldConstants.Pose c = FieldConstants.cell(FieldConstants.Alliance.RED, FieldConstants.Cell.AUDIENCE);
         s.sim.h = Math.atan2(c.y - s.sim.y, c.x - s.sim.x) - Math.toRadians(60);
         s.in.lt = 1;

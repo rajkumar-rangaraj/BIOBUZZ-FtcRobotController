@@ -8,8 +8,10 @@ import java.util.List;
  * Step machine of the parking AUTOs (pure Java, unit tested). {@link #update} returns the pose of a leg to START
  * following this loop (null = nothing new); the OpMode follows it with Pedro.
  * <ul>
- *   <li>PARK_ONLY: WAIT (until the wait time) -> BACK_OFF -> DRIVE (legs to the slot) -> DONE.</li>
- *   <li>LEAVE_BALLS: BACK_OFF at once -> WAIT (until the wait time, counted from the AUTO start) -> DRIVE -> DONE.</li>
+ *   <li>PARK_ONLY: WAIT (until the wait time) -> OFF_WALL (leg 0) -> DRIVE (legs to the slot) -> DONE.</li>
+ *   <li>LEAVE_BALLS: OFF_WALL at once -> WAIT (until the wait time, counted from the AUTO start) -> DRIVE -> DONE.</li>
+ *   <li>OFF_WALL = leg 0, straight off the start wall: 13 Dec FORWARD for the PARK AUTOs, still backwards for the
+ *       FLOWER AUTO's unchanged start.</li>
  * </ul>
  * Localization unhealthy this loop: the leg is dropped (the OpMode stops driving) and restarted from the real pose once
  * healthy. A latched loss = FAULT: never drives again. 8 Dec bug bash (BB05 #3/#4): a leg that is still busy after
@@ -18,7 +20,7 @@ import java.util.List;
  * {@link #DRIVE_CUT_S} on the AUTO clock the drive is cut (FAULT) wherever it is.
  */
 public final class ParkSequencer {
-    public enum Step { WAIT, BACK_OFF, DRIVE, DONE, FAULT }
+    public enum Step { WAIT, OFF_WALL, DRIVE, DONE, FAULT }
 
     public static final double LEG_TIMEOUT_S = 6.0;
     /** off the line from the leg's start to its end by more than this (in) = FAULT */
@@ -49,7 +51,7 @@ public final class ParkSequencer {
         this.legs = legs;
         this.mode = mode;
         this.waitS = ParkPlan.clampWait(waitS);
-        step = mode == ParkPlan.Mode.LEAVE_BALLS || this.waitS <= 0 ? Step.BACK_OFF : Step.WAIT;
+        step = mode == ParkPlan.Mode.LEAVE_BALLS || this.waitS <= 0 ? Step.OFF_WALL : Step.WAIT;
     }
 
     /**
@@ -78,7 +80,7 @@ public final class ParkSequencer {
             legActive = false;          // restart this leg from the real pose once healthy
             return null;
         }
-        // review: also while it waits after the back-off (pushed there?) - before the WAIT returns
+        // review: also while it waits after leaving the wall (pushed there?) - before the WAIT returns
         if (here != null && (legActive || backedOff) && offCorridor(here)) {
             return offLineFault(here);
         }
@@ -86,7 +88,7 @@ public final class ParkSequencer {
             if (t < waitS) {
                 return null;
             }
-            step = backedOff ? Step.DRIVE : Step.BACK_OFF;
+            step = backedOff ? Step.DRIVE : Step.OFF_WALL;
         }
         if (legActive && busy && t - legT > LEG_TIMEOUT_S) {
             return fault(String.format(java.util.Locale.US, "leg %d still driving after %.0f s (blocked?) - stopped",
@@ -95,7 +97,7 @@ public final class ParkSequencer {
         if (legActive && t - legT > BUSY_GRACE_S && !busy) {
             legActive = false;
             leg++;
-            if (step == Step.BACK_OFF) {
+            if (step == Step.OFF_WALL) {
                 backedOff = true;
                 step = mode == ParkPlan.Mode.LEAVE_BALLS && t < waitS ? Step.WAIT : Step.DRIVE;
                 if (step == Step.WAIT) {
@@ -163,7 +165,7 @@ public final class ParkSequencer {
         return Math.hypot(here.x - (a.x + u * dx), here.y - (a.y + u * dy));
     }
 
-    /** true = a leg is being followed (the OpMode must stop driving when this turns false outside DRIVE / BACK_OFF) */
+    /** true = a leg is being followed (the OpMode must stop driving when this turns false outside DRIVE / OFF_WALL) */
     public boolean legActive() {
         return legActive;
     }

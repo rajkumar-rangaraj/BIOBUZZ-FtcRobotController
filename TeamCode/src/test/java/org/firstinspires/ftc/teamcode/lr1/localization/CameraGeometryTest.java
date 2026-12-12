@@ -99,4 +99,31 @@ public class CameraGeometryTest {
         double moved = Math.hypot(off[0] - good[0], off[1] - good[1]);
         assertTrue("moved " + moved, moved > 0.4 && moved < 1.2);
     }
+
+    /**
+     * 13 Dec: HOME = FRONT. The camera math takes the turret angle in the SAME convention as TurretMath (0 = shooter
+     * over the intake, + = CCW, signed now): on the mark (0) at the new start the lens looks straight at our CELL and
+     * the sighting gives the start pose back; a signed angle and its 360-off twin give the same result.
+     */
+    @Test
+    public void onTheMarkAtTheNewStartTheCameraLooksAtTheCellAndGivesTheStartBack() {
+        double cellX = LocalizationConfig.pedro(LocalizationConfig.CELL_A_X);
+        double cellY = LocalizationConfig.pedro(LocalizationConfig.CELL_A_Y);
+        double turret = org.firstinspires.ftc.teamcode.lr1.logic.TurretMath.MARK_DEG;
+        double[] s = CameraGeometry.expectedSensor(M, StartPoses.RED_X, StartPoses.RED_Y, StartPoses.RED_HEADING,
+                turret, cellX, cellY, 50.0);
+        assertTrue("the CELL is in front of the lens", s[1] > 0);
+        assertEquals(0, CameraGeometry.bearingDeg(M, s[0], s[1], s[2]), 8.0);   // lens 4.35 in left of the shot line
+        double[] r = CameraGeometry.robotFromSighting(M, s[0], s[1], s[2], turret, StartPoses.RED_HEADING, cellX,
+                cellY);
+        assertEquals(StartPoses.RED_X, r[0], 1e-9);
+        assertEquals(StartPoses.RED_Y, r[1], 1e-9);
+        assertEquals(50.0, r[2], 1e-9);
+        for (double t : new double[]{-30, -89, 45}) {
+            double[] a = CameraGeometry.robotFromSighting(M, 3, 40, 10, t, 0.4, cellX, cellY);
+            double[] b = CameraGeometry.robotFromSighting(M, 3, 40, 10, t + 360, 0.4, cellX, cellY);
+            assertEquals(a[0], b[0], 1e-9);
+            assertEquals(a[1], b[1], 1e-9);
+        }
+    }
 }

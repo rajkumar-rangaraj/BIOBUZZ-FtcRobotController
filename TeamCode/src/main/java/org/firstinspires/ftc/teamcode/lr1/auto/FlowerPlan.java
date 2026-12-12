@@ -96,6 +96,45 @@ public final class FlowerPlan {
         return new AutoField.Pose(f.x, s * (WALL - fromWallIn), s > 0 ? 90 : -90);
     }
 
+    /**
+     * 13 Dec: the PARK AUTOs and the TeleOp now start with the REAR on the wall (ParkPlan / StartPoses); the FLOWER
+     * AUTO keeps its proven starts EXACTLY: INTAKE bumper against the wall (RED written, mirrored for BLUE) - CELL WALL
+     * in front of our up CELL facing the audience, ALLIANCE WALL midway between the FLOWER and the LOADING ZONE.
+     */
+    public static AutoField.Pose start(AutoField.Alliance a, AutoField.Start s) {
+        if (s == AutoField.Start.CELL_WALL) {
+            return new AutoField.Pose(AutoField.CELL_X, -AutoField.WALL_IN + FRONT_IN, AutoField.FACE_AUDIENCE)
+                    .forAlliance(a);
+        }
+        return new AutoField.Pose(-AutoField.WALL_IN + FRONT_IN, 0.0, AutoField.FACE_ALLIANCE_WALL).forAlliance(a);
+    }
+
+    /** the FLOWER AUTO's park (unchanged): intake ParkPlan.PARK_WALL_GAP_IN off our alliance wall, facing it */
+    public static AutoField.Pose park(AutoField.Alliance a, AutoField.Slot slot) {
+        double y = slot == AutoField.Slot.A ? AutoField.SLOT_A_Y : AutoField.SLOT_B_Y;
+        return new AutoField.Pose(-AutoField.WALL_IN + FRONT_IN + ParkPlan.PARK_WALL_GAP_IN, y,
+                AutoField.FACE_ALLIANCE_WALL).forAlliance(a);
+    }
+
+    /** the FLOWER AUTO's INIT start line (unchanged: intake bumper ON the wall) */
+    public static String startMark(AutoField.Start s) {
+        if (s == null) {
+            return ParkPlan.startMark(null);
+        }
+        return s == AutoField.Start.CELL_WALL
+                ? "CELL WALL: tape mark on the side wall in front of our up CELL - intake bumper ON that wall, intake "
+                + "toward the CELL wall"
+                : "ALLIANCE WALL: tape mark on our alliance wall, midway between the FLOWER and the LOADING ZONE - "
+                + "intake bumper ON our alliance wall, intake toward our alliance wall";
+    }
+
+    /** the FLOWER AUTO's LEAVE BALLS preload setup (unchanged: it backs straight out from the wall) */
+    public static final String[] LEAVE_BALLS_SETUP = {
+            "Preloads (G304.G): all 4 POLLEN on the floor, EACH ONE TOUCHING the robot,",
+            "all 4 fully on OUR alliance side - e.g. 2 along each side of the robot, out from the wall;",
+            "none in front of the intake (the robot backs straight out from the wall)"
+    };
+
     /** our approach (deploy station) pose */
     public static AutoField.Pose approach(AutoField.Alliance a) {
         return station(flower(a));
@@ -103,7 +142,7 @@ public final class FlowerPlan {
 
     /** leg 0 = straight back off the start wall (LEAVE BALLS: never pushes the preloads), then to the approach */
     public static List<AutoField.Pose> approachLegs(AutoField.Alliance a, AutoField.Start s) {
-        AutoField.Pose st = ParkPlan.start(AutoField.Alliance.RED, s);
+        AutoField.Pose st = start(AutoField.Alliance.RED, s);
         AutoField.Pose ap = approach(AutoField.Alliance.RED);
         double back = s == AutoField.Start.CELL_WALL ? BACK_OFF_CELL_IN : BACK_OFF_ALLIANCE_IN;
         double h = Math.toRadians(st.headingDeg);
@@ -122,10 +161,10 @@ public final class FlowerPlan {
         return forAlliance(red, a);
     }
 
-    /** from the approach: out to the PARK AUTO's lane, along it, straight into the slot (ParkPlan's park pose) */
+    /** from the approach: out to the PARK AUTO's lane, along it, straight into the slot ({@link #park}) */
     public static List<AutoField.Pose> parkLegs(AutoField.Alliance a, AutoField.Slot slot) {
         AutoField.Pose ap = approach(AutoField.Alliance.RED);
-        AutoField.Pose park = ParkPlan.park(AutoField.Alliance.RED, slot);
+        AutoField.Pose park = park(AutoField.Alliance.RED, slot);
         List<AutoField.Pose> red = new ArrayList<>();
         red.add(new AutoField.Pose(AutoField.LANE_X, ap.y, AutoField.FACE_ALLIANCE_WALL));
         red.add(new AutoField.Pose(AutoField.LANE_X, park.y, AutoField.FACE_ALLIANCE_WALL));
@@ -275,7 +314,7 @@ public final class FlowerPlan {
     /** from PLAY to the approach (the wait counts: the robot backs off at once, then waits) */
     public static double approachSeconds(AutoField.Alliance a, AutoField.Start s, double waitS) {
         List<AutoField.Pose> legs = approachLegs(a, s);
-        AutoField.Pose st = ParkPlan.start(a, s);
+        AutoField.Pose st = start(a, s);
         double back = legSeconds(st, legs.get(0), DRIVE_SPEED);
         return Math.max(back, waitS) + legsSeconds(legs.get(0), legs.subList(1, legs.size()),
                 DRIVE_SPEED);

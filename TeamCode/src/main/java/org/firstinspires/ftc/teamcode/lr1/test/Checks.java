@@ -293,7 +293,7 @@ public final class Checks {
 
         @Override
         public String expected() {
-            return "+ = angle UP (CCW from above, CHECK); zero = alignment mark = 180 deg (straight back)";
+            return "+ = angle UP (CCW from above, CHECK); zero = alignment mark = 0 deg (shooter over the intake)";
         }
 
         @Override

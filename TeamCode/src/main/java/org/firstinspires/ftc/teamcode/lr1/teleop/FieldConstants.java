@@ -65,8 +65,9 @@ public final class FieldConstants {
 
     /**
      * RED start mark = lr1.localization.StartPoses (the ONE start-pose source, review 1 Dec: AUTO, the fused
-     * localizer's resetToStart and this TeleOp all use it): intake bumper against the audience wall in front of the up
-     * CELL, facing the audience, tracking centre 9.86 in (CAD 240 + 10.5 mm) off the wall. VERIFY on the tape mark.
+     * localizer's resetToStart and this TeleOp all use it). 13 Dec: REAR bumper against the audience wall in front of
+     * the up CELL, INTAKE toward the HIVE, tracking centre 7.99 in (CAD 213.5 - 10.5 mm) off the wall. VERIFY on the
+     * tape mark.
      */
     public static final Pose RED_START = new Pose(
             org.firstinspires.ftc.teamcode.lr1.localization.StartPoses.RED_X,

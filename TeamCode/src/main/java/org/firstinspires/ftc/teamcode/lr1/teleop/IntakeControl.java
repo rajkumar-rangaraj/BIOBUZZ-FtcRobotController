@@ -57,7 +57,7 @@ public class IntakeControl {
      * @param wantIntake     driver holds INTAKE
      * @param wantEject      driver holds EJECT (rollers out, overrides the counter)
      * @param indexerFree    not shooting (blocker closed) and no fault: the intake may use the indexer / rollers
-     * @param inLoadRange    turret zeroed and inside the LOAD RANGE (90 .. 270)
+     * @param inLoadRange    turret zeroed and inside the LOAD RANGE (TurretMath.inLoadRange)
      * @param idxTicks       indexer encoder (NaN = missing)
      * @param idxVel         indexer velocity (ticks/s)
      * @param idxAmps        indexer current (NaN = not read)

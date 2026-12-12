@@ -8,6 +8,7 @@ import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
 import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
@@ -33,7 +34,7 @@ import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
  *   scoop             moves only with LB + RB held as well (LB + RB + A / B / X)
  *   Y                 mark this device OK          RB    mark it WRONG (name / port / direction / encoder sign)
  * The encoder sign is judged automatically while A is held: + power must give + counts.
- * Turret: only through the Turret subsystem (guard on, power <= 0.15): zeroed (X on the mark) = soft limits 10..350
+ * Turret: only through the Turret subsystem (guard on, power <= 0.15): zeroed (X on the mark) = soft limits -90..+90 (TurretMath)
  * deg. Not zeroed it does NOT move - except on the bench / with the harness free, holding LB + RB with A / B: then at
  * most +-20 deg of encoder travel from where it was at INIT.
  */
@@ -192,7 +193,7 @@ public class LR1SystemCheck extends LR1BenchBase {
                     telemetry.addData("Current", "%.2f A", LR1Hardware.amps(m));
                     if (name.equals(LR1Config.TURRET)) {
                         telemetry.addLine(turret.zeroed()
-                                ? String.format("Turret zeroed: %.1f deg, soft limits 10..350, power <= %.2f",
+                                ? String.format("Turret zeroed: %.1f deg, soft limits " + TurretMath.rangeText() + ", power <= %.2f",
                                 turret.deg(), Turret.UNZEROED_POWER)
                                 : String.format("NOT zeroed: turn it onto the mark + X. Bench / harness-free only: "
                                 + "HOLD LB + RB with A / B (+-%.0f deg from INIT, now %.1f)", Turret.UNZEROED_RANGE_DEG,

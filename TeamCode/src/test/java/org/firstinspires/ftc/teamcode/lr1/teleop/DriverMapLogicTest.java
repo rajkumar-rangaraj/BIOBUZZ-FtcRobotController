@@ -40,7 +40,7 @@ public class DriverMapLogicTest {
                 assertTrue(s.logic.aimed());
                 assertTrue(s.in.shooterReady);
                 assertTrue("this loop's RPM in band", ReadyGate.shooterInBand(s.in.shooterRpm, s.out.shooterRpm));
-                assertTrue(v.turretInRange && TurretMath.inLoadRange(s.in.turretDeg));
+                assertTrue(v.turretInRange && s.cfg.inLoadRange(s.in.turretDeg));
                 assertTrue(v.speedOk && v.yawOk && v.offAxisOk && v.distanceIn >= 36);
             }
             return s.logic.gate() == DriverMapLogic.Gate.OPEN;
@@ -56,15 +56,19 @@ public class DriverMapLogicTest {
         FieldConstants.Pose cell = FieldConstants.cell(FieldConstants.Alliance.RED, FieldConstants.Cell.AUDIENCE);
         // {x, y, heading deg, vx, omega deg/s}, warning
         Object[][] cases = {
-                {new double[]{cell.x, 12, -90, 24, 0}, "TOO FAST"},
-                {new double[]{cell.x, 12, -90, 0, 90}, "TURNING"},
-                {new double[]{cell.x + 40, 40, -20.6, 0, 0}, "off the CELL axis"},
-                {new double[]{cell.x, 30, -90, 0, 0}, "TOO CLOSE"},
+                // 13 Dec: the robot faces the CELL (turret HOME = FRONT); the last case: the SHIPPED load range
+                {new double[]{cell.x, 12, 90, 24, 0}, "TOO FAST"},
+                {new double[]{cell.x, 12, 90, 0, 90}, "TURNING"},
+                {new double[]{cell.x + 40, 40, 159.4, 0, 0}, "off the CELL axis"},
+                {new double[]{cell.x, 30, 90, 0, 0}, "TOO CLOSE"},
                 {new double[]{cell.x, 12, 30, 0, 0}, "outside 90..270"},
         };
         for (Object[] c : cases) {
             double[] p = (double[]) c[0];
             DriverMapHarness s = new DriverMapHarness();
+            if (((String) c[1]).startsWith("outside")) {
+                s.shippedLoadRange();                         // turret 60 deg: inside -90..+90, outside 90..270
+            }
             s.sim.x = p[0];
             s.sim.y = p[1];
             s.sim.h = Math.toRadians(p[2]);
@@ -164,7 +168,8 @@ public class DriverMapLogicTest {
         s.step();
         assertEquals("LB = reverse", -s.cfg.indexerLoadPower, s.out.indexer, EPS);
         s.in.lb = false;
-        s.sim.turretDeg = 60;                                // outside the LOAD RANGE: indexer holds
+        s.shippedLoadRange();
+        s.sim.turretDeg = 60;                                // outside the SHIPPED LOAD RANGE: indexer holds
         s.in.rb = true;
         s.step();
         assertEquals(0, s.out.indexer, EPS);
@@ -404,7 +409,7 @@ public class DriverMapLogicTest {
 
     @Test
     public void aCurrentFaultKeepsTheKnownAngleSoTheLoadRangeStillHoldsTheStack() {
-        DriverMapHarness s = new DriverMapHarness();
+        DriverMapHarness s = new DriverMapHarness().shippedLoadRange();
         s.extra = i -> i.turretDeg = 40;
         s.sim.turretFault = TurretGuard.Fault.CURRENT;     // stopped, but the zero is trusted: angle KNOWN
         s.in.rb = true;
@@ -457,8 +462,8 @@ public class DriverMapLogicTest {
 
     @Test
     public void aTurretKnownOutsideTheLoadRangeStillHoldsTheStack() {
-        DriverMapHarness s = new DriverMapHarness();
-        s.extra = i -> i.turretDeg = 40;                     // zeroed, KNOWN outside 90..270
+        DriverMapHarness s = new DriverMapHarness().shippedLoadRange();
+        s.extra = i -> i.turretDeg = 40;                     // zeroed, KNOWN outside the shipped 90..270
         s.in.rb = true;
         s.run(0.2);
         assertEquals(0, s.out.indexer, EPS);
