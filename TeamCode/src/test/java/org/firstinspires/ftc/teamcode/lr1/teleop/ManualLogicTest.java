@@ -19,6 +19,7 @@ public class ManualLogicTest {
     public ManualLogicTest() {
         in.hasShooter = in.hasIndexer = in.hasRollers = in.hasKicker = in.hasBlocker = in.hasScoop = in.hasTurret = true;
         in.turretDeg = 0;
+        in.turretZeroed = true;                              // review 13 Dec: no jog without a zero on the mark
         in.shooterRpm = 0;
         step();
     }
@@ -470,7 +471,7 @@ public class ManualLogicTest {
         for (double p : out.drive) {
             assertEquals("BACK + D-pad does not drive", 0, p, EPS);
         }
-        in.turretDeg = ManualLogic.TURRET_RANGE_DEG;
+        in.turretDeg = org.firstinspires.ftc.teamcode.lr1.logic.TurretMath.MAX_DEG - ManualLogic.TURRET_LIMIT_MARGIN_DEG;
         step();
         assertEquals("cable-loop limit", 0, out.turretPower, EPS);
         in.back = in.right = false;
@@ -509,6 +510,27 @@ public class ManualLogicTest {
         in.a = true;
         step();
         assertEquals(ScoopControl.Cmd.STOW, out.scoop);
+    }
+
+    /** review 13 Dec: with no zero on the FRONT mark the turret never jogs (no window around an unknown INIT angle) */
+    @Test
+    public void withNoZeroTheTurretNeverJogsAndSaysHowToZero() {
+        in.turretZeroed = false;
+        in.turretDeg = 0;                                    // from INIT: anywhere on the robot
+        in.back = true;
+        step();
+        for (boolean right : new boolean[]{true, false}) {
+            in.right = right;
+            in.left = !right;
+            step();
+            assertEquals(0, out.turretPower, EPS);
+            assertTrue(m.lastButton(), m.lastButton().contains("NOT ZEROED") && m.lastButton().contains("FRONT mark"));
+            in.right = in.left = false;
+            step();
+        }
+        assertTrue(ManualLogic.turretInitLine(false).contains("FRONT mark (shooter over the intake)"));
+        assertTrue(ManualLogic.turretInitLine(false).contains("HOLD X"));
+        assertFalse(ManualLogic.turretInitLine(true).contains("NOT ZEROED"));
     }
 
     @Test

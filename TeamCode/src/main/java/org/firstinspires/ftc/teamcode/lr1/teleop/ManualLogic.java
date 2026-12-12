@@ -36,21 +36,32 @@ import java.util.Locale;
  * A                             scoop OUT / IN (one press; the first press = OUT)
  * Y                             clear faults
  * MANUAL only:  R3              RPM preset NEAR -> MID -> FAR -> NEAR
- *               HOLD BACK + D-pad left / right   turret by hand: inside the soft limits -90..+90 deg (with a margin)
- *                                                when the zero was carried (TurretZeroMemory), else +-{@value
- *                                                #TURRET_RANGE_DEG} deg from INIT; only a NEW D-pad press made with
+ *               HOLD BACK + D-pad left / right   turret by hand: ONLY with a zero on the FRONT mark (carried, or
+ *                                                INIT HOLD X 1 s), inside the soft limits -90..+90 deg (5 deg margin);
+ *                                                no zero = no jog (review 13 Dec); only a NEW D-pad press made with
  *                                                BACK held jogs (a drive press stays a drive press); encoder watchdog
  * START                         nothing in MANUAL (RED / BLUE: switch the target CELL)
  * </pre>
- * Inputs: {@link TeleOpLogic.Inputs} with {@code turretZeroed} = the zero was carried (then {@code turretDeg} = the
- * ABSOLUTE turret angle, TurretMath), else {@code turretDeg} = the angle FROM INIT (NaN = no turret).
+ * Inputs: {@link TeleOpLogic.Inputs} with {@code turretZeroed} = a zero on the mark (carried or made in INIT; then
+ * {@code turretDeg} = the ABSOLUTE turret angle, TurretMath), else {@code turretDeg} = the angle FROM INIT (shown only,
+ * the turret never jogs then; NaN = no turret).
  */
 public class ManualLogic {
     public static final double[] RPM_PRESETS = {2600, 2750, 2880};
     public static final String[] PRESET_NAMES = {"NEAR", "MID", "FAR"};
     public static final double COLLECT_POWER = 0.8, EJECT_POWER = 0.6, PACK_POWER = 0.4, UNJAM_POWER = 0.4;
-    public static final double TURRET_POWER = 0.25, TURRET_RANGE_DEG = 120.0, TURRET_TRIP_S = 0.25;
-    /** with a carried zero: stay this far inside TurretMath's soft limits (-90..+90, HOME = FRONT) */
+    public static final double TURRET_POWER = 0.25, TURRET_TRIP_S = 0.25;
+    /** the jog's answer with no zero on the mark */
+    public static final String NO_ZERO = "turret NOT ZEROED - no jog (INIT: turret on the FRONT mark = shooter over the "
+            + "intake, HOLD X 1 s)";
+
+    /** the MANUAL INIT line about the turret ({@code zeroValid} = TurretZeroMemory holds a zero right now) */
+    public static String turretInitLine(boolean zeroValid) {
+        return zeroValid ? "Turret zero OK (keep it still; HOLD X 1 s on the FRONT mark = zero again)"
+                : "Turret NOT ZEROED: turn it on the FRONT mark (shooter over the intake), HOLD X 1 s - else no jog";
+    }
+
+    /** stay this far inside TurretMath's soft limits (-90..+90, HOME = FRONT) */
     public static final double TURRET_LIMIT_MARGIN_DEG = 5.0;
     /** encoder watchdog (8 Dec bug bash BB04 #1): powered this long with less than this much motion = trip */
     public static final double TURRET_ENC_S = 0.3, TURRET_ENC_DEG = 3.0;
@@ -345,14 +356,14 @@ public class ManualLogic {
         o.rollers = !rollersOk || (rt && lt) ? 0 : rt ? COLLECT_POWER : lt ? -EJECT_POWER : 0;
         o.readRollerAmps = o.rollers != 0;
 
-        // ---------- turret by hand: HOLD BACK + D-pad right / left, +-120 deg from INIT, current cut-off ----------
+        // ---------- turret by hand: HOLD BACK + D-pad right / left, only with a zero, soft limits, current cut-off ----------
         double rel = in.turretDeg;
         boolean jog = turretChord && dpadForTurret;
         double tp = jog && in.right && !in.left ? TURRET_POWER : jog && in.left && !in.right ? -TURRET_POWER : 0;
         boolean turretAsked = tp != 0;
-        double hi = in.turretZeroed ? TurretMath.MAX_DEG - TURRET_LIMIT_MARGIN_DEG : TURRET_RANGE_DEG;
-        double lo = in.turretZeroed ? TurretMath.MIN_DEG + TURRET_LIMIT_MARGIN_DEG : -TURRET_RANGE_DEG;
-        if (!Double.isFinite(rel) || (rel >= hi && tp > 0) || (rel <= lo && tp < 0)) {
+        double hi = TurretMath.MAX_DEG - TURRET_LIMIT_MARGIN_DEG;
+        double lo = TurretMath.MIN_DEG + TURRET_LIMIT_MARGIN_DEG;
+        if (!in.turretZeroed || !Double.isFinite(rel) || (rel >= hi && tp > 0) || (rel <= lo && tp < 0)) {
             tp = 0;
         }
         if (Double.isFinite(turretAmps) && turretAmps > LR1Config.TURRET_LIMIT_AMPS) {
@@ -388,12 +399,10 @@ public class ManualLogic {
             button("BACK + D-pad", !in.hasTurret ? "can't: turret not configured" : turretEncoderDead && !turretTripped
                     ? "can't: turret ENCODER fault - no jog in this OpMode (fix E-TUR, re-zero: main TeleOp INIT HOLD X)"
                     : turretTripped
-                    ? "can't: " + turretTripWhy + " - tap Y" : !Double.isFinite(rel) ? "can't: no turret angle"
-                    : tp == 0 ? (in.turretZeroed ? String.format(Locale.US,
-                    "can't: turret at its %.0f..%.0f deg limit (cable loop)", lo, hi) : String.format(Locale.US,
-                    "can't: turret at the +-%.0f deg limit (cable loop)", TURRET_RANGE_DEG))
-                    : String.format(Locale.US, in.turretZeroed ? "turret %s, %.0f deg" : "turret %s, %+.0f deg from INIT",
-                    tp > 0 ? "RIGHT" : "LEFT", rel));
+                    ? "can't: " + turretTripWhy + " - tap Y" : !in.turretZeroed ? "can't: " + NO_ZERO
+                    : !Double.isFinite(rel) ? "can't: no turret angle"
+                    : tp == 0 ? String.format(Locale.US, "can't: turret at its %.0f..%.0f deg limit (cable loop)", lo, hi)
+                    : String.format(Locale.US, "turret %s, %.0f deg", tp > 0 ? "RIGHT" : "LEFT", rel));
         }
 
         // ---------- "Last button": refreshed while it matters ----------

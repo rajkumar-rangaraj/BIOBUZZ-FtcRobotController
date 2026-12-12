@@ -356,7 +356,8 @@ public abstract class LR1AutoBase extends LinearOpMode {
             return;
         }
         if (Double.isFinite(targetDeg)) {
-            turret.seek(t, targetDeg, TURRET_KP, true);
+            // an aim DIRECTION: the legal position nearest to where the turret is (TurretMath.legalAim)
+            turret.seek(t, TurretMath.legalAim(targetDeg, turret.deg()), TURRET_KP, true);
         } else {
             turret.drive(t, 0, true);
         }

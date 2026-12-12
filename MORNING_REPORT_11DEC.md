@@ -515,3 +515,15 @@ forward via cos / sin - no change (tested at the new start).
    (LR1 Localization + AprilTag Test, CELL straight ahead).
 4. PARK and LEAVE BALLS from both marks, both slots, on an empty field; LEAVE BALLS with 4 balls touching the sides.
 5. RB store + SHOOT ALL from the start mark with balls (front hand-off, turret ~0).
+
+### Review round 1 (13 Dec change): Opus nothing significant; GPT 2 issues, fixed
+
+1. HIGH - MANUAL told the driver to point the shooter BACK and, with no carried zero, jogged +-120 deg around the
+   unknown INIT angle (could cross the rear arc outside the cable-safe range). Now: INIT says "turn it on the FRONT
+   mark (shooter over the intake), HOLD X 1 s" and that HOLD X zeroes it (as every other OpMode); with NO zero the
+   turret does not jog at all; with a zero only -85..+85.
+2. MED - with `TURRET_HALF_RANGE_DEG = 180` a +180 target wrapped to -180 (a -359 deg error). Now positions and aim
+   directions are separate: `seekPower` / `Turret.seek` take a POSITION (clamped, never wrapped); aim directions go
+   through `TurretMath.legalAim(wanted, current)` (the representation nearest the current angle; the other one only if
+   that is the only legal one; else the limit on its own side) in RED / BLUE, AUTO and the shot table bench. Tested at
+   +-180: 179 -> 180 and -179 -> -180 hold, an aim across the back picks the legal side.

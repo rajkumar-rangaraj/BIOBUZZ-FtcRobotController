@@ -815,7 +815,7 @@ public class DriverMapLogic implements TeleOpBrain {
         double wantedDeg = Double.NaN, ff = 0;
         if (aimMode && healthy) {
             wantedDeg = solver.turretWantedDeg;
-            turretTargetDeg = solver.turretLegalDeg;
+            turretTargetDeg = TurretMath.legalAim(solver.turretWantedDeg, in.turretDeg);   // a POSITION from here
             if (solver.turretInRange) {
                 ff = cfg.turretKv * solver.turretRateDegS;
             } else if (Double.isFinite(in.turretDeg)) {

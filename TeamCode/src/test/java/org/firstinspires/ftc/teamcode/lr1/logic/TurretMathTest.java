@@ -132,9 +132,47 @@ public class TurretMathTest {
         assertTrue(TurretMath.seekPower(0, -20, 0.02) < 0);
         assertEquals(60 * 0.01, TurretMath.seekPower(-30, 30, 0.01), E);      // through 0, not round the back
         assertEquals(-60 * 0.01, TurretMath.seekPower(30, -30, 0.01), E);
-        assertEquals(-20 * 0.01, TurretMath.seekPower(10, 350, 0.01), E);     // 350 = -10: the short way, via 0
+        // an aim DIRECTION 350 = -10 goes through legalAim: the short way, via 0
+        assertEquals(-20 * 0.01, TurretMath.seekPower(10, TurretMath.legalAim(350, 10), 0.01), E);
+        // a POSITION target is clamped, never wrapped (review 13 Dec)
+        assertEquals((90 - 10) * 0.01, TurretMath.seekPower(10, 350, 0.01), E);
         assertEquals((-90 + 60) * 0.02, TurretMath.seekPower(-60, -135, 0.02), E);  // illegal -> -90
         assertEquals((90 - 30) * 0.02, TurretMath.seekPower(30, 170, 0.02), E);     // behind-left -> +90
+    }
+
+    /** review 13 Dec: aim directions become positions from the CURRENT angle - with the later +-180 range too */
+    @Test
+    public void legalAimAtHalfRange180NeverSpinsForTheSameDirection() {
+        double lo = -180, hi = 180;
+        assertEquals("179 -> 180 holds", 180.0, TurretMath.legalAim(180, 179, lo, hi), E);
+        assertEquals("-179 -> -180 holds", -180.0, TurretMath.legalAim(-180, -179, lo, hi), E);
+        assertEquals(180.0, TurretMath.legalAim(-180, 179, lo, hi), E);           // the same direction, same side
+        assertEquals(-180.0, TurretMath.legalAim(180, -179, lo, hi), E);
+        // aim across the back: 190 is past the cable limit - the legal side (-170), the turret unwinds
+        assertEquals(-170.0, TurretMath.legalAim(190, 170, lo, hi), E);
+        assertEquals(170.0, TurretMath.legalAim(-190, -170, lo, hi), E);
+        for (double cur = -180; cur <= 180; cur += 7.5) {
+            for (double w = -400; w <= 400; w += 11.3) {
+                double t = TurretMath.legalAim(w, cur, lo, hi);
+                assertTrue(t >= lo && t <= hi);
+                assertEquals("same direction", 0, TurretMath.wrap180(t - w), 1e-9);
+                double near = cur + TurretMath.wrap180(w - cur);
+                if (near >= lo && near <= hi) {
+                    assertTrue(cur + " -> " + w + " = " + t, Math.abs(t - cur) <= 180 + 1e-9);
+                }
+            }
+        }
+    }
+
+    @Test
+    public void legalAimInsideTheShippedRangeAndWithoutAnAngle() {
+        assertEquals(45.0, TurretMath.legalAim(45, 0), E);
+        assertEquals(-45.0, TurretMath.legalAim(315, 30), E);
+        assertEquals(90.0, TurretMath.legalAim(120, 80), E);                       // past the limit: its own side
+        assertEquals(90.0, TurretMath.legalAim(-160, 80), E);                      // behind: no swing to -90
+        assertEquals(-90.0, TurretMath.legalAim(160, -80), E);
+        assertEquals(45.0, TurretMath.legalAim(45, Double.NaN), E);
+        assertTrue(Double.isNaN(TurretMath.legalAim(Double.NaN, 0)));
     }
 
     /** a seek from one side to the other through the guarded power path: passes 0, stays inside, arrives */

@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.lr1.teleop;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
@@ -11,6 +12,7 @@ import org.firstinspires.ftc.teamcode.lr1.hw.CsvLog;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
 import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
+import org.firstinspires.ftc.teamcode.lr1.logic.HoldToConfirm;
 import org.firstinspires.ftc.teamcode.lr1.logic.ManualFeed;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
 import org.firstinspires.ftc.teamcode.lr1.logic.TurretZeroMemory;
@@ -26,9 +28,10 @@ import org.firstinspires.ftc.teamcode.lr1.subsystems.Shooter;
  * pure, unit-tested {@link ManualLogic}; this class only moves values between the hardware and it. One driver on
  * gamepad 1 OR 2 ({@link DriverPad}). Every loop's buttons + outputs go to /sdcard/lr1/manual_*.csv.
  * <p>
- * Kept protections only: turret inside the soft limits when its zero was carried (TurretZeroMemory), else within
- * +-{@value ManualLogic#TURRET_RANGE_DEG} deg of where it was at INIT (the cable loop), a turret current cut-off and an
- * encoder watchdog; indexer / roller stall guards; the shooter guard; the blocker never closes on a
+ * Kept protections only: the turret jogs ONLY with a zero on the mark (carried from an earlier OpMode by
+ * TurretZeroMemory, or INIT HOLD X 1 s with the turret on the FRONT mark - review 13 Dec: no window relative to an
+ * unknown INIT position, it could cross the rear arc outside the cable-safe range) and then only inside the soft limits
+ * -90..+90 with a 5 deg margin; a turret current cut-off and an encoder watchdog; indexer / roller stall guards; the shooter guard; the blocker never closes on a
  * moving feed. 11 Dec: HOLD RB = shoot (gate opens, feed 0.9 + kicker at speed), release = gate LOCKED at once (as the
  * ShootRig web test of 10 Dec); the kicker runs ONLY while shooting with the gate open.
  */
@@ -81,11 +84,22 @@ public class LR1TeleOpManual extends LinearOpMode {
         DcMotorEx[] wheels = {hw.fl, hw.fr, hw.bl, hw.br};
         telemetry.setMsTransmissionInterval(100);
 
+        HoldToConfirm zeroHold = new HoldToConfirm(1.0);
         while (opModeInInit()) {
+            hw.refresh();
+            // review 13 Dec: the turret jogs only with a zero on the FRONT mark (carried, or HOLD X 1 s here)
+            double velDegS = hw.turret == null ? Double.NaN : hw.turret.getVelocity() / TurretMath.TICKS_PER_DEG;
+            boolean still = Double.isFinite(velDegS) && Math.abs(velDegS) < 5.0;
+            if (hw.turret != null && zeroHold.update(getRuntime(), gamepad1.x || gamepad2.x, still)) {
+                hw.turret.setPower(0);
+                hw.turret.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+                hw.turret.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+                TurretZeroMemory.zeroed();
+                DriverPad.rumble(gamepad1, gamepad2, 300);
+            }
             telemetry.addLine("LR1 TeleOp MANUAL (backup) - no checks, everything by hand");
             telemetry.addLine("One driver, gamepad 1 or 2 (now: " + DriverPad.which(gamepad1, gamepad2) + ")");
-            telemetry.addLine("Point the SHOOTER TO THE BACK now: with no carried zero the turret may turn +-"
-                    + (int) ManualLogic.TURRET_RANGE_DEG + " deg from here");
+            telemetry.addLine(ManualLogic.turretInitLine(hw.turret != null && TurretZeroMemory.valid()));
             for (String l : ManualLogic.gamepadDiagram()) {
                 telemetry.addLine(l);
             }
@@ -303,12 +317,11 @@ public class LR1TeleOpManual extends LinearOpMode {
                         logic.kickerOn() ? "ON" : logic.kickerReady() ? "off (runs only while shooting)" : "off",
                         logic.shots());
                 if (turretZero) {
-                    telemetry.addData("Turret", "%.0f deg (zero carried; limits %.0f..%.0f; HOLD BACK + D-pad left/right)",
+                    telemetry.addData("Turret", "%.0f deg (zeroed; limits %.0f..%.0f; HOLD BACK + D-pad left/right)",
                             in.turretDeg, TurretMath.MIN_DEG + ManualLogic.TURRET_LIMIT_MARGIN_DEG,
                             TurretMath.MAX_DEG - ManualLogic.TURRET_LIMIT_MARGIN_DEG);
                 } else {
-                    telemetry.addData("Turret", "%+.0f deg from INIT (no zero: limit +-%.0f; HOLD BACK + D-pad left/right)",
-                            in.turretDeg, ManualLogic.TURRET_RANGE_DEG);
+                    telemetry.addData("Turret", "%+.0f deg from INIT - %s", in.turretDeg, ManualLogic.NO_ZERO);
                 }
                 telemetry.addData("Indexer / rollers", "%s / %s", indexer.jammed() ? "JAM (Y / B clears)" : "ok",
                         rollers.jammed() ? "JAM (Y / B clears)" : "ok");

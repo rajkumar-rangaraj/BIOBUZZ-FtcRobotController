@@ -70,6 +70,36 @@ public final class TurretMath {
         return w < CENTER_DEG ? MIN_DEG : MAX_DEG;
     }
 
+    /**
+     * Review 13 Dec: an AIM DIRECTION (wrapped) -> a legal POSITION, chosen from the turret's CURRENT angle: the
+     * representation nearest to it (never a near-full turn to reach the same direction, e.g. +180 vs -180 when the
+     * range is +-180), else the other representation if only that one is legal (the turret must unwind - it can not
+     * cross the cable limit), else the soft limit on the side it is wanted. NaN current = {@link #legalTarget}.
+     */
+    public static double legalAim(double wantedDeg, double currentDeg) {
+        return legalAim(wantedDeg, currentDeg, MIN_DEG, MAX_DEG);
+    }
+
+    /** {@link #legalAim(double, double)} for any soft limits (tests: the later +-180 range) */
+    public static double legalAim(double wantedDeg, double currentDeg, double minDeg, double maxDeg) {
+        if (Double.isNaN(wantedDeg)) {
+            return Double.NaN;
+        }
+        if (!Double.isFinite(currentDeg)) {
+            double w = toRange(wantedDeg);
+            return w >= minDeg && w <= maxDeg ? w : w < CENTER_DEG ? minDeg : maxDeg;
+        }
+        double near = currentDeg + wrap180(wantedDeg - currentDeg);
+        if (near >= minDeg && near <= maxDeg) {
+            return near;
+        }
+        double other = near - Math.signum(near - (minDeg + maxDeg) / 2) * 360.0;
+        if (other >= minDeg && other <= maxDeg) {
+            return other;
+        }
+        return Math.max(minDeg, Math.min(maxDeg, near));
+    }
+
     /** "-90..+90" - the soft limits for the driver screens */
     public static String rangeText() {
         return String.format(java.util.Locale.US, "%+.0f..%+.0f", MIN_DEG, MAX_DEG);
@@ -169,12 +199,13 @@ public final class TurretMath {
     }
 
     /**
-     * P seek toward a (legalised) target with a deadband and a friction floor: |error| < TURRET_DEADBAND_DEG -> 0,
-     * else at least TURRET_MIN_POWER (a healthy turret always moves, so the encoder watchdog never sees a powered
-     * turret held by friction). The result still goes through {@link #limitPower}.
+     * P seek toward a mechanical POSITION target (review 13 Dec: clamped to the soft limits, NEVER wrapped - an aim
+     * direction goes through {@link #legalAim} first) with a deadband and a friction floor: |error| <
+     * TURRET_DEADBAND_DEG -> 0, else at least TURRET_MIN_POWER (a healthy turret always moves, so the encoder
+     * watchdog never sees a powered turret held by friction). The result still goes through {@link #limitPower}.
      */
     public static double seekPower(double deg, double targetDeg, double kPPerDeg) {
-        return minPowerP(legalTarget(targetDeg) - deg, kPPerDeg, Double.POSITIVE_INFINITY);
+        return minPowerP(clampToSoftLimits(targetDeg) - deg, kPPerDeg, Double.POSITIVE_INFINITY);
     }
 
     /** deadband + friction floor + ceiling: 0 inside the deadband, else sign(err) x clamp(|err| x kP, min, maxPower) */

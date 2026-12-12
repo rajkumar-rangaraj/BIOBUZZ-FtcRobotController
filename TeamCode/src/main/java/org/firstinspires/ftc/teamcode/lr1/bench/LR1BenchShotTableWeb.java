@@ -17,6 +17,7 @@ import org.firstinspires.ftc.teamcode.lr1.localization.PoseSession;
 import org.firstinspires.ftc.teamcode.lr1.logic.HoldToConfirm;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShotBook;
 import org.firstinspires.ftc.teamcode.lr1.logic.ShotTable;
+import org.firstinspires.ftc.teamcode.lr1.logic.TurretMath;
 import org.firstinspires.ftc.teamcode.lr1.subsystems.Turret;
 import org.firstinspires.ftc.teamcode.lr1.teleop.FieldConstants;
 import org.firstinspires.ftc.teamcode.lr1.teleop.LocalizerProvider;
@@ -280,7 +281,8 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
                     gamepad1.left_bumper || gamepad2.left_bumper, gamepad1.x || gamepad2.x);
 
             if (cfg.bool("AIM_TURRET", AIM_TURRET) && turret.zeroed() && poseOk && solver.valid) {
-                turret.seek(t, solver.turretLegalDeg, tcfg.turretKp, loop % 5 == 0);
+                turret.seek(t, TurretMath.legalAim(solver.turretWantedDeg, turret.deg()), tcfg.turretKp,
+                        loop % 5 == 0);
             } else if (turret.present()) {
                 turret.drive(t, 0, false);
             }

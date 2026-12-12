@@ -144,7 +144,7 @@ public class Turret {
         return p;
     }
 
-    /** P seek toward a target angle (legalised to the soft limits), same safety as {@link #drive} */
+    /** P seek toward a target POSITION (clamped to the soft limits, never wrapped: aim via TurretMath.legalAim), same safety as {@link #drive} */
     public double seek(double t, double targetDeg, double kPPerDeg, boolean readAmps) {
         if (!zeroed) {
             return drive(t, 0, readAmps);

@@ -603,8 +603,9 @@ MANUAL details (11 Dec: HOLD-TO-SHOOT, as the "LR1 Shoot Test (web)" ShootRig th
 
 Turret by hand: 0.25 power. 8 Dec bug bash (BB03 #2/#5, BB04 #1): with a turret zero CARRIED from AUTO / an earlier
 OpMode (`TurretZeroMemory`, encoder unchanged) the limits are ABSOLUTE - the soft limits -90..+90 deg with a 5 deg margin (-85..+85)
-(`TurretMath`) - and the zero is kept up to date for the next OpMode; with no carried zero only +-120 deg from where it
-was at INIT (moving it then cancels any zero). Encoder watchdog: powered 0.3 s with < 3 deg of motion = "TURRET
+(`TurretMath`) - and the zero is kept up to date for the next OpMode. Review 13 Dec: with NO zero the turret does
+NOT jog at all (the old +-120 deg window around the unknown INIT position could cross the rear arc outside the
+cable-safe range): INIT says "turn it on the FRONT mark (shooter over the intake), HOLD X 1 s" - that zeroes it. Encoder watchdog: powered 0.3 s with < 3 deg of motion = "TURRET
 ENCODER?" trip (check E-TUR; Y clears the trip but the jog stays OFF for the rest of the OpMode and the carried
 zero is voided; a cleared CURRENT trip keeps the absolute limits - the range is never widened). Only a NEW D-pad press made with BACK held jogs: BACK pressed during a D-pad
 dash stops the dash and does NOT jog; a D-pad press used for the turret stays the turret's until released (letting go
