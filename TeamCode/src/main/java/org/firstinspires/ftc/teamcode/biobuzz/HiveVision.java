@@ -239,6 +239,21 @@ public class HiveVision {
                 d.ftcPose.x, d.ftcPose.y, d.ftcPose.z, d.frameAcquisitionNanoTime);
     }
 
+    /** Every CELL of our ALLIANCE in the most recent frame (empty if none, or the frame is too old). */
+    public List<Target> targets(Alliance alliance) {
+        List<Target> out = new java.util.ArrayList<>();
+        if (latest == null || sinceFrame.seconds() > TARGET_MAX_AGE_SEC) {
+            return out;
+        }
+        for (AprilTagDetection det : latest) {
+            Target t = toTarget(det);
+            if (t != null && t.cell.belongsTo(alliance)) {
+                out.add(t);
+            }
+        }
+        return out;
+    }
+
     public int visibleTagCount() {
         return latest == null || sinceFrame.seconds() > TARGET_MAX_AGE_SEC ? 0 : latest.size();
     }
