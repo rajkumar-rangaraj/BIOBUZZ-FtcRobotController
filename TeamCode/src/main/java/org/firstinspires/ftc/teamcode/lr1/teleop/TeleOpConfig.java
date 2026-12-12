@@ -30,8 +30,8 @@ public class TeleOpConfig {
     public double loadRangeMarginDeg = 5.0;
     /**
      * The turret LOAD RANGE the TeleOp / AUTO logic uses: within loadHalfDeg of loadCenterDeg (signed turret degrees).
-     * Default = LR1Config's PHYSICAL 90..270 (13 Dec: unreachable with HOME = FRONT +-90 - open question to the coach;
-     * change LR1Config, not this, once the hand-off is proven at the front). Tests set it to exercise both cases.
+     * Default = LR1Config (13 Dec: -90..+90 around the front - the front hand-off is tested). Tests set another range
+     * to exercise the refusals outside it.
      */
     public double loadCenterDeg = LR1Config.TURRET_LOAD_CENTER_DEG, loadHalfDeg = LR1Config.TURRET_LOAD_HALF_DEG;
 
@@ -46,21 +46,6 @@ public class TeleOpConfig {
 
     public String loadRangeText() {
         return org.firstinspires.ftc.teamcode.lr1.logic.TurretMath.loadRangeText(loadCenterDeg, loadHalfDeg);
-    }
-
-    /**
-     * 13 Dec: can the turret reach the LOAD RANGE at all inside its soft limits (with the slow-zone deadband margin)?
-     * false = RB store / SHOOT ALL can never feed (the shipped 90..270 with HOME = FRONT +-90): shown at INIT.
-     */
-    public boolean loadRangeReachable() {
-        double lo = org.firstinspires.ftc.teamcode.lr1.logic.TurretMath.MIN_DEG + loadRangeMarginDeg;
-        double hi = org.firstinspires.ftc.teamcode.lr1.logic.TurretMath.MAX_DEG - loadRangeMarginDeg;
-        for (double d = lo; d <= hi; d += 0.5) {
-            if (inLoadRange(d)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     // ---- shot geometry (review 1 Dec #6) ----

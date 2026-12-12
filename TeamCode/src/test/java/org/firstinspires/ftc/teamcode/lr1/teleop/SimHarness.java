@@ -17,7 +17,7 @@ class SimHarness {
 
     /** @param warmUp run one loop with nothing pressed first (false = test buttons held into START) */
     SimHarness(TeleOpConfig cfg, FieldConstants.Alliance alliance, boolean warmUp) {
-        this.cfg = FrontLoad.apply(cfg);                    // 13 Dec: the hand-off at the front (FrontLoad)
+        this.cfg = cfg;
         this.sim = new SimRobot(cfg);
         this.logic = new TeleOpLogic(alliance, cfg, ShotTable.lr1());
         if (warmUp) {
@@ -25,10 +25,10 @@ class SimHarness {
         }
     }
 
-    /** 13 Dec: back to the SHIPPED (physical) LOAD RANGE 90..270 - unreachable inside -90..+90 (FrontLoad) */
-    SimHarness shippedLoadRange() {
-        cfg.loadCenterDeg = org.firstinspires.ftc.teamcode.lr1.hw.LR1Config.TURRET_LOAD_CENTER_DEG;
-        cfg.loadHalfDeg = org.firstinspires.ftc.teamcode.lr1.hw.LR1Config.TURRET_LOAD_HALF_DEG;
+    /** the v13 rear-only LOAD RANGE 90..270 (before 13 Dec): a load range that excludes the turret, for the refusal tests */
+    SimHarness rearLoadRange() {
+        cfg.loadCenterDeg = 180.0;
+        cfg.loadHalfDeg = 90.0;
         return this;
     }
 

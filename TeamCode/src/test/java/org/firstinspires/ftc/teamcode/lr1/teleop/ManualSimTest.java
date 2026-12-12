@@ -18,8 +18,7 @@ import org.junit.Test;
  * speed, never a kicker while the gate is locked.
  */
 public class ManualSimTest {
-    /** 13 Dec: the hand-off at the front (FrontLoad) - MANUAL has no LOAD RANGE gate, the sim checks it */
-    private final TeleOpConfig cfg = FrontLoad.cfg();
+    private final TeleOpConfig cfg = new TeleOpConfig();
     private final SimRobot sim = new SimRobot(cfg);
     private final ManualLogic m = new ManualLogic(cfg);
     private final TeleOpLogic.Inputs in = new TeleOpLogic.Inputs();

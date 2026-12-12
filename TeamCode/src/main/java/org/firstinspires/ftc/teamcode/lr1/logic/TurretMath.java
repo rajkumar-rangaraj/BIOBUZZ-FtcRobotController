@@ -80,7 +80,7 @@ public final class TurretMath {
 
     /**
      * The indexer may move a ball into the turret only with the turret inside the LOAD RANGE (SOFTWARE_PLAN LOAD
-     * RANGE; PHYSICAL hand-off geometry, LR1Config.TURRET_LOAD_CENTER_DEG): within TURRET_LOAD_HALF_DEG of the load
+     * RANGE; the hand-off geometry, LR1Config.TURRET_LOAD_CENTER_DEG: the front since 13 Dec): within TURRET_LOAD_HALF_DEG of the load
      * centre, any representation of the angle.
      */
     public static boolean inLoadRange(double deg) {
@@ -94,8 +94,7 @@ public final class TurretMath {
 
     /**
      * A turret target moved into the LOAD RANGE shrunk by {@code marginDeg} at each end (unchanged when already
-     * inside; NaN stays NaN), then legalised: the nearest load-range edge, clamped to the soft limits. With the load
-     * range outside the soft limits (13 Dec: front +-90 vs load 90..270) this is the soft limit nearest to it.
+     * inside; NaN stays NaN), then legalised: the nearest load-range edge, clamped to the soft limits.
      */
     public static double clampIntoLoadRange(double targetDeg, double marginDeg) {
         return clampIntoLoadRange(targetDeg, marginDeg, LR1Config.TURRET_LOAD_CENTER_DEG,

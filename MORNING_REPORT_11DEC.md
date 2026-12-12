@@ -464,27 +464,17 @@ write, so a slow release loop gave only about 20 ms of real coast.
 
 Commits (branch `event-13dec`): `1998493` generic turret model (centre +- half-range, LOAD range as centre + half,
 behaviour unchanged), `4eddc48` HOME = FRONT +-90 and the twisted starts (FLOWER AUTO untouched), `39ebc46` tests,
-`e56ffca` TeleOp INIT lines, then this README / report commit. Tests: **934 run, 0 failures, 0 errors**
+`e56ffca` TeleOp INIT lines, `ac9ca27` docs, then the front LOAD RANGE commit (coach). Tests: **934 run, 0 failures, 0 errors**
 (`.\gradlew.bat -q :TeamCode:testDebugUnitTest assembleDebug`, counted from the XML; `TeamCode-debug.apk` built).
 
-### !! OPEN QUESTION FOR THE COACH: the turret LOAD RANGE is PHYSICAL !!
+### Turret LOAD RANGE: now around the FRONT (coach confirmed on 11 Dec the front hand-off is tested)
 
-`LR1Config.TURRET_LOAD_CENTER_DEG` 180 +- 90 = **90..270 is a hand-off geometry limit, not a code rule**:
-BioBuzzBot2 `docs/DESIGN.md` ("LOAD RANGE 90..270 deg: near turret 0 the kicker sits on the backing side and pushes the
-ball against the last Gecko 32 (both over-squeeze)"; the v16.1 hand-off cradle was only modelled over 90..270),
-SOFTWARE_PLAN "Turret LOAD RANGE (v3)", REVIEWS 6b, QUESTIONS 13. So it was **NOT moved**. Consequences with HOME =
-FRONT +-90 (the turret only touches 90..270 at its +-90 limits, and the seek stops 1.5 deg short):
-
-- **RED / BLUE TeleOp: RB never stores and SHOOT ALL never opens the blocker** (the warnings say "turret outside
-  90..270"; INIT shows "!! TURRET LOAD RANGE 90..270 is outside the turret range -90..+90"). Intake (rollers) works.
-- **MANUAL has no LOAD-RANGE gate**: it stores / feeds at any turret angle - now at the front, inside the over-squeeze
-  zone the design forbids.
-- **FLOWER AUTO** (unchanged code) stores into the locked gate with the turret on the mark - now the FRONT.
-
-Decide one of: (a) bench-prove the hand-off at turret 0 / +-45 / +-90 (TEST_PLAN I8: 70.5 / 71 / 73.5 balls pushed
-through the last Gecko 32, kicker tyre checked) and then set `TURRET_LOAD_CENTER_DEG = 0` - one line; every TeleOp flow
-test already runs with that (`FrontLoad`) and passes; or (b) keep loading at the rear (home back at 180, or
-`TURRET_HALF_RANGE_DEG = 180` once the wiring allows it, so the turret can swing to the rear to load).
+The v13 design allowed the hand-off only at turret 90..270 (BioBuzzBot2 `docs/DESIGN.md`: near turret 0 the kicker
+over-squeezed the ball on the last Gecko 32), so the first version of this change kept 90..270 and flagged it (the
+RED / BLUE TeleOp could then neither store nor SHOOT ALL). **The hardware has already changed and the coach confirmed
+on 11 Dec the front hand-off is tested**: `LR1Config.TURRET_LOAD_CENTER_DEG = 0` (same half-width 90) = -90..+90, the
+whole turret range. RB stores on the mark, SHOOT ALL feeds with the turret at ~0; the INIT warning is gone. MANUAL
+(no LOAD RANGE gate) and the FLOWER AUTO (stores on the mark) are inside the range now.
 
 ### Start poses (decided: same tape marks, turned 180 deg)
 
@@ -524,4 +514,4 @@ forward via cos / sin - no change (tested at the new start).
 3. Start marks: the robot square on each mark, rear bumper touching; compare the pose with a camera fix
    (LR1 Localization + AprilTag Test, CELL straight ahead).
 4. PARK and LEAVE BALLS from both marks, both slots, on an empty field; LEAVE BALLS with 4 balls touching the sides.
-5. The LOAD RANGE question above - before any RB / SHOOT ALL / MANUAL / FLOWER test with balls.
+5. RB store + SHOOT ALL from the start mark with balls (front hand-off, turret ~0).

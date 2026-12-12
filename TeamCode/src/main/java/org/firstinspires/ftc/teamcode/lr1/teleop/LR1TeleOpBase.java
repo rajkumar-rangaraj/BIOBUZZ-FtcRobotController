@@ -211,11 +211,6 @@ public abstract class LR1TeleOpBase extends LinearOpMode {
             }
             telemetry.addData("Start mark", FieldConstants.start(alliance()).toString());
             telemetry.addLine("Start: " + org.firstinspires.ftc.teamcode.lr1.localization.StartPoses.INIT_TEXT);
-            if (!cfg.loadRangeReachable()) {
-                telemetry.addLine("!! TURRET LOAD RANGE " + cfg.loadRangeText() + " is outside the turret range "
-                        + org.firstinspires.ftc.teamcode.lr1.logic.TurretMath.rangeText()
-                        + ": RB store + SHOOT ALL can not feed (coach: LR1Config.TURRET_LOAD_CENTER_DEG)");
-            }
             if (rollerCal != null) {
                 telemetry.addLine(rollerCal);
             }

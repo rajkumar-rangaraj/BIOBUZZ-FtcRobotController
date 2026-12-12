@@ -194,29 +194,27 @@ public class TurretMathTest {
         assertEquals(TurretGuard.Fault.ENCODER, g.fault());
     }
 
-    /**
-     * 13 Dec OPEN QUESTION: the LOAD RANGE is the PHYSICAL hand-off (BioBuzzBot2 DESIGN "LOAD RANGE 90..270": near
-     * turret 0 the kicker over-squeezes the ball on the last Gecko 32), so it stays 90..270 - and with HOME = FRONT
-     * +-90 the turret only touches it at its limits. These pin that state until the coach decides.
-     */
+    /** 13 Dec: the LOAD RANGE is around the front (coach, 11 Dec: the front hand-off is tested) = the turret range */
     @Test
-    public void theShippedLoadRangeIsTheRearHalfAndHomeIsOutsideIt() {
-        assertTrue(TurretMath.inLoadRange(180));
-        assertTrue(TurretMath.inLoadRange(-180));
+    public void theShippedLoadRangeIsTheFrontHalf() {
+        assertTrue("HOME (the mark, front) loads", TurretMath.inLoadRange(TurretMath.MARK_DEG));
         assertTrue(TurretMath.inLoadRange(90));
         assertTrue(TurretMath.inLoadRange(-90));
-        assertTrue(TurretMath.inLoadRange(270));
-        assertFalse(TurretMath.inLoadRange(89));
-        assertFalse(TurretMath.inLoadRange(-89));
-        assertFalse("HOME (the mark, front) cannot load", TurretMath.inLoadRange(TurretMath.MARK_DEG));
-        for (double d = TurretMath.MIN_DEG + 0.5; d < TurretMath.MAX_DEG; d += 0.5) {
-            assertFalse("only the limits touch it: " + d, TurretMath.inLoadRange(d));
+        assertTrue(TurretMath.inLoadRange(360));
+        assertFalse(TurretMath.inLoadRange(91));
+        assertFalse(TurretMath.inLoadRange(-91));
+        assertFalse(TurretMath.inLoadRange(180));
+        for (double d = TurretMath.MIN_DEG; d <= TurretMath.MAX_DEG; d += 0.5) {
+            assertTrue("the whole turret range loads: " + d, TurretMath.inLoadRange(d));
         }
-        assertEquals("90..270", TurretMath.loadRangeText());
-        // a load clamp can only send the turret to the nearer soft limit
-        assertEquals(90.0, TurretMath.clampIntoLoadRange(30, 5), E);
-        assertEquals(-90.0, TurretMath.clampIntoLoadRange(-30, 5), E);
+        assertEquals("-90..90", TurretMath.loadRangeText());
+        assertEquals(30.0, TurretMath.clampIntoLoadRange(30, 5), E);       // inside: unchanged
+        assertEquals(85.0, TurretMath.clampIntoLoadRange(88, 5), E);       // 5 deg inside the edge
+        assertEquals(-85.0, TurretMath.clampIntoLoadRange(-150, 5), E);
         assertTrue(Double.isNaN(TurretMath.clampIntoLoadRange(Double.NaN, 5)));
+        // the old rear range 90..270 could only be touched at the +-90 limits
+        assertEquals(90.0, TurretMath.clampIntoLoadRange(30, 5, 180, 90), E);
+        assertFalse(TurretMath.inLoadRange(0, 180, 90));
     }
 
     /** the same math with a front load range (what the logic does if the coach approves a front hand-off) */

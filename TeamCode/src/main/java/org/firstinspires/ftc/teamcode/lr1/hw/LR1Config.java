@@ -186,14 +186,13 @@ public final class LR1Config {
     public static final double TURRET_APPROACH_DEG = 20.0;
     /**
      * Turret LOAD RANGE: the indexer may move a ball into the turret only with the turret within
-     * TURRET_LOAD_HALF_DEG of TURRET_LOAD_CENTER_DEG (chassis frame, same signed angles). PHYSICAL, not a code rule
-     * (BioBuzzBot2 DESIGN.md "LOAD RANGE 90..270", SOFTWARE_PLAN "Turret LOAD RANGE", REVIEWS 6b): near turret 0 the
-     * kicker (on the turret) sits on the backing side and pushes the ball against the last indexer Gecko 32 (both
-     * over-squeeze); the hand-off cradle was only proven over 90..270. 13 Dec: with HOME = FRONT +-90 the turret can
-     * only touch this range at its +-90 limits - an OPEN QUESTION for the coach (MORNING_REPORT_11DEC "13 Dec"). Do
-     * NOT move it to 0 before the TEST_PLAN I8 hand-off bench test passes at turret 0 / +-45 / +-90.
+     * TURRET_LOAD_HALF_DEG of TURRET_LOAD_CENTER_DEG (chassis frame, same signed angles). A PHYSICAL hand-off limit:
+     * the v13 design (BioBuzzBot2 DESIGN.md "LOAD RANGE 90..270") only allowed the rear half - near turret 0 the
+     * kicker sat on the backing side and over-squeezed the ball on the last indexer Gecko 32. 13 Dec: the hardware
+     * has changed with HOME = FRONT and the coach confirmed on 11 Dec the front hand-off is tested, so the range is
+     * now -90..+90 around the front (same half-width) = the whole turret range.
      */
-    public static final double TURRET_LOAD_CENTER_DEG = 180.0;
+    public static final double TURRET_LOAD_CENTER_DEG = 0.0;
     public static final double TURRET_LOAD_HALF_DEG = 90.0;
     /** component test: low-power swing either side of the mark */
     public static final double TEST_TURRET_POWER = 0.15;

@@ -63,7 +63,7 @@ public class DriverMapPedroAimTest {
     @Test
     public void turretAngleAndRpmFromThePoseMatchTheHandCalculation() {
         StringBuilder report = new StringBuilder();
-        TeleOpConfig cfg = FrontLoad.cfg();
+        TeleOpConfig cfg = new TeleOpConfig();
         for (FieldConstants.Alliance a : FieldConstants.Alliance.values()) {
             for (FieldConstants.Cell c : FieldConstants.Cell.values()) {
                 double[] cell = literalCell(a, c);
