@@ -189,14 +189,42 @@ public final class AutoPlanner {
      * shorter when the second volley would not fit otherwise (see {@link #stretchWiggleEndSec}).
      */
     public static final double STRETCH_DWELL_SEC = 1.5;
+    /**
+     * GARDEN volley plan only: its park starts this much earlier than the plain park start (the return and the volley
+     * end by then), so a block on the park still ends inside AUTO. 14 Nov 15:33: a block on TO LANE made the park B
+     * take 7.84 s (logged p90 5.25): from parkStartSec(SHOT) 21.97 it would end at 29.8 s, past the 29.7 s stop; with
+     * this reserve at 28.8 s.
+     */
+    public static final double STRETCH_PARK_RESERVE_SEC = 1.0;
+
+    /**
+     * The GARDEN volley plan runs only with slot B. Slot A's park (slow pass beside B) takes ~10 s, so its return would
+     * leave no real volley and push the park toward the end: slot A always runs the default plan.
+     */
+    public static boolean stretchAllowed(Slot slot) {
+        return slot == Slot.B;
+    }
+
+    /** GARDEN volley plan: the return and the volley end, and the park starts, by this time (from {@code from}). */
+    public static double stretchEndSec(Pose from, Slot slot, double userDeadlineSec) {
+        return parkStartSec(from, slot, userDeadlineSec) - STRETCH_PARK_RESERVE_SEC;
+    }
 
     /**
      * Latest match time to leave {@code from} (the GARDEN corner) for the shot spot and still have STRETCH_MIN_FIRE_SEC
-     * there before the park start from the shot spot. Same test as {@link #fits}: fits(t, ...) is true iff t <= this.
+     * there before {@link #stretchEndSec} at the shot spot. Same test as {@link #stretchFits}. -Infinity for slot A.
      */
     public static double stretchReturnBySec(Pose from, Slot slot, double userDeadlineSec) {
+        if (!stretchAllowed(slot)) {
+            return Double.NEGATIVE_INFINITY;
+        }
         List<Leg> back = gardenToShot();
-        return parkStartSec(end(from, back), slot, userDeadlineSec) - estimateSec(from, back) - STRETCH_MIN_FIRE_SEC;
+        return stretchEndSec(end(from, back), slot, userDeadlineSec) - estimateSec(from, back) - STRETCH_MIN_FIRE_SEC;
+    }
+
+    /** May the robot at {@code from} still go back and fire (the op mode's check right before the return)? */
+    public static boolean stretchFits(double nowSec, Pose from, Slot slot, double userDeadlineSec) {
+        return nowSec <= stretchReturnBySec(from, slot, userDeadlineSec);
     }
 
     /**
@@ -206,7 +234,7 @@ public final class AutoPlanner {
      */
     public static double stretchWiggleEndSec(double nowSec, Pose from, Slot slot, double userDeadlineSec) {
         double by = stretchReturnBySec(from, slot, userDeadlineSec);
-        if (nowSec > by) {
+        if (!(nowSec <= by)) {                                  // also slot A (-Infinity)
             return Double.NaN;
         }
         return Math.max(nowSec, Math.min(nowSec + STRETCH_DWELL_SEC, by - STRETCH_CUSHION_SEC));

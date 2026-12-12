@@ -235,6 +235,8 @@ public class AutoPlannerTest {
     private static final double LOG_FIRE_DONE_MED = 8.19, LOG_FIRE_DONE_P90 = 9.63;
     private static final double LOG_GARDEN_MED = 6.09, LOG_GARDEN_P90 = 6.78;     // FIRE done -> sweep at the wall
     private static final double LOG_PARK_B_MED = 5.02, LOG_PARK_B_P90 = 5.25;     // corner -> PARKED B
+    private static final double LOG_PARK_B_MAX = 7.84;                            // 14 Nov 15:33: blocked on TO LANE
+    private static final double GARDEN_RECHECK_SEC = 0.5;                         // op mode: fresh CELL frame before feed
     private static final double LOG_BACK_TURN = 1.46;                             // 9 Nov, at 0.60 (now 0.75)
     private static final double LOG_GARDEN_TURN = 1.10;                           // the same 18 in + 90 deg at 0.60
     private static final double LOG_AIM_SETTLE_FIRST = 1.9;                       // aim (CELL in view) + settle + pocket 1
@@ -256,36 +258,56 @@ public class AutoPlannerTest {
     }
 
     /**
-     * GARDEN volley plan on the logged times: at the median it goes back and has time to fire; on a late run it is
-     * skipped at the corner. Either way the park (logged p90) ends by MATCH_SEC - PARK_MARGIN_SEC.
+     * GARDEN volley plan on the logged times (slot B; slot A never takes it): at the median it goes back and has time to
+     * fire; on a late run it is skipped at the corner. The park ends in time even with the logged block (7.84 s).
      */
     @Test
     public void gardenVolleyTimelineOnTheLoggedTimes() {
-        for (Slot slot : Slot.values()) {
-            Pose corner = AutoPlanner.gardenCorner();
-            double sweepEnd = LOG_FIRE_DONE_MED + LOG_GARDEN_MED;
-            double wiggleEnd = AutoPlanner.stretchWiggleEndSec(sweepEnd, corner, slot, 24);
-            double parkStart = AutoPlanner.parkStartSec(SHOT, slot, 24);
-            double parkSec = slot == Slot.B ? LOG_PARK_B_P90 : 10.3;      // slot A: 9.5-10.2 s logged
-            if (slot == Slot.A) {
-                assertTrue("slot A: the GARDEN volley never fits (longer park), default plan instead",
-                        Double.isNaN(wiggleEnd));
-                continue;
-            }
-            assertFalse("median run: the GARDEN volley fits", Double.isNaN(wiggleEnd));
-            assertTrue(wiggleEnd >= sweepEnd && wiggleEnd - sweepEnd <= AutoPlanner.STRETCH_DWELL_SEC + 1e-9);
-            assertTrue("the op mode's check after the dwell agrees",
-                    AutoPlanner.fits(wiggleEnd, corner, AutoPlanner.gardenToShot(), AutoPlanner.STRETCH_MIN_FIRE_SEC, slot,
-                            24));
-            double back = LOG_BACK_TURN + LOG_GARDEN_TURN + 0.4;              // logged legs, slower speeds
-            double feedFrom = wiggleEnd + back + LOG_AIM_SETTLE_FIRST;
-            assertTrue("feed time before the park start: " + (parkStart - feedFrom), parkStart - feedFrom >= 1.5);
-            assertTrue("parked by " + (parkStart + parkSec), parkStart + parkSec
-                    <= AutoPlanner.MATCH_SEC - AutoPlanner.PARK_MARGIN_SEC + 1e-9);
-            double late = LOG_FIRE_DONE_P90 + LOG_GARDEN_P90;
-            assertTrue("p90 run (" + late + " s): skipped at the corner",
-                    Double.isNaN(AutoPlanner.stretchWiggleEndSec(late, corner, slot, 24)));
+        Pose corner = AutoPlanner.gardenCorner();
+        double sweepEnd = LOG_FIRE_DONE_MED + LOG_GARDEN_MED;
+        double wiggleEnd = AutoPlanner.stretchWiggleEndSec(sweepEnd, corner, Slot.B, 24);
+        double volleyEnd = AutoPlanner.stretchEndSec(SHOT, Slot.B, 24);
+        assertFalse("median run: the GARDEN volley fits", Double.isNaN(wiggleEnd));
+        assertTrue(wiggleEnd >= sweepEnd && wiggleEnd - sweepEnd <= AutoPlanner.STRETCH_DWELL_SEC + 1e-9);
+        assertTrue("the op mode's check after the dwell agrees", AutoPlanner.stretchFits(wiggleEnd, corner, Slot.B, 24));
+        double back = LOG_BACK_TURN + LOG_GARDEN_TURN + 0.4;              // logged legs, slower speeds
+        double feedFrom = wiggleEnd + back + LOG_AIM_SETTLE_FIRST + GARDEN_RECHECK_SEC;
+        assertTrue("feed time before the park start: " + (volleyEnd - feedFrom), volleyEnd - feedFrom >= 1.0);
+        assertTrue("parked by " + (volleyEnd + LOG_PARK_B_P90), volleyEnd + LOG_PARK_B_P90
+                <= AutoPlanner.MATCH_SEC - AutoPlanner.PARK_MARGIN_SEC - AutoPlanner.STRETCH_PARK_RESERVE_SEC + 1e-9);
+        double late = LOG_FIRE_DONE_P90 + LOG_GARDEN_P90;
+        assertTrue("p90 run (" + late + " s): skipped at the corner",
+                Double.isNaN(AutoPlanner.stretchWiggleEndSec(late, corner, Slot.B, 24)));
+    }
+
+    /**
+     * GPT review 12 Dec: the blocked park of 14 Nov 15:33 (7.84 s) from the plain park start (21.97 s) ended at 29.8 s,
+     * past the 29.7 s stop of the park drive. The GARDEN volley plan's park starts STRETCH_PARK_RESERVE_SEC earlier.
+     */
+    @Test
+    public void gardenVolleyParkSurvivesTheLoggedBlock() {
+        double stop = AutoPlanner.MATCH_SEC - 0.3;                         // BioBuzzPedroAutoBase.park: drive stops
+        assertTrue("without the reserve it would not park", AutoPlanner.parkStartSec(SHOT, Slot.B, 24) + LOG_PARK_B_MAX
+                > stop);
+        double parked = AutoPlanner.stretchEndSec(SHOT, Slot.B, 24) + LOG_PARK_B_MAX;
+        assertTrue("blocked park ends at " + parked, parked <= stop - 0.5);
+        for (Slot s : Slot.values()) {                                    // the default plan's own deadline unchanged
+            assertEquals(AutoPlanner.parkStartSec(SHOT, s, 24) - AutoPlanner.STRETCH_PARK_RESERVE_SEC,
+                    AutoPlanner.stretchEndSec(SHOT, s, 24), 1e-9);
         }
+    }
+
+    /** GPT review 12 Dec: slot A never takes the GARDEN volley, however early the sweep ends (INIT and the op mode). */
+    @Test
+    public void gardenVolleyIsSlotBOnly() {
+        Pose corner = AutoPlanner.gardenCorner();
+        assertFalse(AutoPlanner.stretchAllowed(Slot.A));
+        assertTrue(AutoPlanner.stretchAllowed(Slot.B));
+        for (double t : new double[]{5, 10.5, 11.5, 14}) {
+            assertTrue(Double.isNaN(AutoPlanner.stretchWiggleEndSec(t, corner, Slot.A, 27)));
+            assertFalse(AutoPlanner.stretchFits(t, corner, Slot.A, 27));
+        }
+        assertFalse(Double.isNaN(AutoPlanner.stretchWiggleEndSec(11.5, corner, Slot.B, 24)));
     }
 
     /** Parking always wins: late at the corner = no GARDEN volley; the dwell shrinks to what still fits. */
@@ -301,13 +323,15 @@ public class AutoPlannerTest {
         assertEquals("at the limit: no dwell, straight back", by - 0.1,
                 AutoPlanner.stretchWiggleEndSec(by - 0.1, corner, Slot.B, 24), 1e-9);
         assertTrue(Double.isNaN(AutoPlanner.stretchWiggleEndSec(by + 0.01, corner, Slot.B, 24)));
-        assertTrue(AutoPlanner.fits(by, corner, AutoPlanner.gardenToShot(), AutoPlanner.STRETCH_MIN_FIRE_SEC, Slot.B, 24));
-        assertFalse(AutoPlanner.fits(by + 0.01, corner, AutoPlanner.gardenToShot(), AutoPlanner.STRETCH_MIN_FIRE_SEC,
-                Slot.B, 24));
+        assertTrue(AutoPlanner.stretchFits(by, corner, Slot.B, 24));
+        assertFalse(AutoPlanner.stretchFits(by + 0.01, corner, Slot.B, 24));
+        assertTrue("reserve included: stricter than the plain fit", AutoPlanner.fits(by + 0.5, corner,
+                AutoPlanner.gardenToShot(), AutoPlanner.STRETCH_MIN_FIRE_SEC, Slot.B, 24));
         assertTrue("an earlier park-by moves it earlier", AutoPlanner.stretchReturnBySec(corner, Slot.B, 18) < by);
         assertTrue("the park from the shot spot still ends in time",
-                AutoPlanner.parkStartSec(SHOT, Slot.B, 24) + AutoPlanner.estimateSec(SHOT, AutoPlanner.park(SHOT, Slot.B))
-                        <= AutoPlanner.MATCH_SEC - AutoPlanner.PARK_MARGIN_SEC + 1e-9);
+                AutoPlanner.stretchEndSec(SHOT, Slot.B, 24) + AutoPlanner.estimateSec(SHOT, AutoPlanner.park(SHOT, Slot.B))
+                        <= AutoPlanner.MATCH_SEC - AutoPlanner.PARK_MARGIN_SEC - AutoPlanner.STRETCH_PARK_RESERVE_SEC
+                        + 1e-9);
     }
 
     /** The return legs: clear of the HIVE / FLOWERs / BLUE side, faster than before but slower than the park lane. */

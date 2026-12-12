@@ -49,6 +49,15 @@ public final class CellCheck {
     }
 
     /**
+     * GARDEN volley (G417, review 12 Dec): right before its feed starts, after the settle and the flywheel wait, at least
+     * one NEW frame of the CELL in front (since {@code framesBefore}) and the verdict over all frames UP (so that new
+     * latest frame is up too). A CELL that tipped during the settle stops it.
+     */
+    public static boolean freshUp(List<Double> heightsIn, int framesBefore) {
+        return heightsIn.size() > framesBefore && up(heightsIn);
+    }
+
+    /**
      * The verdict over an aim's frames (oldest first): UP only when the median of the last {@link #FRAMES} AND the latest
      * frame are both up. A latest frame that reads DOWN vetoes the shot (the CELL may just have tipped): G417 fails safe.
      */

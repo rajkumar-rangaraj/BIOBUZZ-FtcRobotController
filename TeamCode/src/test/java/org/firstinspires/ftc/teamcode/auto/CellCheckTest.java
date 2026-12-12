@@ -12,6 +12,20 @@ import java.util.Collections;
 
 public class CellCheckTest {
 
+    /** GARDEN volley (review 12 Dec): a NEW UP frame right before the feed; the aim's old UP verdict is not enough. */
+    @Test
+    public void gardenFeedNeedsAFreshUpFrame() {
+        ArrayList<Double> h = new ArrayList<>(Arrays.asList(46.0, 46.2, 46.1, 46.3, 46.0));
+        int before = h.size();
+        assertTrue("the aim said UP", CellCheck.up(h));
+        assertFalse("no new frame since the aim", CellCheck.freshUp(h, before));
+        h.add(30.5);                                                        // tipped during the settle
+        assertFalse("a new DOWN frame stops it, though the median is still UP", CellCheck.freshUp(h, before));
+        h.remove(h.size() - 1);
+        h.add(46.2);
+        assertTrue(CellCheck.freshUp(h, before));
+    }
+
     /** The real readings at the S1 shot spot fall clearly on their side of the threshold. */
     @Test
     public void realReadingsAreClear() {
