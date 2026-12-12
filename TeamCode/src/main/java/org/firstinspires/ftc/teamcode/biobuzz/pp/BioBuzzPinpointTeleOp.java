@@ -36,7 +36,9 @@ import java.util.List;
  * What is different from BioBuzz TeleOp:
  *   - The robot knows where it is (Pinpoint, every loop) and where our UP CELL is, so the flywheel is at the right speed
  *     while driving there and the aim turns onto the CELL before the camera sees it. Whenever the camera sees a CELL,
- *     the position is corrected. The flywheel table (ShotSpeed) and the camera distance are exactly as in BioBuzz TeleOp.
+ *     the position is corrected. The flywheel table (ShotSpeed) is exactly as in BioBuzz TeleOp; its distance comes
+ *     from the pose (the camera's floor distance computed from the pose) and from the camera only when the pose isn't
+ *     trusted (PpConstants.DISTANCE_FROM_POSE).
  *   - RB = VOLLEY: one tap fires every ball (no holding, no re-pressing). Tap RB again, or B, to stop. It stops by
  *     itself when the windmill turns VOLLEY_EMPTY_POCKETS pockets with nothing in them, or on a jam.
  *   - Each ball waits until the robot is aimed (Pinpoint heading, and the camera when it sees the CELL) and the
@@ -56,7 +58,7 @@ import java.util.List;
  *   B / Circle   (hold)   unjam (windmill backwards) and stop the volley
  *   D-pad up / down       MANUAL shot speed FAR / NEAR;  right / left: trim +/- 10
  *   LB + D-pad            what the ball did (IN / SHORT / LONG / SIDE), for the log
- *   Back / Share          save the SHOT SPOT (camera distance + speed) - RB / X drive to it, as in BioBuzz TeleOp
+ *   Back / Share          save the SHOT SPOT (distance + speed; pose distance, camera if no pose) - RB / X drive to it
  *   Options               tap = the intake points AWAY from you now (sets the heading); hold 1 s = field-centric on/off
  *
  * INIT: B = RED, A = BLUE; D-pad LEFT / RIGHT = where the robot starts (AUTO's pose, CELL wall, ALLIANCE wall, or
@@ -373,8 +375,13 @@ public class BioBuzzPinpointTeleOp extends OpMode {
                     PpConstants.CAMERA_LEFT_IN, settings.aimTrimDeg, CAMERA_TILT_DEG, cellUp);
         }
         double camDist = cam == null ? Double.NaN : cam.horizontalIn();
-        double distance = !Double.isNaN(camDist) ? camDist : aim != null ? aim.distanceIn : Double.NaN;
-        String distSource = !Double.isNaN(camDist) ? "camera" : aim != null ? "pose" : "none";
+        // Trusted pose (POSE mode: Pinpoint read recently, position + heading known, no jump since): the pose distance;
+        // the camera only corrects the pose (TagFix) and is the fallback
+        double poseDist = aim != null ? aim.distanceIn : Double.NaN;
+        ShotSolver.DistanceSource distFrom = ShotSolver.distanceSource(PpConstants.DISTANCE_FROM_POSE,
+                mode == Mode.POSE, poseDist, camDist);
+        double distance = ShotSolver.distance(distFrom, poseDist, camDist);
+        String distSource = distFrom.label;
         double aimError = aim == null ? Double.NaN : aim.errorDeg;
         // No pose aim (CAMERA_ONLY, or HEADING_ONLY before the first fix / after a jump): BioBuzz TeleOp's camera aim
         // and gate. With no CELL in view either, the gate leaves it to the driver, exactly as there.
@@ -521,15 +528,17 @@ public class BioBuzzPinpointTeleOp extends OpMode {
                 setStatus("Can't save the spot: our UP CELL isn't in view");
                 gamepad1.rumbleBlips(2);
             } else {
+                // the shot distance's source (the spot hold compares the two): pose when trusted, else the camera
+                double spotDist = distance;
                 settings.alliance = alliance;
-                settings.spotRangeIn = camDist;
+                settings.spotRangeIn = spotDist;
                 settings.spotSpeed = launcherTarget;
                 settings.spotCell = cam.cell;
                 boolean saved = settings.trySave();
-                setStatus(saved ? String.format("SHOT SPOT saved: %.0f in to %s @ %.0f t/s", camDist, cam.cell,
-                        launcherTarget) : "SHOT SPOT save FAILED");
-                diag.event("SPOT_SAVED", String.format("floor %.1f cell %s speed %.0f saved=%s", camDist, cam.cell,
-                        launcherTarget, saved));
+                setStatus(saved ? String.format("SHOT SPOT saved: %.0f in (%s) to %s @ %.0f t/s", spotDist,
+                        distSource, cam.cell, launcherTarget) : "SHOT SPOT save FAILED");
+                diag.event("SPOT_SAVED", String.format("floor %.1f source %s camera %.1f pose %.1f cell %s speed %.0f"
+                        + " saved=%s", spotDist, distSource, camDist, poseDist, cam.cell, launcherTarget, saved));
                 gamepad1.rumble(500);
             }
         }

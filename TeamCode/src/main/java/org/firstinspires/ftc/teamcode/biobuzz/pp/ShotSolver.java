@@ -27,6 +27,40 @@ public final class ShotSolver {
         }
     }
 
+    /** Where the shot distance (and so the flywheel speed) comes from. */
+    public enum DistanceSource {
+        POSE("pose"), CAMERA("camera"), CAMERA_FALLBACK("camera (fallback)"), NONE("none");
+
+        public final String label;
+
+        DistanceSource(String label) {
+            this.label = label;
+        }
+    }
+
+    /**
+     * @param fromPose    PpConstants.DISTANCE_FROM_POSE: a trusted pose wins over the camera (the camera only corrects
+     *                    the pose); false = the old order (the camera whenever it sees the CELL)
+     * @param poseTrusted the Pinpoint is healthy and the position + heading are known (no jump since the last fix)
+     * @param poseDistIn  the pose distance (NaN when there is no pose aim)
+     * @param camDistIn   the camera distance (NaN when the camera doesn't see our UP CELL)
+     */
+    public static DistanceSource distanceSource(boolean fromPose, boolean poseTrusted, double poseDistIn,
+                                                double camDistIn) {
+        boolean pose = !Double.isNaN(poseDistIn), camera = !Double.isNaN(camDistIn);
+        if (fromPose) {
+            return poseTrusted && pose ? DistanceSource.POSE : camera ? DistanceSource.CAMERA_FALLBACK
+                    : DistanceSource.NONE;
+        }
+        return camera ? DistanceSource.CAMERA : pose ? DistanceSource.POSE : DistanceSource.NONE;
+    }
+
+    /** The distance from {@link #distanceSource}'s choice (NaN for NONE). */
+    public static double distance(DistanceSource source, double poseDistIn, double camDistIn) {
+        return source == DistanceSource.POSE ? poseDistIn
+                : source == DistanceSource.NONE ? Double.NaN : camDistIn;
+    }
+
     /** Floor-plane aim (camera not tilted, CELL at lens height): the trim is a floor angle. */
     public static Aim solve(double x, double y, double headingDeg, double cellX, double cellY, double camBackIn,
                             double camLeftIn, double aimTrimDeg) {

@@ -56,6 +56,12 @@ public final class PpConstants {
     public static final double FIX_DEFAULT_LATENCY_SEC = 0.06; // frame age when the SDK gives no capture time
     public static final double FIX_MAX_FRAME_AGE_SEC = 0.25;
 
+    // ---------------- Shot distance ----------------
+    /** true: with a trusted pose (POSE mode) the flywheel speed and the SHOT SPOT use the pose distance, the camera only
+     *  corrects the pose (TagFix) and is the fallback. false: the camera distance whenever it sees our UP CELL (before
+     *  12 Dec). */
+    public static final boolean DISTANCE_FROM_POSE = true;
+
     // ---------------- Pose (FieldPose) ----------------
     public static final double POSE_MAX_SPEED_IPS = 90;        // the robot can't move faster (312 rpm 104 mm ~ 67 in/s)
     public static final double POSE_JUMP_MARGIN_IN = 4;        // a raw move bigger than speed x dt + this = Pinpoint glitch

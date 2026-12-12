@@ -69,6 +69,11 @@ Then press **START**.
 | **A** | Flower arm out / in |
 | **D-pad UP / DOWN** | Far / near shot speed (only if the auto speed is wrong) |
 | **Options (tap)** | "The intake points away from me **now**". Use it after a big crash if driving feels wrong. |
+| **Back (Share)** | Save the **SHOT SPOT** (distance + speed) while our UP CELL is in view. It saves the **Pinpoint** distance when the screen says **PINPOINT + tags**, else the camera distance. |
+
+### Where the shot speed comes from
+- **PINPOINT + tags:** the robot uses **its own position (Pinpoint)** for the distance and the aim. The camera only **corrects** the position when it sees a CELL. The **Target** line says `… in (pose)`.
+- **No trusted position** (Pinpoint failed or jumped, or not placed yet): it uses the **camera**, like the old TeleOp. The **Target** line says `… in (camera (fallback))`.
 
 ### How to shoot
 1. Drive to your shooting spot (**30–50 in from the CELL**).
@@ -91,6 +96,7 @@ Then press **START**.
 | **BALL HELD: aim … deg off** | Waiting to be aimed | Wait; it fires by itself |
 | **BALL HELD: driver turning** | You are turning | Let go of the right stick |
 | **BALL HELD: camera says …** | The camera and the robot disagree | Wait 2 s; it fires anyway if it's close |
+| **Target: … in (camera (fallback))** | No trusted position: speed from the camera | Show the camera our CELL; it goes back to `(pose)` |
 
 ---
 
@@ -114,5 +120,7 @@ Tick each one:
 - [ ] **Hold X** while the CELL is **behind you** (camera can't see it). The robot turns to it by itself.
 - [ ] **Hold X**, and someone **pushes** the robot. It turns back.
 - [ ] **3 balls, tap RB once.** All 3 go, and it buzzes twice at the end.
+- [ ] **Distance check:** at your shooting spots, the **Target** distance `(pose)` should match a tape measure from the camera to the CELL (within ~2 in). If not, tell the programmers (camera / CELL positions in PpConstants).
+- [ ] **Save the SHOT SPOT again (Back)** with this TeleOp: a spot saved before (camera distance) can be a few inches off the Pinpoint distance.
 - [ ] **Shoot 40 balls with the old TeleOp and 40 with the new one**, from the same spots. A helper writes down IN / SHORT / LONG / SIDE for each ball.
 - [ ] After practice, **pull the logs** (`.\tools\pull_robot_logs.ps1`) and send them to the programmers.
