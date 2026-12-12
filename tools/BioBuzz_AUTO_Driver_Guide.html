@@ -164,13 +164,13 @@
           <tr><td><span class="key">□</span> Square</td><td>Park slot B ⇄ A</td><td>B</td></tr>
           <tr><td><span class="key">✕</span> Cross</td><td>Shoot pre-loads</td><td>ON</td></tr>
           <tr><td><span class="key">△</span> Triangle</td><td>GARDEN</td><td>ON</td></tr>
-          <tr><td><span class="key">○</span> Circle</td><td>Stretch</td><td>OFF</td></tr>
+          <tr><td><span class="key">○</span> Circle</td><td>Plan: GARDEN volley</td><td>OFF (DEFAULT plan)</td></tr>
           <tr><td>D-pad ↑ / ↓</td><td>Start delay +1 / −1 s</td><td>0 s <span style="font-weight:400;color:#555">(0–10)</span></td></tr>
           <tr><td>R1 / L1</td><td>Park by +1 / −1 s</td><td>24 s <span style="font-weight:400;color:#555">(18–27)</span></td></tr>
         </table>
         <div class="small" style="margin-top:3px">✕ △ ○ switch ON ⇄ OFF. One press = one change.
           <b>Start delay</b>: it waits that long after START. <b>Park by</b>: the latest time it stops and goes to park.
-          <b>Stretch</b>: shoot again after the GARDEN (page 2). The screen calls L1 / R1 "LB / RB".
+          <b>Plan (○)</b>: DEFAULT (proven) or GARDEN VOLLEY = shoot the GARDEN POLLEN, then park (page 2). Only when the coach says so. The screen calls L1 / R1 "LB / RB".
           <b>Every INIT starts from these defaults</b>: after a new INIT, set them again.</div>
       </div>
       <div class="card tip">
@@ -196,7 +196,7 @@
         <div>&gt;&gt; Tell your partner: we park in slot B, they take slot A</div>
         <div class="k"><span class="c">ON</span>Shoot pre-loads (Cross/A) : ON (1400 t/s)</div>
         <div class="k"><span class="c">ON</span>GARDEN POLLEN (Triangle/Y) : ON</div>
-        <div>Stretch: shoot again (Circle/B) : OFF</div>
+        <div>Plan (Circle/B) : DEFAULT: pre-loads, GARDEN (POLLEN kept for TeleOp), park</div>
         <div>Start delay (D-pad U/D) : 0 s</div>
         <div>Park by (LB/RB) : 24 s at the latest</div>
         <div>Plan : shot spot + 4 pre-loads done ~6 s</div>
@@ -218,7 +218,7 @@
         <tr><td>!! PEDRO NOT READY …</td><td>FALLBACK: S1 still shoots, then LEAVE. No GARDEN, no PARK. Tell the coach.</td></tr>
         <tr><td>!! … right one?</td><td>Wrong colour: start the other AUTO.</td></tr>
         <tr><td>!! FEED FROM TUNE …</td><td>Reset it in Tune: 0.40, 0.25 s.</td></tr>
-        <tr><td>Camera : NOT FOUND …</td><td>Fires unaimed, no stretch. Tell the coach.</td></tr>
+        <tr><td>Camera : NOT FOUND …</td><td>Fires unaimed, no GARDEN volley. Tell the coach.</td></tr>
         <tr><td>GARDEN … needs shooting</td><td>Shoot is OFF, so no GARDEN (G407). ✕ = Shoot ON.</td></tr>
         <tr><td>no "GARDEN done" Plan line</td><td>No time: it skips the GARDEN.</td></tr>
       </table>
@@ -238,7 +238,7 @@
     <div class="ts"><span class="n">3</span><span class="time">7–14 s</span><span class="em">🌼</span><span class="h">GARDEN</span>Sweeps slowly along the wall into the GARDEN corner, intake on, until it touches the wall.<span class="pts">POLLEN for TeleOp</span></div>
     <div class="ts"><span class="n">4</span><span class="time">14–18 s</span><span class="em">↔️</span><span class="h">CORNER</span>Intake on up to 4 s: backs 2 in off the wall and pushes in again, so the last POLLEN rolls in.</div>
     <div class="ts"><span class="n">5</span><span class="time">~18 s</span><span class="em">🅿️</span><span class="h">PARK</span>In our LOADING ZONE. Slot B: parked by ~24 s. Slot A: by ~28 s.<span class="pts">PARK +5</span></div>
-    <div class="ts off"><span class="time" style="font-size:15px">STRETCH (○)</span><span class="em" style="font-size:15px">🔁</span><span class="pts" style="color:#666; margin:0 0 1px">OFF by default</span>Back to the spot, fires the GARDEN POLLEN only if the camera sees the CELL in front still <b>up</b>.</div>
+    <div class="ts off"><span class="time" style="font-size:15px">STRETCH (○)</span><span class="em" style="font-size:15px">🔁</span><span class="pts" style="color:#666; margin:0 0 1px">OFF by default</span>GARDEN VOLLEY plan: at most 1.5 s at the GARDEN corner, back to the spot, fires the GARDEN POLLEN only if the camera sees the CELL in front still <b>up</b>, then parks (~27 s). Late at the corner: the default plan goes on.</div>
   </div>
   <div class="note">Times are from S1 with no start delay. A start delay makes it all later. From S2 it first drives about 5 s to the shot spot.</div>
   <div class="rule">🅿️ PARKING ALWAYS WINS: at the Park-by time (24 s, or earlier if the drive is long) it stops what it is doing and parks.</div>
