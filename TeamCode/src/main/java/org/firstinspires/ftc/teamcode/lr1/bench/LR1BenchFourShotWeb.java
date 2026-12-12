@@ -15,10 +15,11 @@ import org.firstinspires.ftc.teamcode.lr1.hw.LR1Hardware;
  * FOUR FROM ONE SPOT (11 Dec): http://192.168.43.1:8080/dash -> Configuration -> FourShotWeb. Run it from the DRIVER
  * HUB. The robot does not drive or aim: put it on the spot and point it at the CELL first.
  * <p>
- * Load 4 balls. HOLD RB = the gate unlocks and stays open while RB is held, the balls go ONE AT A TIME: the kicker spins
- * up first (KICKER_LEAD_S), then the indexer pushes; when the flywheel dips (the ball left) kicker and indexer stop,
- * the indexer backs off BACKOFF_S, and the next ball waits until the flywheel is AT SPEED again (and at least MIN_GAP_S).
- * After BALLS balls it stops feeding; release RB = gate locks. EACH_BALL false = the old non-stop feed.
+ * Load 4 balls. HOLD RB (EACH_BALL false, the default) = BURST: kicker spins up, gate unlocks and stays open while RB
+ * is held, indexer and kicker at full power push all 4 straight through. EACH_BALL true = ONE PER GATE OPENING: kicker spins up (KICKER_LEAD_S), gate unlocks, indexer
+ * pushes; the flywheel dips (the ball left) = gate LOCKS at once, kicker turns KICK_TAIL_S more, the indexer packs the
+ * stack on the gate; when the flywheel is AT SPEED again (and MIN_GAP_S passed) the next ball. After BALLS balls it
+ * stops; release RB at any time = gate locks. EACH_BALL false = gate open + non-stop feed while RB is held.
  * D-PAD (gamepad1) up / down = RPM +-25, right / left = +-5. LT + D-PAD (or gamepad2 D-PAD) marks the last ball
  * HIGH (up) / IN (right) / LOW (down) / SIDE (left) in the log. LB = stop a volley, X = clear JAM.
  */
@@ -31,22 +32,26 @@ public class LR1BenchFourShotWeb extends LinearOpMode {
     /** indexer while the gate is LOCKED (pushes the stack against the gate) */
     public static double INDEXER_HOLD_POWER = 0.4;
     /** indexer while the gate is OPEN */
-    public static double INDEXER_FEED_POWER = 1.0;
+    public static double INDEXER_FEED_POWER = 0.9;   // as the single RB shots (one ball per gate opening); burst: 1.0
     public static double KICKER_POWER = 1.0;
     /** RB: kicker spins up this long (s) with the gate LOCKED before it drops (0 = all at once) */
     public static double KICKER_LEAD_S = ShootRig.KICKER_LEAD_S;
-    /** true = one ball at a time, each at full flywheel speed (false = non-stop feed while RB is held) */
-    public static boolean EACH_BALL = true;
-    /** stop feeding after this many balls per RB hold (0 = no limit) */
+    /** true = one ball per gate opening while RB is held: kicker spins up, gate opens, ball goes, gate LOCKS at once,
+     *  the stack packs on the gate, flywheel back AT SPEED, next ball (false = gate open + non-stop feed) */
+    public static boolean EACH_BALL = true;   // 11 Dec: the burst left ball 4 at 64 % speed; spaced = same speed each
+    /** stop after this many balls per RB hold (0 = no limit) */
     public static int BALLS = 4;
     /** flywheel this far below the target = the ball has left */
     public static double SHOT_DROP_RPM = 150;
-    /** at least this long between balls (s), and the flywheel AT SPEED */
-    public static double MIN_GAP_S = 0.25;
     /** after each ball the kicker keeps turning this long (s), so the leaving ball is not dragged */
     public static double KICK_TAIL_S = 0.15;
-    /** after each ball the indexer pulls the stack back this long (s) so the next ball is off the kicker */
-    public static double BACKOFF_S = 0.1;
+    /** at least this long from one ball to the next gate opening (s), and the flywheel AT SPEED */
+    public static double MIN_GAP_S = 0.3;
+    /** 0 = next ball only when the flywheel is AT SPEED; e.g. 100 = next ball once it is back within 100 RPM of the
+     *  target (faster volley, later balls a little slower: aim ball 1 at the top of the hive) */
+    public static double NEXT_BELOW_RPM = 0;
+    /** kicker BACKWARDS at this power whenever it is not feeding and the gate is locked (0 = stopped; try 0.15) */
+    public static double KICKER_IDLE_POWER = 0;
     /** feed time per volley with the gate open (s) */
     public static double OPEN_S = 2.0;
     /** gate turn speed (servo deg/s); 0 = jump (as MANUAL). If the gate does not move, try 60 */

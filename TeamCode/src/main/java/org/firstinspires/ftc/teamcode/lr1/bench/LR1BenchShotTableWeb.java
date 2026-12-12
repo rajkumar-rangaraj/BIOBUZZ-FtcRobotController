@@ -70,6 +70,9 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
     public static double KICKER_POWER = 1.0;
     /** RB: kicker spins up this long (s) with the gate LOCKED before it drops (0 = all at once) */
     public static double KICKER_LEAD_S = ShootRig.KICKER_LEAD_S;
+    /** RB (11 Dec): the gate unlocks at once, kicker + indexer start this long after (s). 0 = old order (kicker
+     *  spins up KICKER_LEAD_S with the gate locked, then gate + indexer) */
+    public static double KICK_DELAY_S = 2.0;
     public static double OPEN_S = 2.0;
     /** 0 = jump (as MANUAL); try 60 if the gate does not move */
     public static double GATE_SPEED_DEG_S = 0;
