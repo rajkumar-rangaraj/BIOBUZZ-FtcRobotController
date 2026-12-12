@@ -25,6 +25,32 @@ public class TeleOpSettingsTest {
     }
 
     @Test
+    public void ppSpotHasItsOwnKeysAndFallsBackToTheSharedSpotAsCamera() {
+        TeleOpSettings s = TeleOpSettings.parse(
+                "spot_range_in=36.0\nspot_speed=1440\nspot_ref=floor\nspot_cell=RED_REAR\n");
+        TeleOpSettings.Spot first = s.ppSpot();             // first PP run: the shared spot, read only, as camera
+        assertEquals(36.0, first.rangeIn, 0.05);
+        assertEquals("camera", first.source);
+        assertTrue(first.isFor(HiveVision.Cell.BLUE_AUDIENCE));
+        String shared = s.format();
+        s.ppSpotRangeIn = 44.2;
+        s.ppSpotSpeed = 1500;
+        s.ppSpotCell = HiveVision.Cell.RED_AUDIENCE;
+        s.ppSpotSource = "pose";
+        TeleOpSettings back = TeleOpSettings.parse(s.format());
+        assertEquals("BioBuzz TeleOp's spot untouched", 36.0, back.spotRangeIn, 0.05);
+        assertEquals(1440, back.spotSpeed, 0.5);
+        assertEquals(HiveVision.Cell.RED_REAR, back.spotCell);
+        TeleOpSettings.Spot pp = back.ppSpot();
+        assertEquals(44.2, pp.rangeIn, 0.05);
+        assertEquals(1500, pp.speed, 0.5);
+        assertEquals(HiveVision.Cell.RED_AUDIENCE, pp.cell);
+        assertEquals("pose", pp.source);
+        assertTrue("only pp_ lines added", s.format().startsWith(shared.substring(0, shared.indexOf("aim_trim_deg"))));
+        assertFalse(TeleOpSettings.parse("pp_spot_range_in=44\npp_spot_speed=99999\n").hasPpSpot());
+    }
+
+    @Test
     public void aSpotSavedWithoutItsCellStillHasItsSpeedButNoCell() {
         // saved before 10 Nov night: AUTO still uses the speed; TeleOp drives to it only after Share saves the CELL
         TeleOpSettings s = TeleOpSettings.parse("spot_range_in=36.0\nspot_speed=1440\nspot_ref=floor\n");
@@ -72,14 +98,6 @@ public class TeleOpSettingsTest {
         assertEquals(0, MotionController.spotForward(50.8, 50), 0);
         assertEquals(-BioBuzzConstants.SPOT_MAX_POWER, MotionController.spotForward(200, 50), 1e-9);
         assertEquals(BioBuzzConstants.SPOT_MIN_POWER, MotionController.spotForward(48, 50), 1e-9);
-    }
-
-    @Test
-    public void spotSourceRoundTripsAndOldFilesAreCamera() {
-        TeleOpSettings s = TeleOpSettings.parse("spot_range_in=36.0\nspot_speed=1440\nspot_ref=floor\n");
-        assertEquals("camera", s.spotSource);
-        s.spotSource = "pose";
-        assertEquals("pose", TeleOpSettings.parse(s.format()).spotSource);
     }
 
     @Test

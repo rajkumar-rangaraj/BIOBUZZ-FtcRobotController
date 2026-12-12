@@ -29,6 +29,18 @@ public class ShotSpotTest {
     }
 
     @Test
+    public void downVetoHoldsAfterTheDownCellDropsOutUntilAnUpCell() {
+        DownVeto v = new DownVeto();
+        assertFalse(v.update(true, false, false));
+        assertTrue(v.update(true, true, false));            // only a DOWN CELL in view
+        assertTrue("it drops out of view: still held", v.update(true, false, false));
+        assertFalse("pose aim back: not this gate's", v.update(false, false, false));
+        assertTrue("camera aim again, still no UP CELL", v.update(true, false, false));
+        assertFalse("UP CELL acquired", v.update(true, false, true));
+        assertFalse(v.update(true, false, false));
+    }
+
+    @Test
     public void speedHeldFromThePocketStartUntilItEnds() {
         SpeedLatch l = new SpeedLatch();
         assertEquals(1400, l.update(false, 1400), 0);     // the pocket starts in this loop

@@ -50,17 +50,15 @@ public final class ShotSolver {
      * @param poseTrusted  the Pinpoint is healthy and the position + heading are known (no jump since the last fix)
      * @param poseDistIn   the pose distance (NaN when there is no pose aim)
      * @param camDistIn    the camera distance (NaN when the camera doesn't see our CELL)
-     * @param camFreshUp   that camera range is from a fresh frame (RANGE_FRESH_SEC) of a CELL confirmed UP
-     * @param disagreeIn   a fresh UP camera range further than this from a trusted pose range wins (an untracked push
-     *                     that TagFix still rejects as an outlier), until the pose agrees again
+     * @param cameraWins   RangeDisagree: a fresh UP camera range is far off the trusted pose range (an untracked push
+     *                     TagFix still rejects): use it until they agree again
      */
     public static DistanceSource distanceSource(boolean fromPose, boolean poseTrusted, double poseDistIn,
-                                                double camDistIn, boolean camFreshUp, double disagreeIn) {
+                                                double camDistIn, boolean cameraWins) {
         boolean pose = !Double.isNaN(poseDistIn), camera = !Double.isNaN(camDistIn);
         if (fromPose) {
             if (poseTrusted && pose) {
-                return camera && camFreshUp && Math.abs(camDistIn - poseDistIn) > disagreeIn
-                        ? DistanceSource.CAMERA_DISAGREE : DistanceSource.POSE;
+                return camera && cameraWins ? DistanceSource.CAMERA_DISAGREE : DistanceSource.POSE;
             }
             return camera ? DistanceSource.CAMERA_FALLBACK : DistanceSource.NONE;
         }

@@ -64,6 +64,9 @@ public final class PpConstants {
     /** A fresh camera range of a CELL confirmed UP this far from the pose range is used instead (an untracked push the
      *  TagFix outlier check still rejects), until the pose agrees again. */
     public static final double RANGE_DISAGREE_IN = 6;
+    /** ... and the pose again only after this many new camera frames in a row closer than this. */
+    public static final double RANGE_AGREE_IN = 3;
+    public static final int RANGE_AGREE_FRAMES = 3;
     /** "Fresh" camera frame for that check (frame age). */
     public static final double RANGE_FRESH_SEC = 0.3;
     /** Aiming at the SHOT SPOT's CELL this close to its saved distance: the spot's saved speed is used. */

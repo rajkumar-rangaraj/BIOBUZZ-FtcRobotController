@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.biobuzz.pp;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.firstinspires.ftc.teamcode.biobuzz.pp.ShotSolver.DistanceSource;
@@ -10,7 +11,7 @@ public class ShotSolverTest {
 
     @Test
     public void trustedPoseWinsOverTheCamera() {
-        DistanceSource s = ShotSolver.distanceSource(true, true, 42.0, 38.0, false, 6);
+        DistanceSource s = ShotSolver.distanceSource(true, true, 42.0, 38.0, false);
         assertEquals(DistanceSource.POSE, s);
         assertEquals(42.0, ShotSolver.distance(s, 42.0, 38.0), 1e-9);
         assertEquals("pose", s.label);
@@ -18,35 +19,54 @@ public class ShotSolverTest {
 
     @Test
     public void untrustedPoseFallsBackToTheCamera() {
-        DistanceSource s = ShotSolver.distanceSource(true, false, 42.0, 38.0, false, 6);
+        DistanceSource s = ShotSolver.distanceSource(true, false, 42.0, 38.0, false);
         assertEquals(DistanceSource.CAMERA_FALLBACK, s);
         assertEquals(38.0, ShotSolver.distance(s, 42.0, 38.0), 1e-9);
         assertEquals("camera (fallback)", s.label);
-        assertEquals(DistanceSource.CAMERA_FALLBACK, ShotSolver.distanceSource(true, true, Double.NaN, 38.0, false, 6));
+        assertEquals(DistanceSource.CAMERA_FALLBACK, ShotSolver.distanceSource(true, true, Double.NaN, 38.0, false));
     }
 
     @Test
     public void nothingKnownGivesNoDistance() {
-        assertEquals(DistanceSource.NONE, ShotSolver.distanceSource(true, false, 42.0, Double.NaN, false, 6));
+        assertEquals(DistanceSource.NONE, ShotSolver.distanceSource(true, false, 42.0, Double.NaN, false));
         assertTrue(Double.isNaN(ShotSolver.distance(DistanceSource.NONE, 42.0, 38.0)));
     }
 
     @Test
     public void flagOffKeepsTheOldCameraFirstOrder() {
-        assertEquals(DistanceSource.CAMERA, ShotSolver.distanceSource(false, true, 42.0, 38.0, false, 6));
-        assertEquals(DistanceSource.POSE, ShotSolver.distanceSource(false, true, 42.0, Double.NaN, false, 6));
+        assertEquals(DistanceSource.CAMERA, ShotSolver.distanceSource(false, true, 42.0, 38.0, false));
+        assertEquals(DistanceSource.POSE, ShotSolver.distanceSource(false, true, 42.0, Double.NaN, false));
     }
 
     @Test
     public void freshUpCameraFarOffThePoseWinsUntilTheyAgree() {
         // untracked push: pose 54 in, camera 40 in (TagFix still rejects it as an outlier)
-        DistanceSource s = ShotSolver.distanceSource(true, true, 54.0, 40.0, true, 6);
+        RangeDisagree r = new RangeDisagree(6, 3, 3);
+        assertFalse("stale or unconfirmed camera frame: the pose", r.update(true, 54, 40, false, true));
+        assertTrue(r.update(true, 54, 40, true, true));
+        DistanceSource s = ShotSolver.distanceSource(true, true, 54.0, 40.0, true);
         assertEquals(DistanceSource.CAMERA_DISAGREE, s);
         assertEquals(40.0, ShotSolver.distance(s, 54.0, 40.0), 1e-9);
         assertEquals("camera", s.kind());
-        assertEquals(DistanceSource.POSE, ShotSolver.distanceSource(true, true, 44.0, 40.0, true, 6));  // converged
-        assertEquals("stale or unconfirmed camera frame: the pose", DistanceSource.POSE,
-                ShotSolver.distanceSource(true, true, 54.0, 40.0, false, 6));
+        assertEquals(DistanceSource.POSE, ShotSolver.distanceSource(true, true, 54.0, 40.0, false));
+    }
+
+    @Test
+    public void backToThePoseOnlyAfterThreeAgreeingFrames() {
+        RangeDisagree r = new RangeDisagree(6, 3, 3);
+        assertTrue(r.update(true, 47, 40, true, true));     // 7 in: camera
+        assertTrue("5 in: inside the 6 but not under 3", r.update(true, 45, 40, true, true));
+        assertTrue(r.update(true, 42, 40, true, true));     // agree 1
+        assertTrue("same frame again doesn't count", r.update(true, 42, 40, true, false));
+        assertTrue(r.update(true, 42, 40, true, true));     // agree 2
+        assertTrue("a far frame restarts the count", r.update(true, 44, 40, true, true));
+        assertTrue(r.update(true, 42, 40, true, true));
+        assertTrue(r.update(true, 42, 40, true, true));
+        assertFalse(r.update(true, 42, 40, true, true));    // 3 in a row: pose
+        assertFalse("5 in doesn't switch back", r.update(true, 45, 40, true, true));
+        assertTrue(r.update(true, 47, 40, true, true));
+        assertFalse("pose not trusted: reset", r.update(false, 47, 40, true, true));
+        assertFalse(r.update(true, 45, 40, true, true));
     }
 
     @Test
