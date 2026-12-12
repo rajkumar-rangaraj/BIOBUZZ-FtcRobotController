@@ -26,8 +26,27 @@ public class TeleOpConfig {
     public double turretLeadS = 0.0;
     /** aim trim step per D-pad left / right press (deg) and its limit */
     public double trimStepDeg = 1.0, trimMaxDeg = 10.0;
-    /** while a pack check / intake load runs, the aim is clamped this far INSIDE the LOAD RANGE (90 .. 270) */
+    /** while a pack check / intake load runs, the aim is clamped this far INSIDE the LOAD RANGE (TurretMath.clampIntoLoadRange) */
     public double loadRangeMarginDeg = 5.0;
+    /**
+     * The turret LOAD RANGE the TeleOp / AUTO logic uses: within loadHalfDeg of loadCenterDeg (signed turret degrees).
+     * Default = LR1Config's PHYSICAL 90..270 (13 Dec: unreachable with HOME = FRONT +-90 - open question to the coach;
+     * change LR1Config, not this, once the hand-off is proven at the front). Tests set it to exercise both cases.
+     */
+    public double loadCenterDeg = LR1Config.TURRET_LOAD_CENTER_DEG, loadHalfDeg = LR1Config.TURRET_LOAD_HALF_DEG;
+
+    public boolean inLoadRange(double turretDeg) {
+        return org.firstinspires.ftc.teamcode.lr1.logic.TurretMath.inLoadRange(turretDeg, loadCenterDeg, loadHalfDeg);
+    }
+
+    public double clampIntoLoadRange(double targetDeg) {
+        return org.firstinspires.ftc.teamcode.lr1.logic.TurretMath.clampIntoLoadRange(targetDeg, loadRangeMarginDeg,
+                loadCenterDeg, loadHalfDeg);
+    }
+
+    public String loadRangeText() {
+        return org.firstinspires.ftc.teamcode.lr1.logic.TurretMath.loadRangeText(loadCenterDeg, loadHalfDeg);
+    }
 
     // ---- shot geometry (review 1 Dec #6) ----
     /**
@@ -69,7 +88,7 @@ public class TeleOpConfig {
 
     // ---- localization fallback ----
     /**
-     * localizer unhealthy: the turret holds straight back (180) and the driver aims with the robot body, at
+     * localizer unhealthy: the turret holds HOME (the mark, 0 = over the intake) and the driver aims with the robot body, at
      * {@link #manualRpm}. Default false (review 1 Dec): no auto-fire without a healthy pose - robot-centric drive only.
      */
     public boolean manualFallbackEnabled = false;

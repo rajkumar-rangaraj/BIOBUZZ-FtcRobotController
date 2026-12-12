@@ -37,7 +37,7 @@ import java.util.Locale;
  *                               itself when aimed + flywheel ready + every shot gate (the kicker runs by itself then)
  * B press                       AIM MODE OFF (blocker closes - feed still first; flywheel kept until BLOCKED, then
  *                               off); the turret holds where it is
- * B released within 0.4 s       turret HOME (180) + clear faults (never a turret CURRENT fault: only Y)
+ * B released within 0.4 s       turret HOME (0 = front, the mark) + clear faults (never a turret CURRENT fault: only Y)
  * HOLD B 1.5 s (alone, still)   RESET POSE: the robot is on the start mark (a long press has no tap action)
  * START tap (alone, < 1 s)      target CELL AUDIENCE <-> REAR (held longer = nothing)
  * BACK                          field-centric / robot-centric
@@ -49,7 +49,7 @@ import java.util.Locale;
  * <b>Blocker ("gate")</b> - the BlockerSequence rules with manual feeding:
  * <ul>
  *   <li>opens (BACK_OFF -> OPENING -> OPEN) only in aim mode with no interlock, the turret aimed (AimGate), the CELL
- *       inside the turret range, the turret inside the LOAD RANGE (90..270, RB can feed), the flywheel ready for the
+ *       inside the turret range, the turret inside the LOAD RANGE (TurretMath.inLoadRange, RB can feed), the flywheel ready for the
  *       current target with THIS loop's reading in band and a settled dip baseline, and every shot gate (speed, yaw
  *       rate, off-axis, distance >= the table's first row; beyond the last row = warning only, clamped RPM) - all of it
  *       for {@link #gateOkS} in a row, and not within {@link #closeStillS} after a BLOCK. Back-off first (ball 1 off
@@ -810,7 +810,7 @@ public class DriverMapLogic implements TeleOpBrain {
             homeWhenClosed = false;
             turretHoldDeg = Double.NaN;                     // the blocker is shut now: turret HOME
         }
-        // ---------- turret: aim mode = track the CELL; else HOME (180, the mark). Never before the zero ----------
+        // ---------- turret: aim mode = track the CELL; else HOME (the mark, 0 = front). Never before the zero ----------
         boolean turretOk = in.turretZeroed && Double.isFinite(in.turretDeg) && in.turretFault == null;
         double wantedDeg = Double.NaN, ff = 0;
         if (aimMode && healthy) {
@@ -819,8 +819,8 @@ public class DriverMapLogic implements TeleOpBrain {
             if (solver.turretInRange) {
                 ff = cfg.turretKv * solver.turretRateDegS;
             } else if (Double.isFinite(in.turretDeg)) {
-                // dead zone around forward: wait at the soft limit on the turret's own side (no 10 <-> 350 flips)
-                turretTargetDeg = in.turretDeg <= TurretMath.MARK_DEG ? TurretMath.MIN_DEG : TurretMath.MAX_DEG;
+                // outside the range: wait at the soft limit on the turret's own side of the centre (no -90 <-> +90 flips)
+                turretTargetDeg = in.turretDeg <= TurretMath.CENTER_DEG ? TurretMath.MIN_DEG : TurretMath.MAX_DEG;
             }
         } else {
             // HOME, except while a B press is not yet classified / after a long B: hold where it is
@@ -840,7 +840,7 @@ public class DriverMapLogic implements TeleOpBrain {
             o.rumbleMs = Math.max(o.rumbleMs, 300);
         }
         wasInRange = !(aimMode && healthy) || inRange;
-        boolean loadRange = turretOk && TurretMath.inLoadRange(in.turretDeg);
+        boolean loadRange = turretOk && cfg.inLoadRange(in.turretDeg);
 
         // ---------- flywheel: aim mode = table RPM for the pose distance, else 0 ----------
         double wantRpm = aimMode && healthy && in.hasShooter && in.shooterFault == null ? solver.rpm : 0;
@@ -1253,7 +1253,7 @@ public class DriverMapLogic implements TeleOpBrain {
         boolean rbFeed = false, holdForBackOff = false;
         // 6 Dec: storing is a no-turret job - an UNKNOWN turret angle (not configured / not zeroed / a fault that voids
         // the zero) does not stop RB; only a KNOWN angle outside the LOAD RANGE does
-        boolean storeRangeOk = !turretAngleKnown(in) || TurretMath.inLoadRange(in.turretDeg);
+        boolean storeRangeOk = !turretAngleKnown(in) || cfg.inLoadRange(in.turretDeg);
         if (gate == Gate.BACK_OFF) {
             idx = backOffVerifying ? 0 : -LR1Config.INDEXER_BACKOFF_POWER;   // round 35: 0 while only verifying
         } else if (gate == Gate.OPEN) {
@@ -1709,7 +1709,7 @@ public class DriverMapLogic implements TeleOpBrain {
             return "indexer IN (store)" + shoot;
         }
         String w = settling ? "blocker just closed" : rbNeedsRelease ? "release RB, press again"
-                : packed ? "stack packed (full) - rests, retries" : !storeRangeOk ? "turret outside 90..270 - turn the robot"
+                : packed ? "stack packed (full) - rests, retries" : !storeRangeOk ? "turret outside " + cfg.loadRangeText() + " - turn the robot"
                 : holdForBackOff ? "blocker about to open" : "waits";
         return "indexer holds: " + w + shoot;
     }
@@ -1795,7 +1795,7 @@ public class DriverMapLogic implements TeleOpBrain {
             return "CELL out of turret range - turn the robot";
         }
         if (!loadRange) {
-            return "turret outside 90..270 - turn the robot";
+            return "turret outside " + cfg.loadRangeText() + " - turn the robot";
         }
         if (emptyLatch) {
             return "STACK EMPTY (RB / X again)";
@@ -1827,10 +1827,10 @@ public class DriverMapLogic implements TeleOpBrain {
         }
         if (aimMode) {
             if (healthy && !solver.turretInRange) {
-                w.add(String.format(Locale.US, "OUT OF TURRET RANGE: wants %.0f deg (10..350) - turn the robot",
+                w.add(String.format(Locale.US, "OUT OF TURRET RANGE: wants %.0f deg (" + TurretMath.rangeText() + ") - turn the robot",
                         solver.turretWantedDeg));
             } else if (healthy && turretOk && !loadRange) {
-                w.add(String.format(Locale.US, "TURRET %.0f deg outside 90..270: blocker shut - turn the robot",
+                w.add(String.format(Locale.US, "TURRET %.0f deg outside " + cfg.loadRangeText() + ": blocker shut - turn the robot",
                         in.turretDeg));
             }
             if (healthy) {
@@ -1879,8 +1879,8 @@ public class DriverMapLogic implements TeleOpBrain {
         if (!gateFault.isEmpty()) {
             w.add("BLOCKER: " + gateFault + " (Y clears)");
         }
-        if (rb && turretAngleKnown(in) && !TurretMath.inLoadRange(in.turretDeg) && in.indexerFault == null) {
-            w.add("RB: turret outside the LOAD RANGE (90..270) - indexer holds");
+        if (rb && turretAngleKnown(in) && !cfg.inLoadRange(in.turretDeg) && in.indexerFault == null) {
+            w.add("RB: turret outside the LOAD RANGE (" + cfg.loadRangeText() + ") - indexer holds");
         }
         if (rb && packed) {
             w.add("RB: stack packed - indexer rests, retries");

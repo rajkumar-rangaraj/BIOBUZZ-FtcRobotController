@@ -193,7 +193,7 @@ class SimRobot {
         if (o.kicker != 0 && !ready && rpmSeen < rpmTarget * kickFloorFrac) {
             violations.add(String.format("t=%.2f kicker with the flywheel far from ready", t));
         }
-        if (o.indexer > 0 && !TurretMath.inLoadRange(turretDeg)) {
+        if (o.indexer > 0 && !cfg.inLoadRange(turretDeg)) {
             violations.add(String.format("t=%.2f indexer pushes outside the LOAD RANGE", t));
         }
 

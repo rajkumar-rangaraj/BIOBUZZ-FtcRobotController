@@ -287,7 +287,7 @@ public class TeleOpLogic implements TeleOpBrain {
 
         // ---------- turret re-zero mode: hold Y 1.5 s, turret still, plausible ----------
         boolean turretStill = Double.isFinite(in.turretVelDegS) && Math.abs(in.turretVelDegS) <= cfg.zeroStillDegS;
-        // with an old zero the correction must be small (a hand-turned turret on the mark is near 180 already) - unless
+        // with an old zero the correction must be small (a hand-turned turret on the mark is near the mark angle already) - unless
         // the guard says the encoder / zero is untrusted (JUMP: counts lost; LIMIT: wrong zero), then the old angle
         // means nothing (review 4 #2)
         boolean encoderUntrusted = in.turretFaultKind == TurretGuard.Fault.JUMP
@@ -302,7 +302,7 @@ public class TeleOpLogic implements TeleOpBrain {
                         ? (Double.isFinite(in.turretVelDegS)
                         ? String.format(Locale.US, "turret moving %.0f deg/s - hold it still", in.turretVelDegS)
                         : "turret speed unknown")
-                        : String.format(Locale.US, "the old zero says %.0f deg, more than %.0f from the mark (180) - "
+                        : String.format(Locale.US, "the old zero says %.0f deg, more than %.0f from the mark (" + (int) TurretMath.MARK_DEG + ") - "
                         + "is it ON the mark?", in.turretDeg, cfg.rezeroMaxCorrectionDeg);
             }
             if (zeroHold.update(t, live && in.y, turretStill && plausible)) {
@@ -381,7 +381,7 @@ public class TeleOpLogic implements TeleOpBrain {
 
         // ---------- turret aim (never powered before a valid zero, never in re-zero mode) ----------
         boolean turretOk = in.turretZeroed && Double.isFinite(in.turretDeg) && in.turretFault == null && !turretLimp;
-        boolean inLoadRange = turretOk && TurretMath.inLoadRange(in.turretDeg);
+        boolean inLoadRange = turretOk && cfg.inLoadRange(in.turretDeg);
         boolean loadWanted = !shoot.active() && !trigger && intake.wantsLoadRange(wantIntake);
         double wantedDeg;      // unwrapped wish (for the aim gate: a CELL in the dead zone is never aimed)
         double ff = 0;
@@ -391,9 +391,9 @@ public class TeleOpLogic implements TeleOpBrain {
             if (solver.turretInRange) {
                 ff = cfg.turretKv * solver.turretRateDegS;
             } else if (Double.isFinite(in.turretDeg)) {
-                // target in the dead zone around forward: wait at the soft limit on the turret's own side (a wish
-                // near 0 / 360 must not flip the target between 10 and 350 from loop to loop)
-                turretTargetDeg = in.turretDeg <= TurretMath.MARK_DEG ? TurretMath.MIN_DEG : TurretMath.MAX_DEG;
+                // target outside the range: wait at the soft limit on the turret's own side of the centre (a wish
+                // near +-180 must not flip the target between -90 and +90 from loop to loop)
+                turretTargetDeg = in.turretDeg <= TurretMath.CENTER_DEG ? TurretMath.MIN_DEG : TurretMath.MAX_DEG;
             }
         } else if (manual) {
             wantedDeg = TurretMath.MARK_DEG;
@@ -404,9 +404,7 @@ public class TeleOpLogic implements TeleOpBrain {
         }
         loadClamped = false;
         if (loadWanted && Double.isFinite(turretTargetDeg)) {
-            double lo = LR1Config.TURRET_LOAD_MIN_DEG + cfg.loadRangeMarginDeg;
-            double hi = LR1Config.TURRET_LOAD_MAX_DEG - cfg.loadRangeMarginDeg;
-            double c = Math.max(lo, Math.min(hi, turretTargetDeg));
+            double c = cfg.clampIntoLoadRange(turretTargetDeg);
             if (c != turretTargetDeg) {
                 turretTargetDeg = c;
                 ff = 0;
@@ -439,7 +437,7 @@ public class TeleOpLogic implements TeleOpBrain {
 
         // ---------- shot gates ----------
         boolean geometryOk = healthy ? solver.geometryOk() : manual;
-        shotProblem = !healthy ? (manual ? "MANUAL AIM: pose lost - turret straight back, aim with the robot" : "NO POSE")
+        shotProblem = !healthy ? (manual ? "MANUAL AIM: pose lost - turret HOME (front), aim with the robot" : "NO POSE")
                 : solver.geometryProblem();
         boolean aimOk = aimed && geometryOk;
 
@@ -507,7 +505,7 @@ public class TeleOpLogic implements TeleOpBrain {
         }
         if (!healthy) {
             w.add(cfg.manualFallbackEnabled
-                    ? "POSE UNHEALTHY: robot-centric, MANUAL AIM (turret straight back)"
+                    ? "POSE UNHEALTHY: robot-centric, MANUAL AIM (turret HOME, front)"
                     : "POSE UNHEALTHY / NOT SET: robot-centric, no auto-aim, no shooting");
         }
         if (turretLimp) {
@@ -516,7 +514,7 @@ public class TeleOpLogic implements TeleOpBrain {
             w.add("TURRET NOT ZEROED: it does not move (pit: START, turn onto the mark, hold Y)");
         }
         if (healthy && !solver.turretInRange) {
-            w.add(String.format(Locale.US, "TARGET OUT OF TURRET RANGE: wants %.0f deg (10..350) - turn the robot",
+            w.add(String.format(Locale.US, "TARGET OUT OF TURRET RANGE: wants %.0f deg (" + TurretMath.rangeText() + ") - turn the robot",
                     solver.turretWantedDeg));
         }
         if (loadClamped) {
@@ -560,8 +558,8 @@ public class TeleOpLogic implements TeleOpBrain {
             w.add("0 BALLS COUNTED: nothing to shoot (D-pad up if the count is wrong)");
         }
         boolean turretOk = in.turretZeroed && Double.isFinite(in.turretDeg) && !turretLimp;
-        if (in.rt > 0.5 && !shoot.active() && turretOk && !TurretMath.inLoadRange(in.turretDeg)) {
-            w.add("TURRET OUTSIDE THE LOAD RANGE (90..270): no volley - turn the robot");
+        if (in.rt > 0.5 && !shoot.active() && turretOk && !cfg.inLoadRange(in.turretDeg)) {
+            w.add("TURRET OUTSIDE THE LOAD RANGE (" + cfg.loadRangeText() + "): no volley - turn the robot");
         }
     }
 

@@ -145,9 +145,15 @@ public final class LR1Config {
     /** goBILDA gear-driven turret kit 64T -> 176T = 2.75:1 on a 435 RPM motor: 384.5 x 2.75 / 360 = 2.937 ticks/deg */
     public static final double TURRET_RATIO = 176.0 / 64.0;
     public static final double TURRET_TICKS_PER_DEG = TICKS_435 * TURRET_RATIO / 360.0;
-    /** v13 soft limits (0 = shooter forward, 180 = straight back); nothing mechanical stops the turret */
-    public static final double TURRET_MIN_DEG = 10.0;
-    public static final double TURRET_MAX_DEG = 350.0;
+    /**
+     * Turret angles: 0 = shooter forward, + = CCW from above (CHECK), 180 = straight back. The allowed range is
+     * TURRET_CENTER_DEG +- TURRET_HALF_RANGE_DEG (v13: 10 .. 350 around the rear). Nothing mechanical stops the
+     * turret: these are software limits only.
+     */
+    public static final double TURRET_CENTER_DEG = 180.0;
+    public static final double TURRET_HALF_RANGE_DEG = 170.0;
+    public static final double TURRET_MIN_DEG = TURRET_CENTER_DEG - TURRET_HALF_RANGE_DEG;
+    public static final double TURRET_MAX_DEG = TURRET_CENTER_DEG + TURRET_HALF_RANGE_DEG;
     /** the alignment mark (ring gear line meets housing line) = turret straight back; INIT zeroes the encoder there */
     public static final double TURRET_MARK_DEG = 180.0;
     public static final double TURRET_SLOW_ZONE_DEG = 25.0;
@@ -176,9 +182,17 @@ public final class LR1Config {
     public static final int TURRET_ENC_FAULT_TICKS = 2;
     /** outward speed cap ramps from TURRET_SLOW_SPEED_DEG_S at the slow-zone edge to the full cap this far outside it */
     public static final double TURRET_APPROACH_DEG = 20.0;
-    /** turret LOAD RANGE: the indexer may move a ball into the turret only between these angles */
-    public static final double TURRET_LOAD_MIN_DEG = 90.0;
-    public static final double TURRET_LOAD_MAX_DEG = 270.0;
+    /**
+     * Turret LOAD RANGE: the indexer may move a ball into the turret only with the turret within
+     * TURRET_LOAD_HALF_DEG of TURRET_LOAD_CENTER_DEG (chassis frame, same signed angles). PHYSICAL, not a code rule
+     * (BioBuzzBot2 DESIGN.md "LOAD RANGE 90..270", SOFTWARE_PLAN "Turret LOAD RANGE", REVIEWS 6b): near turret 0 the
+     * kicker (on the turret) sits on the backing side and pushes the ball against the last indexer Gecko 32 (both
+     * over-squeeze); the hand-off cradle was only proven over 90..270. 13 Dec: with HOME = FRONT +-90 the turret can
+     * only touch this range at its +-90 limits - an OPEN QUESTION for the coach (MORNING_REPORT_11DEC "13 Dec"). Do
+     * NOT move it to 0 before the TEST_PLAN I8 hand-off bench test passes at turret 0 / +-45 / +-90.
+     */
+    public static final double TURRET_LOAD_CENTER_DEG = 180.0;
+    public static final double TURRET_LOAD_HALF_DEG = 90.0;
     /** component test: low-power swing either side of the mark */
     public static final double TEST_TURRET_POWER = 0.15;
     public static final double TEST_TURRET_SWING_DEG = 30.0;

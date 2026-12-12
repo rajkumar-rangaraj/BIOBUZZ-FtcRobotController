@@ -30,7 +30,7 @@ public class ShotSolver {
     /** table distances (axis - 42 mm): to the virtual goal / to the real CELL */
     public double distanceIn, realDistanceIn, tofS, rpm;
     public int iterations;
-    /** wanted turret angle, unwrapped (0 .. 360) and the legal one inside the soft limits */
+    /** wanted turret angle in the turret window (TurretMath.toRange: -180 .. 180) and the legal one inside the soft limits */
     public double turretWantedDeg, turretLegalDeg;
     /** wanted turret rate (deg/s, + = angle up): feedforward */
     public double turretRateDegS;
@@ -89,7 +89,7 @@ public class ShotSolver {
         double bearingRate = (-rx * vy + ry * vx) / r2;
         turretRateDegS = Math.toDegrees(bearingRate - yawRateRadS);
         double aim = TurretMath.aimDeg(ax, ay, hr, gx, gy) + trimDeg + turretRateDegS * cfg.turretLeadS;
-        turretWantedDeg = TurretMath.wrap360(aim);
+        turretWantedDeg = TurretMath.toRange(aim);
         turretLegalDeg = TurretMath.legalTarget(turretWantedDeg);
         turretInRange = TurretMath.withinSoftLimits(turretWantedDeg);
 
