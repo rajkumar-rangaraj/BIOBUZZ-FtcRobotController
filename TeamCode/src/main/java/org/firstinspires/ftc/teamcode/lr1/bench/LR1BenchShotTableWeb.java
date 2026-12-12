@@ -65,6 +65,57 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
     public static boolean AIM_TURRET = false;
     /** AIM_TURRET: FIRE / RB only with the turret within this of the CELL direction (= the TeleOp's AimGate) */
     static final double AIM_TOL_DEG = 2.0;
+    /** an aim error must last this long to block / be gone this long to allow (the TeleOp's AimGate hold) */
+    static final double AIM_HOLD_S = 0.2;
+    private final AimBlock aimBlock = new AimBlock(AIM_HOLD_S);
+
+    /**
+     * Review 13 Dec (round 4): time filter on {@link #aimInhibit}. A hard reason (no solution, untrusted / faulted
+     * turret, CELL out of reach) blocks at once; an "aim error" blocks only after {@code holdS} in a row; once blocked,
+     * shooting is allowed again only after {@code holdS} with no reason. Starts blocked ("not aimed yet").
+     */
+    static final class AimBlock {
+        private final double holdS;
+        private String blocked = "not aimed yet";
+        private double badSince = Double.NaN, okSince = Double.NaN;
+
+        AimBlock(double holdS) {
+            this.holdS = holdS;
+        }
+
+        /** @return the block reason now (null = may shoot) */
+        String update(double t, String reason) {
+            if (reason == null) {
+                badSince = Double.NaN;
+                if (blocked != null) {
+                    if (Double.isNaN(okSince)) {
+                        okSince = t;
+                    }
+                    if (t - okSince >= holdS - 1e-9) {
+                        blocked = null;
+                    }
+                }
+                return blocked;
+            }
+            okSince = Double.NaN;
+            if (!reason.startsWith("aim error")) {
+                blocked = reason;
+                badSince = Double.NaN;
+                return blocked;
+            }
+            if (blocked != null) {
+                blocked = reason;
+                return blocked;
+            }
+            if (Double.isNaN(badSince)) {
+                badSince = t;
+            }
+            if (t - badSince >= holdS - 1e-9) {
+                blocked = reason;
+            }
+            return blocked;
+        }
+    }
 
     /**
      * Review 13 Dec: why a volley must not start / go on in auto-aim mode (null = it may): no aim solution, no TRUSTED
@@ -308,18 +359,21 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
                 heldRpm = rpm;
             }
             boolean autoAim = cfg.bool("AIM_TURRET", AIM_TURRET);
-            // review 13 Dec: in auto-aim mode no FIRE / RB volley unless the turret really points at the CELL
-            rig.fireInhibit = aimInhibit(autoAim, solver.valid && poseOk ? solver.turretWantedDeg : Double.NaN,
-                    turret.zeroTrusted() && !turret.guard().faulted() ? turret.deg() : Double.NaN, AIM_TOL_DEG);
-            rig.update(t, volts, rpm, readOk, gamepad1.right_bumper || gamepad2.right_bumper,
-                    gamepad1.left_bumper || gamepad2.left_bumper, gamepad1.x || gamepad2.x);
-
+            // review 13 Dec (round 4): the turret FIRST - its guard checks THIS loop's encoder sample (JUMP / LIMIT)
+            // before the aim check below may authorize a feed on it
             if (autoAim && turret.zeroed() && poseOk && solver.valid) {
                 turret.seek(t, TurretMath.legalAim(solver.turretWantedDeg, turret.deg()), tcfg.turretKp,
                         loop % 5 == 0);
             } else if (turret.present()) {
                 turret.drive(t, 0, false);
             }
+            // review 13 Dec: in auto-aim mode no FIRE / RB volley unless the turret really points at the CELL (a 2 deg
+            // aim error must last 0.2 s to block - as the TeleOp's AimGate, no abort on one loop of jitter)
+            rig.fireInhibit = aimBlock.update(t, aimInhibit(autoAim,
+                    solver.valid && poseOk ? solver.turretWantedDeg : Double.NaN,
+                    turret.zeroTrusted() && !turret.guard().faulted() ? turret.deg() : Double.NaN, AIM_TOL_DEG));
+            rig.update(t, volts, rpm, readOk, gamepad1.right_bumper || gamepad2.right_bumper,
+                    gamepad1.left_bumper || gamepad2.left_bumper, gamepad1.x || gamepad2.x);
 
             // ---- buttons ----
             boolean a = gamepad1.a || gamepad2.a;

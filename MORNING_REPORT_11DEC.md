@@ -548,3 +548,13 @@ forward via cos / sin - no change (tested at the new start).
 2. MED - Shot Table Builder: the auto-aim FIRE permission now needs a TRUSTED, fault-free turret (`zeroTrusted()` and
    no guard fault - `zeroed()` stayed true after a JUMP).
 3. MED - the same aim block now also stops the NO_GATE always-on kicker and the FEED continuous indexer (`ShootRig`).
+
+### Review round 4 (bench only): Opus 1, GPT 1, fixed
+
+1. (Opus) Shot Table Builder: the aim block no longer stops the kicker of a GATED volley it aborts - the window goes to
+   STOPPING and keeps its kicker on until the feed is still (as an LB abort; no ball parked on a stopped kicker under
+   the closing gate). The block still stops the NO_GATE always-on kicker and prevents an RB hold from starting. A 2 deg
+   aim error must last 0.2 s to block, and shooting is allowed again only after 0.2 s aimed (the TeleOp's AimGate hold);
+   hard reasons (no solution, untrusted / faulted turret, CELL out of reach) block at once (`AimBlock`).
+2. (GPT) The turret seek / drive now runs BEFORE the aim check and the feed write, so its guard validates this loop's
+   encoder sample (a JUMP faults the turret and blocks the feed in the same loop).

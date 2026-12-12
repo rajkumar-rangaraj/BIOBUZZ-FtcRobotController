@@ -35,13 +35,35 @@ public class LR1BenchShotTableWebTest {
     /** review 13 Dec: an aim block also stops the NO_GATE always-on kicker and the FEED continuous indexer */
     @Test
     public void anAimBlockStopsTheKickerAndTheContinuousFeed() {
-        assertEquals(0.9, ShootRig.kickPower(true, true, null, 0.9), 1e-9);
-        assertEquals(0, ShootRig.kickPower(true, true, "aim error 5.0 deg > 2.0", 0.9), 1e-9);
-        assertEquals(0, ShootRig.kickPower(false, true, null, 0.9), 1e-9);
+        // NO_GATE always-on kicker: stopped by an aim block
+        assertEquals(0.9, ShootRig.kickPower(true, true, false, null, 0.9), 1e-9);
+        assertEquals(0, ShootRig.kickPower(true, true, false, "aim error 5.0 deg > 2.0", 0.9), 1e-9);
+        assertEquals(0, ShootRig.kickPower(false, true, false, null, 0.9), 1e-9);
+        // gated: an aborted volley (STOPPING) keeps its kicker until the feed is still, block or not
+        assertEquals(0.9, ShootRig.kickPower(true, false, true, "aim error 5.0 deg > 2.0", 0.9), 1e-9);
+        assertEquals(0, ShootRig.kickPower(true, false, false, null, 0.9), 1e-9);
         assertEquals(0.9, ShootRig.noGateFeedPower(true, true, null, 0.9), 1e-9);
         assertEquals(0, ShootRig.noGateFeedPower(true, true, "CELL out of turret reach", 0.9), 1e-9);
         assertEquals(0, ShootRig.noGateFeedPower(true, false, null, 0.9), 1e-9);
         assertEquals(0, ShootRig.noGateFeedPower(false, true, null, 0.9), 1e-9);
+    }
+
+    /** round 4: an aim error blocks only after 0.2 s; a hard reason at once; allowed again after 0.2 s clean */
+    @Test
+    public void theAimBlockHoldsAnAimErrorForPoint2SecondsAndHardReasonsNot() {
+        LR1BenchShotTableWeb.AimBlock b = new LR1BenchShotTableWeb.AimBlock(0.2);
+        assertEquals("not aimed yet", b.update(0.0, null));
+        assertEquals("not aimed yet", b.update(0.1, null));
+        assertNull("aimed 0.2 s", b.update(0.2, null));
+        assertNull("one loop of jitter", b.update(0.22, "aim error 2.5 deg > 2.0"));
+        assertNull(b.update(0.24, null));
+        assertNull(b.update(0.26, "aim error 3.0 deg > 2.0"));
+        assertNull(b.update(0.40, "aim error 3.0 deg > 2.0"));
+        assertTrue(b.update(0.46, "aim error 3.0 deg > 2.0").startsWith("aim error"));
+        assertTrue("still blocked", b.update(0.50, null) != null);
+        assertNull(b.update(0.70, null));
+        assertTrue("hard reason: at once", b.update(0.72, "turret angle not trusted (no zero or a turret fault)")
+                .startsWith("turret angle not trusted"));
     }
 
     @Test
