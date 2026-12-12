@@ -11,7 +11,7 @@ Op modes **BioBuzz AUTO RED** and **BioBuzz AUTO BLUE**. The old AUTO is still o
 | 7–14 | Drive to our GARDEN, sweep slowly along the wall into the corner with the intake on. The sweep aims **2 in past** the alliance wall, so the intake really touches it; it ends once the wall has stopped the robot for 1 s (stopped more than 6 in before the wall = BLOCKED, e.g. by a robot: it parks instead) | (POLLEN for TeleOp) |
 | 14–18 | At the corner the intake keeps running for up to 4 s while the robot goes **2 in back** from where the wall stopped it **and pushes in again**, so the last POLLEN rolls in (cut short only when it must park) | |
 | ~18 | **PARK** in our LOADING ZONE: slot **B** (default) is parked by ~24 s, slot A by ~28 s | PARK +5 |
-| (off) | **GARDEN VOLLEY plan** (○ in INIT, off by default: the default is the proven plan above). At the GARDEN corner it stays **at most 1.5 s** (less if needed), drives back to the spot (intake on) and fires the GARDEN POLLEN, only if the camera sees the CELL in front **up** at the end of the aim; the volley is cut at the park start (~22 s for slot B), then it parks (B by ~27 s). If the sweep ends too late (after ~15.6 s for slot B, by the time estimate) it says `STRETCH skipped` in the log and does the default plan (4 s at the corner, park). Slot A: the park is too long, so it is always the default plan. | another TIP? |
+| (off) | **GARDEN VOLLEY plan** (○ in INIT, off by default: the default is the proven plan above; **slot B only**). At the GARDEN corner it stays **at most 1.5 s** (less if needed), drives back to the spot (intake on) and fires the GARDEN POLLEN, only if the camera sees the CELL in front **up** at the end of the aim **and on a new frame right before the feed**. The volley ends 1 s before the plain park start (~21 s), then it parks (B by ~26 s). If the sweep ends too late (after ~14.7 s, by the time estimate) it says `STRETCH skipped` in the log and does the default plan (4 s at the corner, park). Slot A or no camera: always the default plan. | another TIP? |
 
 **Parking always wins.** At the park time (24 s, or earlier when the drive to the slot is long), the robot stops whatever it is doing and parks. Drive times are measured from the 9 Nov runs (park drive about 6 s to B, 10 s to A). The park is planned to end **2 s** before the end of AUTO: on a weak battery (13 Nov, ~10.3 V under load) parks took up to 1.2× the estimate.
 
@@ -108,11 +108,13 @@ Timed on the 35 full runs of 14–15 Nov (33 to slot B). Pre-loads done: median 
 
 What changed (only with ○ on; the default plan drives exactly as before):
 
-- **Corner dwell** at most `AutoPlanner.STRETCH_DWELL_SEC` (1.5 s), cut to what still leaves `STRETCH_MIN_FIRE_SEC` (3 s: aim + settle + a first POLLEN) at the shot spot before the park start (`AutoPlanner.stretchWiggleEndSec`). Too late: `STRETCH skipped` and the default plan.
+- **Corner dwell** at most `AutoPlanner.STRETCH_DWELL_SEC` (1.5 s), cut to what still leaves `STRETCH_MIN_FIRE_SEC` (3 s: aim + settle + a first POLLEN) at the shot spot before the volley end (`AutoPlanner.stretchWiggleEndSec`). Too late: `STRETCH skipped` and the default plan.
+- **Park reserve:** from the return on, the steps end `STRETCH_PARK_RESERVE_SEC` (1 s) before the plain park start (`stretchEndSec`). The worst logged park (7.84 s, blocked) then still ends at 28.8 s, before the 29.7 s stop.
+- **Slot B only** (`stretchAllowed`); slot A or no camera: the default plan.
 - **Return legs:** BACK TURN 0.75 (was 0.60), into the shot spot 0.45 (was 0.30). The sweep stays at 0.15, the park at 0.70 (unchanged).
 - **Second volley:** TeleOp's no-pause after an empty pocket (`SHOT_SKIP_EMPTY_PAUSE`, Tune's empty wait). The pre-load volley is unchanged.
-- **Kept:** park start (parking always wins: the volley stops at it), G407 (GARDEN only after the windmill is empty), G417 (the camera must see the CELL in front **up** at the end of the aim; no camera = no GARDEN volley), the Pinpoint fault / pose loss handling, blocked handling, the route checks.
-- **Replayed on the 33 slot B logs:** 28 would go back (5 skipped at the corner), ~1.7–5 s of feeding (median ~1.8 s: about 2 POLLEN), parked at ~27 s (default plan: ~23.7 s).
+- **Kept:** park start (parking always wins: the volley stops 1 s before it), G407 (GARDEN only after the windmill is empty), G417 (the camera must see the CELL in front **up** at the end of the aim **and on a new frame right before the feed**, after the settle and the flywheel; no camera = no GARDEN volley), the Pinpoint fault handling (a pose loss stops the GARDEN volley at once, then the usual pose-loss recovery), blocked handling, the route checks.
+- **Replayed on the 33 slot B logs** (scored at the 29.7 s stop): 17 would go back (16 skipped at the corner), ~1.4–4 s of feeding (median ~1.6 s: about 1 POLLEN), all parked, median ~25.9 s (default plan: ~23.7 s).
 
 ## Things to check on the field (first practice)
 
