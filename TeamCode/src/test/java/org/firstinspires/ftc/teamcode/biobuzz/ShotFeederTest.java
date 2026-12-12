@@ -10,7 +10,8 @@ import org.junit.Test;
 /** ShotFeeder against a simulated windmill and flywheel. */
 public class ShotFeederTest {
     private static final double DT = 0.01;
-    private static final double POCKET = 96.0;
+    // Whole ticks: the sims release a ball at the exact boundary, before the rounded encoder reading reaches a fractional one.
+    private static final double POCKET = Math.round(BioBuzzConstants.INDEXER_TICKS_PER_POCKET);
 
     /** Windmill: ticks/s at full power; flywheel: drops on each ball, recovers at a fixed rate. */
     private static class Sim {

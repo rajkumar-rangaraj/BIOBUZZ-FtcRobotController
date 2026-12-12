@@ -139,8 +139,8 @@ public final class BioBuzzConstants {
     public static final double LAUNCHER_READY_FALLBACK_SEC = 1.0;
     public static final double LAUNCHER_ENCODER_WARNING_SEC = 1.0;
 
-    // ---------------- Indexer: polycarbonate windmill on a 5203-2402-0014 (435 RPM) ----------------
-    public static final double INDEXER_TICKS_PER_REV = 384.5;
+    // ---------------- Indexer: polycarbonate windmill on a 5203-2402-0019 (312 RPM, since 12 Dec; was 435 RPM = 384.5) ----------------
+    public static final double INDEXER_TICKS_PER_REV = 537.7;
     public static final int INDEXER_POCKETS = 4;
     public static final double INDEXER_TICKS_PER_POCKET = INDEXER_TICKS_PER_REV / INDEXER_POCKETS;
     // If FIRE turns the windmill away from the launcher, change this to REVERSE.
