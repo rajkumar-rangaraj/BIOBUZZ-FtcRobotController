@@ -98,6 +98,25 @@ public class ShotSolverTest {
     }
 
     @Test
+    public void afterAnExpiredDisputeTheSpotDriveWaitsForAgreeingFramesOrTheDriver() {
+        RangeDisagree r = new RangeDisagree(6, 3, 3, 0.5, 2.0);
+        r.update(0.0, true, 54, 40, true, true);
+        assertFalse(r.update(2.6, true, 54, Double.NaN, false, false));     // expired: the pose for the speed
+        assertTrue("spot drive still stopped", r.spotUnverified());
+        r.update(2.7, true, 44, 40, true, true);                           // 4 in: not agreeing
+        r.update(2.8, true, 42, 40, true, true);
+        r.update(2.9, true, 42, 40, true, true);
+        assertTrue(r.spotUnverified());
+        r.update(3.0, true, 42, 40, true, true);                           // 3 agreeing frames in a row
+        assertFalse(r.spotUnverified());
+        r.update(3.1, true, 54, 40, true, true);
+        r.update(6.0, true, 54, Double.NaN, false, false);
+        assertTrue(r.spotUnverified());
+        r.driverTookOver();
+        assertFalse(r.spotUnverified());
+    }
+
+    @Test
     public void poseDistanceIsMeasuredFromTheCameraLens() {
         // Robot at the origin, heading 180 (intake toward -X, back + camera toward +X), CELL 50 in away on +X
         ShotSolver.Aim aim = ShotSolver.solve(0, 0, 180, 50, 0, 8, 0, 0);

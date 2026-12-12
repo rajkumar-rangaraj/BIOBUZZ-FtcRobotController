@@ -14,6 +14,8 @@ public class RangeDisagree {
     private final int exitFrames;
     private boolean on = false;
     private boolean expired = false;
+    private boolean unverified = false;
+    private int verify = 0;
     private int agree = 0;
     private double camRange = Double.NaN, camT = Double.NaN;
 
@@ -45,6 +47,7 @@ public class RangeDisagree {
         if (!poseTrusted) {
             on = false;
             agree = 0;
+            unverified = false;
             return false;
         }
         if (!camUsable || Double.isNaN(poseAtFrameIn) || Double.isNaN(camDistIn)) {
@@ -52,6 +55,8 @@ public class RangeDisagree {
                 on = false;                             // never block for long: the pose again
                 agree = 0;
                 expired = true;
+                unverified = true;                      // only the speed hold is released: no spot drive yet
+                verify = 0;
             }
             return on;                                  // the last camera range (or disputed: see disputed())
         }
@@ -60,11 +65,17 @@ public class RangeDisagree {
             if (d > enterIn) {
                 on = true;
                 agree = 0;
+            } else if (unverified && newFrame) {
+                verify = d < exitIn ? verify + 1 : 0;
+                if (verify >= exitFrames) {
+                    unverified = false;
+                }
             }
         } else if (newFrame) {
             agree = d < exitIn ? agree + 1 : 0;
             if (agree >= exitFrames) {
                 on = false;
+                unverified = false;
             }
         }
         camRange = camDistIn;
@@ -80,6 +91,19 @@ public class RangeDisagree {
     /** Camera mode, but no camera range for longer than keepSec: hold the feed (at most holdMaxSec). */
     public boolean disputed(double t) {
         return on && !(t - camT <= keepSec);
+    }
+
+    /**
+     * After an expired dispute the pose is used for the speed but isn't verified: the automatic SHOT SPOT drive stays
+     * stopped until {@code exitFrames} agreeing camera frames, or the driver takes over ({@link #driverTookOver}).
+     */
+    public boolean spotUnverified() {
+        return unverified;
+    }
+
+    /** The driver drives by hand or let go of the aim: the spot drive may run again when asked. */
+    public void driverTookOver() {
+        unverified = false;
     }
 
     /** The last update ended a dispute that lasted holdMaxSec: the pose is used again. */

@@ -401,13 +401,14 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         double poseDist = aim != null ? aim.distanceIn : Double.NaN;
         boolean camFresh = cam != null && now - frameTime(cam, now) <= PpConstants.RANGE_FRESH_SEC;
         boolean camFreshUp = camFresh && cells.confirmedUp(cam.cell.name());
-        // Compared at the frame's time (with the same camera offset as the aim), skipped while moving / turning fast
+        // Compared with the Pinpoint pose at the frame's time, WITHOUT the camera aim offset (it comes from that same
+        // frame: it would agree with itself); skipped while moving / turning fast
         double poseAtFrame = Double.NaN;
         if (aim != null && cam != null) {
             double[] at = pose.fieldAt(frameTime(cam, now));
             if (at != null) {
-                double[] lens = ShotSolver.camera(at[0] + (camAimFresh ? camOffX : 0), at[1] + (camAimFresh ? camOffY : 0),
-                        at[2], PpConstants.CAMERA_BACK_IN, PpConstants.CAMERA_LEFT_IN);
+                double[] lens = ShotSolver.camera(at[0], at[1], at[2], PpConstants.CAMERA_BACK_IN,
+                        PpConstants.CAMERA_LEFT_IN);
                 poseAtFrame = Math.hypot(cells.x(place) - lens[0], cells.y(place) - lens[1]);
             }
         }
@@ -587,13 +588,18 @@ public class BioBuzzPinpointTeleOp extends OpMode {
                 turn = lock.turnCw(aimError, turnRate);
             }
         }
+        if (!aiming || Math.abs(gamepad1.left_stick_y) >= 0.1) {
+            rangeDisagree.driverTookOver();                     // drove by hand / let go of the aim
+        }
+        // a stale camera range, or the pose not verified since an expired dispute: the spot drive doesn't move
+        boolean noRange = rangeStale || rangeDisagree.spotUnverified();
         if (aiming && spot.isFor(targetCell) && !burstStarted && !poseGate.spotGaveWay()
                 && !armDeployed && !Double.isNaN(distance) && Math.abs(gamepad1.left_stick_y) < 0.1
                 && (useCameraAim ? cam != null : Math.abs(aimError) < 10)) {
             double toSpot = MotionController.spotForward(distance, spot.rangeIn);
-            forward = rangeStale ? 0 : toSpot;                  // never on a frozen reading (it drives past the spot)
+            forward = noRange ? 0 : toSpot;                     // never on a frozen / unverified reading
             spotHold = toSpot != 0;                             // still held: the gate's spot give-way timer runs
-            spotStopped = rangeStale && toSpot != 0;
+            spotStopped = noRange && toSpot != 0;
         } else {
             spotStopped = false;
         }
@@ -628,12 +634,10 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         // ---------------- Fire gate + windmill ----------------
         boolean aimOk;
         String holdWhy = null;
+        boolean rangeHold = rangeDisputed && !shotSpeed.manual();   // not on the disputed pose range (D-pad preset: go)
         if (downHold) {                                         // G417: never at a CELL marked DOWN (any mode)
             aimOk = false;
             holdWhy = "DOWN CELL seen: holding";
-        } else if (rangeDisputed && !shotSpeed.manual()) {      // not on the disputed pose range (a D-pad preset: go)
-            aimOk = false;
-            holdWhy = "range disputed: holding";
         } else if (!aimGateOn) {
             aimOk = true;
         } else if (useCameraAim) {
@@ -671,6 +675,10 @@ public class BioBuzzPinpointTeleOp extends OpMode {
                 diag.event("AIM_GIVEWAY", holdWhy + " hold=" + poseGate.hold());
             }
             lastGaveWay = poseGate.gaveWay();
+        }
+        if (rangeHold && !downHold) {                           // after the gates: their give-way timers keep running
+            aimOk = false;
+            holdWhy = "range disputed: holding";
         }
         int indexerTicks = robot.indexerTicks();
         if (speedMismatch && holdWhy == null) {
