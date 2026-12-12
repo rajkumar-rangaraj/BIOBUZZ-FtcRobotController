@@ -123,6 +123,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
     private boolean lastVolley = false;
     private boolean lastDisagree = false;
     private boolean lastDisputed = false;
+    private boolean spotStopped = false;
     private boolean lastSpotSpeed = false;
     private String spotWarning = null;
     private final SpeedLatch speedLatch = new SpeedLatch();
@@ -398,9 +399,26 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         // the camera only corrects the pose (TagFix) and is the fallback. A fresh UP camera range far off the pose range
         // (an untracked push TagFix still rejects) wins until the pose agrees again.
         double poseDist = aim != null ? aim.distanceIn : Double.NaN;
-        boolean camFreshUp = cam != null && now - frameTime(cam, now) <= PpConstants.RANGE_FRESH_SEC
-                && cells.confirmedUp(cam.cell.name());
-        boolean cameraWins = rangeDisagree.update(t, mode == Mode.POSE, poseDist, camDist, camFreshUp, freshFrame);
+        boolean camFresh = cam != null && now - frameTime(cam, now) <= PpConstants.RANGE_FRESH_SEC;
+        boolean camFreshUp = camFresh && cells.confirmedUp(cam.cell.name());
+        // Compared at the frame's time (with the same camera offset as the aim), skipped while moving / turning fast
+        double poseAtFrame = Double.NaN;
+        if (aim != null && cam != null) {
+            double[] at = pose.fieldAt(frameTime(cam, now));
+            if (at != null) {
+                double[] lens = ShotSolver.camera(at[0] + (camAimFresh ? camOffX : 0), at[1] + (camAimFresh ? camOffY : 0),
+                        at[2], PpConstants.CAMERA_BACK_IN, PpConstants.CAMERA_LEFT_IN);
+                poseAtFrame = Math.hypot(cells.x(place) - lens[0], cells.y(place) - lens[1]);
+            }
+        }
+        boolean fast = pinRecent && (pose.speedIps() > PpConstants.FIX_MAX_SPEED_IPS
+                || Math.abs(pose.turnRateDps()) > PpConstants.FIX_MAX_TURN_DPS);
+        boolean camUsable = camFreshUp && !fast;
+        boolean cameraWins = rangeDisagree.update(t, mode == Mode.POSE, poseAtFrame, camDist, camUsable, freshFrame);
+        if (rangeDisagree.expired()) {
+            diag.event("DIST_SOURCE", String.format("range dispute expired: pose used (pose %.1f, last camera %.1f)",
+                    poseDist, rangeDisagree.rangeIn()));
+        }
         // camera mode: the latest camera range, kept through a missed frame (RANGE_KEEP_SEC, then disputed)
         double camRange = cameraWins ? rangeDisagree.rangeIn() : camDist;
         boolean rangeDisputed = cameraWins && rangeDisagree.disputed(t);
@@ -417,6 +435,9 @@ public class BioBuzzPinpointTeleOp extends OpMode {
             lastDisputed = rangeDisputed;
         }
         double distance = ShotSolver.distance(distFrom, poseDist, camRange);
+        // camera distance not from a fresh frame this loop (kept / expired): the SHOT SPOT drive mustn't move on it
+        boolean rangeStale = ShotSpot.rangeStale(distFrom,
+                distFrom == ShotSolver.DistanceSource.CAMERA_DISAGREE ? camUsable : camFresh);
         String distSource = distFrom.label;
         double aimError = aim == null ? Double.NaN : aim.errorDeg;
         // No pose aim (CAMERA_ONLY, or HEADING_ONLY before the first fix / after a jump): BioBuzz TeleOp's camera aim
@@ -570,8 +591,11 @@ public class BioBuzzPinpointTeleOp extends OpMode {
                 && !armDeployed && !Double.isNaN(distance) && Math.abs(gamepad1.left_stick_y) < 0.1
                 && (useCameraAim ? cam != null : Math.abs(aimError) < 10)) {
             double toSpot = MotionController.spotForward(distance, spot.rangeIn);
-            forward = toSpot;
-            spotHold = toSpot != 0;
+            forward = rangeStale ? 0 : toSpot;                  // never on a frozen reading (it drives past the spot)
+            spotHold = toSpot != 0;                             // still held: the gate's spot give-way timer runs
+            spotStopped = rangeStale && toSpot != 0;
+        } else {
+            spotStopped = false;
         }
         robot.lastDriveHeadingDeg = driveHeading;
         robot.lastFieldDrive = BioBuzzMatchState.fieldCentric && !aiming;
@@ -607,7 +631,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         if (downHold) {                                         // G417: never at a CELL marked DOWN (any mode)
             aimOk = false;
             holdWhy = "DOWN CELL seen: holding";
-        } else if (rangeDisputed) {                             // not on the disputed pose range
+        } else if (rangeDisputed && !shotSpeed.manual()) {      // not on the disputed pose range (a D-pad preset: go)
             aimOk = false;
             holdWhy = "range disputed: holding";
         } else if (!aimGateOn) {
@@ -884,6 +908,9 @@ public class BioBuzzPinpointTeleOp extends OpMode {
                 autoPrespin ? "" : " (Y: off)", autoPrespin ? "auto" : "off");
         if (holdWhy != null && volley.active()) {
             telemetry.addData("BALL HELD", "%s  (goes anyway after %.1f s)", holdWhy, PpConstants.FIRE_GIVEWAY_SEC);
+        }
+        if (spotStopped) {
+            telemetry.addData("SHOT SPOT", "spot drive stopped: no range");
         }
         if (spotWarning != null) {
             telemetry.addData("SHOT SPOT", "%s, distance now from %s - save it again (Back)", spotWarning,

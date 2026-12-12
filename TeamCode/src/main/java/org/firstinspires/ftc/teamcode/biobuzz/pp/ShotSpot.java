@@ -22,4 +22,12 @@ public final class ShotSpot {
         return savedKind == null || currentKind == null || savedKind.equals(currentKind) ? null
                 : "spot saved with " + savedKind;
     }
+
+    /**
+     * The distance in use is stale: a camera distance (fallback, or the pose/camera dispute) not from a fresh frame this
+     * loop. The automatic SHOT SPOT drive must not move on it (a frozen reading drives past the spot).
+     */
+    public static boolean rangeStale(ShotSolver.DistanceSource source, boolean cameraFresh) {
+        return source == ShotSolver.DistanceSource.NONE || (source != ShotSolver.DistanceSource.POSE && !cameraFresh);
+    }
 }

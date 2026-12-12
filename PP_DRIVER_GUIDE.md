@@ -74,7 +74,7 @@ Then press **START**.
 ### Where the shot speed comes from
 - **PINPOINT + tags:** the robot uses **its own position (Pinpoint)** for the distance and the aim. The camera only **corrects** the position when it sees a CELL. The **Target** line says `… in (pose)`.
 - **No trusted position** (Pinpoint failed or jumped, or not placed yet): it uses the **camera**, like the old TeleOp. The **Target** line says `… in (camera (fallback))`. It never aims or fires at a CELL it has seen **DOWN**.
-- **Pinpoint and camera disagree** by more than 6 in (the robot was pushed): it uses the **camera** until they agree within 3 in for 3 camera frames. If the camera loses the CELL for more than 0.5 s meanwhile, balls are held. The **Target** line says `(camera (pose/camera disagree))`.
+- **Pinpoint and camera disagree** by more than 6 in (the robot was pushed): it uses the **camera** until they agree within 3 in for 3 camera frames. If the camera loses the CELL for more than 0.5 s meanwhile, balls are held for at most 2 s more (then it uses the Pinpoint again); a D-pad UP/DOWN speed fires anyway. The check is skipped while the robot moves or turns fast. The **Target** line says `(camera (pose/camera disagree))`.
 - The speed (trim included) doesn't change while a ball is being fed; between balls it may, and the next ball waits for the flywheel. Tapping RB to stop mid-ball lets that ball finish at its speed, then the flywheel stops.
 
 ### How to shoot
@@ -100,7 +100,8 @@ Then press **START**.
 | **BALL HELD: camera says …** | The camera and the robot disagree | Wait 2 s; it fires anyway if it's close |
 | **Target: … in (camera (fallback))** | No trusted position: speed from the camera | Show the camera our CELL; it goes back to `(pose)` |
 | **BALL HELD: DOWN CELL seen: holding** | It saw only a DOWN CELL, or the CELL it aims at is DOWN; it holds even after the CELL leaves the view | Turn the camera to our UP CELL |
-| **BALL HELD: range disputed: holding** | Pinpoint and camera disagree and the camera lost the CELL | Show the camera our CELL again |
+| **BALL HELD: range disputed: holding** | Pinpoint and camera disagree and the camera lost the CELL | Show the camera our CELL again, wait 2 s, or pick a D-pad speed |
+| **SHOT SPOT: spot drive stopped: no range** | No fresh distance: the robot won't drive to the spot on an old reading | Show the camera our CELL, or drive yourself |
 | **SHOT SPOT: spot saved with camera …** | The spot was saved with the other distance source | Save it again (**Back**) at the spot |
 
 ---

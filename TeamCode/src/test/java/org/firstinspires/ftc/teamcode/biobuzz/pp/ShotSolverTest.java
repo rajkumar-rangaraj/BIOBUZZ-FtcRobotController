@@ -41,7 +41,7 @@ public class ShotSolverTest {
     @Test
     public void freshUpCameraFarOffThePoseWinsUntilTheyAgree() {
         // untracked push: pose 54 in, camera 40 in (TagFix still rejects it as an outlier)
-        RangeDisagree r = new RangeDisagree(6, 3, 3, 0.5);
+        RangeDisagree r = new RangeDisagree(6, 3, 3, 0.5, 2.0);
         assertFalse("stale or unconfirmed camera frame: the pose", r.update(0, true, 54, 40, false, true));
         assertTrue(r.update(0, true, 54, 40, true, true));
         DistanceSource s = ShotSolver.distanceSource(true, true, 54.0, 40.0, true);
@@ -53,7 +53,7 @@ public class ShotSolverTest {
 
     @Test
     public void backToThePoseOnlyAfterThreeAgreeingFrames() {
-        RangeDisagree r = new RangeDisagree(6, 3, 3, 0.5);
+        RangeDisagree r = new RangeDisagree(6, 3, 3, 0.5, 2.0);
         assertTrue(r.update(0, true, 47, 40, true, true));     // 7 in: camera
         assertTrue("5 in: inside the 6 but not under 3", r.update(0, true, 45, 40, true, true));
         assertTrue(r.update(0, true, 42, 40, true, true));     // agree 1
@@ -71,7 +71,7 @@ public class ShotSolverTest {
 
     @Test
     public void missedFrameKeepsTheCameraRangeThenHoldsUntilTheCameraIsBack() {
-        RangeDisagree r = new RangeDisagree(6, 3, 3, 0.5);
+        RangeDisagree r = new RangeDisagree(6, 3, 3, 0.5, 2.0);
         assertTrue(r.update(0.0, true, 54, 40, true, true));          // push: camera 40
         assertTrue("missed frame: still the camera", r.update(0.3, true, 54, Double.NaN, false, false));
         assertEquals(40, r.rangeIn(), 0);
@@ -81,6 +81,20 @@ public class ShotSolverTest {
         assertTrue(r.update(0.7, true, 54, 41, true, true));           // a fresh camera range
         assertFalse(r.disputed(0.7));
         assertEquals(41, r.rangeIn(), 0);
+    }
+
+    @Test
+    public void disputeExpiresAfterTheMaxHoldThenThePose() {
+        RangeDisagree r = new RangeDisagree(6, 3, 3, 0.5, 2.0);
+        assertTrue(r.update(0.0, true, 54, 40, true, true));
+        assertTrue(r.update(2.4, true, 54, Double.NaN, false, false));
+        assertTrue(r.disputed(2.4));
+        assertFalse(r.expired());
+        assertFalse("2.5 s + : the pose again", r.update(2.6, true, 54, Double.NaN, false, false));
+        assertTrue(r.expired());
+        assertFalse(r.disputed(2.6));
+        assertFalse(r.update(2.7, true, 54, Double.NaN, false, false));
+        assertFalse("logged once", r.expired());
     }
 
     @Test

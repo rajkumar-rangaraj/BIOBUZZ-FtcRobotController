@@ -29,6 +29,17 @@ public class ShotSpotTest {
     }
 
     @Test
+    public void spotDriveStopsOnAStaleRange() {
+        assertFalse("pose: never stale", ShotSpot.rangeStale(ShotSolver.DistanceSource.POSE, false));
+        assertTrue("kept camera range in the dispute",
+                ShotSpot.rangeStale(ShotSolver.DistanceSource.CAMERA_DISAGREE, false));
+        assertFalse(ShotSpot.rangeStale(ShotSolver.DistanceSource.CAMERA_DISAGREE, true));
+        assertTrue("fallback, old frame", ShotSpot.rangeStale(ShotSolver.DistanceSource.CAMERA_FALLBACK, false));
+        assertFalse(ShotSpot.rangeStale(ShotSolver.DistanceSource.CAMERA_FALLBACK, true));
+        assertTrue(ShotSpot.rangeStale(ShotSolver.DistanceSource.NONE, true));
+    }
+
+    @Test
     public void downVetoHoldsAcrossModesUntilAnUpCell() {
         DownVeto v = new DownVeto();
         assertFalse(v.update(false, false));
