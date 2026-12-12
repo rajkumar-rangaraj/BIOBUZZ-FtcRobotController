@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.lr1.teleop;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.firstinspires.ftc.teamcode.lr1.hw.LR1Config;
@@ -528,9 +529,22 @@ public class ManualLogicTest {
             in.right = in.left = false;
             step();
         }
-        assertTrue(ManualLogic.turretInitLine(false).contains("FRONT mark (shooter over the intake)"));
-        assertTrue(ManualLogic.turretInitLine(false).contains("HOLD X"));
-        assertFalse(ManualLogic.turretInitLine(true).contains("NOT ZEROED"));
+        assertTrue(ManualLogic.turretInitLine(false, false).contains("FRONT mark (shooter over the intake)"));
+        assertTrue(ManualLogic.turretInitLine(false, false).contains("HOLD X"));
+        assertFalse(ManualLogic.turretInitLine(true, true).contains("NOT"));
+    }
+
+    /** review 13 Dec: a trusted zero re-zeros only near the mark; a bumped one is shown NOT valid in INIT */
+    @Test
+    public void aTrustedZeroReZerosOnlyNearTheMarkAndABumpIsShownInInit() {
+        String no = ManualLogic.zeroRefusal(true, 80);
+        assertTrue(no, no.contains("turret not on the mark: 80 deg"));
+        assertTrue(ManualLogic.zeroRefusal(true, -11).contains("-11 deg"));
+        assertNull(ManualLogic.zeroRefusal(true, 9.5));
+        assertNull(ManualLogic.zeroRefusal(true, -9.5));
+        assertNull("no trusted zero: the crew aligns it", ManualLogic.zeroRefusal(false, Double.NaN));
+        String bumped = ManualLogic.turretInitLine(true, false);
+        assertTrue(bumped, bumped.contains("zero NOT valid") && bumped.contains("hold X on the mark"));
     }
 
     @Test

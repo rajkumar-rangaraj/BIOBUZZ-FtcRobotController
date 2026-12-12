@@ -45,6 +45,8 @@ final class ShootRig {
     private CsvLog log;
     double rpmTarget = 0;
     String lastFireSource = "-", lastClear = "-";
+    /** review 13 Dec: non-null = no FIRE / RB volley (the caller's aim check); a running one is aborted */
+    String fireInhibit = null;
     /** NO_GATE (10 Dec: the gate's LR83 broke): no blocker - servo off, kicker always on, indexer still until FIRE */
     boolean noGate = false;
     /** RB held (or dashboard UNLOCK true): gate unlocked + indexer feeding, locks again on release */
@@ -156,13 +158,18 @@ final class ShootRig {
             window.abort(t, "flywheel target 0");
         } else if (abortReq) {
             window.abort(t, "ABORT");
+        } else if (fireInhibit != null) {
+            window.abort(t, "aim: " + fireInhibit);
+            if (fireReq) {
+                lastFireSource = "dashboard FIRE REFUSED: " + fireInhibit;
+            }
         } else if (fireReq) {
             window.fire(t);
         }
 
         // ---- HOLD-TO-SHOOT: RB held (or UNLOCK true) = gate unlocked + indexer feeding, no back-off, no wait;
         //      released = gate locks at once (10 Dec, team's choice) ----
-        boolean wantHeld = run && !shooter.faulted() && rpmTarget > 0 && !window.busy()
+        boolean wantHeld = run && !shooter.faulted() && rpmTarget > 0 && !window.busy() && fireInhibit == null
                 && (fireBtn || cfg.bool("UNLOCK", false));
         if (wantHeld && !held) {
             lastFireSource = fireBtn ? "gamepad RB (held)" : "dashboard UNLOCK";

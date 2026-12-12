@@ -63,6 +63,36 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
     public static double RPM_TRIM = 0;
     /** turret follows the CELL (only with a turret zero) */
     public static boolean AIM_TURRET = false;
+    /** AIM_TURRET: FIRE / RB only with the turret within this of the CELL direction (= the TeleOp's AimGate) */
+    static final double AIM_TOL_DEG = 2.0;
+
+    /**
+     * Review 13 Dec: why a volley must not start / go on in auto-aim mode (null = it may): no aim solution, no turret
+     * angle, the CELL outside the turret's reach (the legal position is not the wanted direction, e.g. +80 deg with a
+     * bearing of -100 deg: the turret would sit at +90, 170 deg off), or the turret not on it yet. Manual aim (the robot
+     * is turned by hand) is never blocked.
+     */
+    static String aimInhibit(boolean autoAim, double wantedDeg, double turretDeg, double tolDeg) {
+        if (!autoAim) {
+            return null;
+        }
+        if (!Double.isFinite(wantedDeg)) {
+            return "no aim solution (pose / CELL)";
+        }
+        if (!Double.isFinite(turretDeg)) {
+            return "turret angle unknown (no zero)";
+        }
+        double legal = TurretMath.legalAim(wantedDeg, turretDeg);
+        if (Math.abs(TurretMath.wrap180(legal - wantedDeg)) > tolDeg) {
+            return String.format(Locale.US, "CELL out of turret reach (bearing %.0f deg, turret range %s) - turn the robot",
+                    TurretMath.toRange(wantedDeg), TurretMath.rangeText());
+        }
+        double err = TurretMath.wrap180(wantedDeg - turretDeg);
+        if (Math.abs(err) > tolDeg) {
+            return String.format(Locale.US, "aim error %.1f deg > %.1f", Math.abs(err), tolDeg);
+        }
+        return null;
+    }
     /** turret camera on the dashboard's Camera view (frames per second; 0 = off, read at INIT) */
     public static double CAMERA_FPS = 5;
     public static double COLLECTOR_POWER = 0.8;
@@ -277,10 +307,14 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
                         ? Math.round((tableRpm + padTrim) / 25.0) * 25.0 : 0;
                 heldRpm = rpm;
             }
+            boolean autoAim = cfg.bool("AIM_TURRET", AIM_TURRET);
+            // review 13 Dec: in auto-aim mode no FIRE / RB volley unless the turret really points at the CELL
+            rig.fireInhibit = aimInhibit(autoAim, solver.valid && poseOk ? solver.turretWantedDeg : Double.NaN,
+                    turret.zeroed() ? turret.deg() : Double.NaN, AIM_TOL_DEG);
             rig.update(t, volts, rpm, readOk, gamepad1.right_bumper || gamepad2.right_bumper,
                     gamepad1.left_bumper || gamepad2.left_bumper, gamepad1.x || gamepad2.x);
 
-            if (cfg.bool("AIM_TURRET", AIM_TURRET) && turret.zeroed() && poseOk && solver.valid) {
+            if (autoAim && turret.zeroed() && poseOk && solver.valid) {
                 turret.seek(t, TurretMath.legalAim(solver.turretWantedDeg, turret.deg()), tcfg.turretKp,
                         loop % 5 == 0);
             } else if (turret.present()) {
@@ -316,6 +350,9 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
                         solver.valid && table.inRange(dist) ? "in range" : "OUTSIDE", tableRpm);
                 tm.addData("Aim", "turret wants %.0f deg, turret now %s", solver.turretWantedDeg,
                         turret.zeroed() ? String.format(Locale.US, "%.0f deg", turret.deg()) : "? (no zero)");
+                if (rig.fireInhibit != null) {
+                    tm.addLine("!! FIRE / RB BLOCKED: " + rig.fireInhibit);
+                }
                 rig.telemetry(tm);
                 tm.addData("Next SAVE", "RPM %.0f  MADE %d / SHOTS %d  note '%s'", rig.rpmTarget,
                         cfg.integer("MADE", MADE), cfg.integer("SHOTS", SHOTS), cfg.str("NOTE", NOTE));

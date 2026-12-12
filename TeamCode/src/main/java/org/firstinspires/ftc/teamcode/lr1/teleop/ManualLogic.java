@@ -55,10 +55,37 @@ public class ManualLogic {
     public static final String NO_ZERO = "turret NOT ZEROED - no jog (INIT: turret on the FRONT mark = shooter over the "
             + "intake, HOLD X 1 s)";
 
-    /** the MANUAL INIT line about the turret ({@code zeroValid} = TurretZeroMemory holds a zero right now) */
-    public static String turretInitLine(boolean zeroValid) {
-        return zeroValid ? "Turret zero OK (keep it still; HOLD X 1 s on the FRONT mark = zero again)"
-                : "Turret NOT ZEROED: turn it on the FRONT mark (shooter over the intake), HOLD X 1 s - else no jog";
+    /** a re-zero with a trusted zero is accepted only this close to the mark (review 13 Dec) */
+    public static final double REZERO_MAX_DEG = 10.0;
+
+    /**
+     * The MANUAL INIT line about the turret. {@code memoryValid} = TurretZeroMemory holds a zero; {@code carryOk} = the
+     * encoder still reads where it was last seen (TurretZeroMemory.wouldCarry - the rule PLAY applies).
+     */
+    public static String turretInitLine(boolean memoryValid, boolean carryOk) {
+        if (carryOk) {
+            return "Turret zero OK (keep it still; HOLD X 1 s on the FRONT mark = zero again)";
+        }
+        if (memoryValid) {
+            return "!! Turret zero NOT valid (the turret moved): hold X on the mark - turn it on the FRONT mark "
+                    + "(shooter over the intake), HOLD X 1 s";
+        }
+        return "Turret NOT ZEROED: turn it on the FRONT mark (shooter over the intake), HOLD X 1 s - else no jog";
+    }
+
+    /**
+     * Review 13 Dec: may INIT HOLD X zero the turret here? With a TRUSTED zero ({@code carryOk}, angle {@code deg}) only
+     * within {@link #REZERO_MAX_DEG} of the mark (a re-zero at +80 deg would let the jog pass the real +90); without
+     * one always (the crew aligns it on the mark). null = allowed.
+     */
+    public static String zeroRefusal(boolean carryOk, double deg) {
+        if (!carryOk) {
+            return null;
+        }
+        if (!Double.isFinite(deg) || Math.abs(deg - TurretMath.MARK_DEG) > REZERO_MAX_DEG) {
+            return String.format(Locale.US, "turret not on the mark: %.0f deg - turn it onto the FRONT mark first", deg);
+        }
+        return null;
     }
 
     /** stay this far inside TurretMath's soft limits (-90..+90, HOME = FRONT) */

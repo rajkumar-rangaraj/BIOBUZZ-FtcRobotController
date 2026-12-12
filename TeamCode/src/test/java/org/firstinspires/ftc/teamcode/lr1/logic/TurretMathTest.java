@@ -396,6 +396,20 @@ public class TurretMathTest {
         TurretZeroMemory.invalidate();
     }
 
+    /** review 13 Dec: the INIT check uses the carry rule without consuming / breaking the zero */
+    @Test
+    public void wouldCarryIsTheCarryRuleWithoutSideEffects() {
+        double tpd = TurretMath.TICKS_PER_DEG;
+        TurretZeroMemory.zeroed();
+        TurretZeroMemory.remember(100);
+        assertTrue(TurretZeroMemory.wouldCarry(100 + 4.5 * tpd));
+        assertFalse("bumped 20 deg after AUTO", TurretZeroMemory.wouldCarry(100 + 20 * tpd));
+        assertTrue("nothing invalidated", TurretZeroMemory.valid());
+        assertTrue("same answer as PLAY's carryOver", TurretZeroMemory.carryOver(100 + 4.5 * tpd));
+        TurretZeroMemory.invalidate();
+        assertFalse(TurretZeroMemory.wouldCarry(0));
+    }
+
     @Test
     public void carryToleranceIsFiveDegreesAndTheDifferenceIsReported() {
         double tpd = TurretMath.TICKS_PER_DEG;

@@ -1,6 +1,8 @@
 package org.firstinspires.ftc.teamcode.lr1.bench;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -13,6 +15,21 @@ public class LR1BenchShotTableWebTest {
         assertEquals(-5, LR1BenchShotTableWeb.padStep(false, false, false, true));
         assertEquals(0, LR1BenchShotTableWeb.padStep(false, false, false, false));
         assertEquals("two at once = nothing", 0, LR1BenchShotTableWeb.padStep(true, false, true, false));
+    }
+
+    /** review 13 Dec: in auto-aim mode FIRE / RB only with the turret on the CELL */
+    @Test
+    public void autoAimBlocksFireWhenTheCellIsOutOfReachOrNotAimedYet() {
+        double tol = LR1BenchShotTableWeb.AIM_TOL_DEG;
+        assertNull("manual aim: never blocked", LR1BenchShotTableWeb.aimInhibit(false, -100, 80, tol));
+        String r = LR1BenchShotTableWeb.aimInhibit(true, -100, 80, tol);   // legalAim -> +90: 170 deg off the CELL
+        assertTrue(r, r.contains("out of turret reach") && r.contains("-100"));
+        r = LR1BenchShotTableWeb.aimInhibit(true, 30, 25, tol);
+        assertTrue(r, r.contains("aim error 5.0"));
+        assertNull(LR1BenchShotTableWeb.aimInhibit(true, 30, 29, tol));
+        assertNull("across 0", LR1BenchShotTableWeb.aimInhibit(true, 359, 0.5, tol));
+        assertTrue(LR1BenchShotTableWeb.aimInhibit(true, Double.NaN, 0, tol).contains("no aim solution"));
+        assertTrue(LR1BenchShotTableWeb.aimInhibit(true, 10, Double.NaN, tol).contains("no zero"));
     }
 
     @Test

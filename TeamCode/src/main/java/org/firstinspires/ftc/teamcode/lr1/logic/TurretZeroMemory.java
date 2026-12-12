@@ -49,6 +49,16 @@ public final class TurretZeroMemory {
         return ok;
     }
 
+    /**
+     * Review 13 Dec: would a new OpMode carry the zero with the encoder reading {@code ticksNow}? The SAME rule as
+     * {@link #carryOver}, but nothing changes - an INIT screen can check it every loop (a bump after AUTO shows at once,
+     * while the crew can still re-zero).
+     */
+    public static synchronized boolean wouldCarry(double ticksNow) {
+        return valid && Double.isFinite(ticksNow) && Double.isFinite(lastTicks)
+                && Math.abs(ticksNow - lastTicks) <= TOL_DEG * TurretMath.TICKS_PER_DEG;
+    }
+
     /** encoder now minus the remembered reading at the last carry-over check (deg; NaN = nothing remembered) */
     public static synchronized double lastCarryDiffDeg() {
         return lastCarryDiffDeg;

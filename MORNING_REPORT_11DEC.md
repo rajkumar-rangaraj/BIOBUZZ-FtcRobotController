@@ -527,3 +527,15 @@ forward via cos / sin - no change (tested at the new start).
    through `TurretMath.legalAim(wanted, current)` (the representation nearest the current angle; the other one only if
    that is the only legal one; else the limit on its own side) in RED / BLUE, AUTO and the shot table bench. Tested at
    +-180: 179 -> 180 and -179 -> -180 hold, an aim across the back picks the legal side.
+
+### Review round 2: Opus nothing significant; GPT 3 issues, fixed
+
+1. HIGH - MANUAL INIT HOLD X re-zeroed wherever the turret was (+80 deg with a trusted carried zero -> the jog could
+   pass the real +90). Now a trusted zero re-zeros only within 10 deg of the mark ("turret not on the mark: N deg");
+   with no trusted zero X is allowed (the crew aligns it on the mark).
+2. MED - MANUAL INIT showed "zero OK" from the memory flag; a bump after AUTO was only found at PLAY. Now every INIT
+   loop checks the encoder with PLAY's carry rule (`TurretZeroMemory.wouldCarry`, no side effects) and shows
+   "!! Turret zero NOT valid (the turret moved): hold X on the mark".
+3. MED - Shot Table Builder (AIM_TURRET): FIRE / RB are blocked (a running volley aborted) when the CELL is out of the
+   turret's reach or the aim error is > 2 deg (the TeleOp's AimGate), shown as "!! FIRE / RB BLOCKED: ..." on the
+   dashboard. Manual aim (AIM_TURRET false) is never blocked.
