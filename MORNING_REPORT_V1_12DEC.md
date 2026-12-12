@@ -17,7 +17,7 @@ Branch `v1-stretch` (from tag `biobuzz-v1`, 8f7766e), worktree `C:\repo\FtcRobot
    - **Doesn't fit:** the log says `STRETCH skipped: GARDEN sweep done at …`. The launcher goes off, then the 4 s wiggle and park, as the default plan.
 4. Check again (`stretchFits`, the same rule): BACK TURN at 0.75 (was 0.60), intake on; SHOT SPOT at 0.45 (was 0.30). If it no longer fits, the log says `STRETCH skipped at …` and it parks.
 5. Camera aim and the G417 check: a CELL in front must be in view **and UP** at the end of the aim, else the POLLEN are kept.
-6. Settle 0.5 s, then wait for the flywheel (≤ 1 s). Right before the feed it needs a **new** frame of the CELL in front reading **UP** (≤ 0.5 s, `CellCheck.freshUp`). Otherwise the POLLEN are kept: no new frame, a DOWN frame, or the flywheel not at speed.
+6. Settle 0.5 s, then wait for the flywheel (≤ 1 s). Right before the feed it needs a **new** frame of the CELL in front reading **UP**, captured after the flywheel was ready and ≤ 0.3 s old at the first pocket (≤ 0.5 s, `CellCheck.freshUp`). Otherwise the POLLEN are kept: no new frame, a DOWN frame, or the flywheel not at speed.
 7. It fires with the no-pause-after-an-empty-pocket (TeleOp's, match-proven). **The volley is cut 1 s before the park start.**
 8. **Pose lost during the return or the volley:** the volley stops at once and the existing pose-loss recovery runs (LEAVE back-off, stop). There is no camera-only fallback aim and no 27 s fallback deadline for the GARDEN volley.
 9. Park, the same as always, ~1 s earlier than the plain park start.
@@ -98,3 +98,12 @@ Now (reserve 1.0 s, return by 14.65 s):
 2. **Pose loss:** a pose loss during the return, aim, settle or feed of the GARDEN volley stops it at once, then `afterPoseLost` runs. There is no camera-only aim and no 27 s fallback deadline for this volley.
 3. **Slot A:** excluded at runtime and in the INIT preview (`stretchAllowed`). Test: `gardenVolleyIsSlotBOnly`.
 4. **Replays:** scored at the 29.7 s stop, with a 1 s park reserve for the GARDEN volley plan. Test: `gardenVolleyParkSurvivesTheLoggedBlock`.
+
+## Review round 2 (GPT) — fixed
+
+1. **Stale frames:** the re-check frame must be **captured** after the settle + flywheel-ready moment (`AprilTagDetection.frameAcquisitionNanoTime`, now `HiveVision.Target.frameNanos`). An unread old frame from a stalled camera no longer counts. That frame must also be ≤ 0.3 s old when the first pocket starts (`CellCheck.capturedAfter` / `stillRecent`); otherwise the POLLEN are kept. A frame time "from the future" (another clock) is rejected.
+2. **Pose loss mid-feed:** it is now checked right after each hold step, before the feeder can start a pocket (`GardenFeedGate`).
+
+Tests: `CellCheckTest.gardenFeedFrameMustBeCapturedAfterTheSettleAndRecent` and `GardenFeedGateTest`. Totals: 24 result files, 233 tests, 0 failures; `assembleDebug` OK.
+
+**Robot check:** in the GARDEN volley log, the line `CELL in front still UP right before the GARDEN feed (… frame captured x.xx s after the flywheel was ready)` must appear, and FIRE done must not say `the UP frame was … old`. If it says that every time, the camera latency is above 0.3 s: tell the programmers. The plan still fails safe (POLLEN kept, it parks).
