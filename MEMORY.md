@@ -42,7 +42,7 @@ Last updated: 2026-11-03 (branch `field-tour`).
 
 - Control Hub motors: 0 `left_front_drive`, 1 `left_back_drive`, 2 `launcher`. Expansion Hub motors: 0 `right_front_drive`, 1 `right_back_drive`, 2 `intake`, 3 `indexer`. Servos: `left_intake_servo`, `right_intake_servo`, `flower_arm`.
 - Drive directions: left side REVERSE, right side FORWARD (`BioBuzzRobot`).
-- **I2C bus 0 has two devices:** `<ControlHubImuBHI260AP name="imu" port="0" bus="0"/>` and `<goBildaPinpoint name="pinpoint" port="1" bus="0"/>`. Editing the config on the Driver Hub once **replaced** the `imu` entry; it was fixed by pushing the XML over adb. A backup is in `robot_logs/config_backup/`.
+- **I2C:** `<ControlHubImuBHI260AP name="imu" port="0" bus="0"/>` (built in) and the Pinpoint on **I2C port 1** (goBILDA advises against port 0): `<goBILDAPinpoint name="pinpoint" port="0" bus="1"/>` (changed 12 Dec; the earlier config had it on bus 0). Editing the config on the Driver Hub once **replaced** the `imu` entry; it was fixed by pushing the XML over adb. A backup is in `robot_logs/config_backup/`.
 - Pinpoint measured on 30 Oct (track 410 mm, wheelbase 270 mm):
   - forward pod `PINPOINT_X_POD_LEFT_MM = -40`
   - strafe pod `PINPOINT_Y_POD_FORWARD_MM = -175`
