@@ -67,8 +67,8 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
     static final double AIM_TOL_DEG = 2.0;
 
     /**
-     * Review 13 Dec: why a volley must not start / go on in auto-aim mode (null = it may): no aim solution, no turret
-     * angle, the CELL outside the turret's reach (the legal position is not the wanted direction, e.g. +80 deg with a
+     * Review 13 Dec: why a volley must not start / go on in auto-aim mode (null = it may): no aim solution, no TRUSTED
+     * fault-free turret angle (the caller passes NaN without zeroTrusted() or with a guard fault, e.g. a JUMP), the CELL outside the turret's reach (the legal position is not the wanted direction, e.g. +80 deg with a
      * bearing of -100 deg: the turret would sit at +90, 170 deg off), or the turret not on it yet. Manual aim (the robot
      * is turned by hand) is never blocked.
      */
@@ -80,7 +80,7 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
             return "no aim solution (pose / CELL)";
         }
         if (!Double.isFinite(turretDeg)) {
-            return "turret angle unknown (no zero)";
+            return "turret angle not trusted (no zero or a turret fault)";
         }
         double legal = TurretMath.legalAim(wantedDeg, turretDeg);
         if (Math.abs(TurretMath.wrap180(legal - wantedDeg)) > tolDeg) {
@@ -310,7 +310,7 @@ public class LR1BenchShotTableWeb extends LinearOpMode {
             boolean autoAim = cfg.bool("AIM_TURRET", AIM_TURRET);
             // review 13 Dec: in auto-aim mode no FIRE / RB volley unless the turret really points at the CELL
             rig.fireInhibit = aimInhibit(autoAim, solver.valid && poseOk ? solver.turretWantedDeg : Double.NaN,
-                    turret.zeroed() ? turret.deg() : Double.NaN, AIM_TOL_DEG);
+                    turret.zeroTrusted() && !turret.guard().faulted() ? turret.deg() : Double.NaN, AIM_TOL_DEG);
             rig.update(t, volts, rpm, readOk, gamepad1.right_bumper || gamepad2.right_bumper,
                     gamepad1.left_bumper || gamepad2.left_bumper, gamepad1.x || gamepad2.x);
 

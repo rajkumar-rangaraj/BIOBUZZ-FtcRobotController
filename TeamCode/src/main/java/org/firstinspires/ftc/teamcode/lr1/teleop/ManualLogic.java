@@ -55,7 +55,7 @@ public class ManualLogic {
     public static final String NO_ZERO = "turret NOT ZEROED - no jog (INIT: turret on the FRONT mark = shooter over the "
             + "intake, HOLD X 1 s)";
 
-    /** a re-zero with a trusted zero is accepted only this close to the mark (review 13 Dec) */
+    /** with a trusted zero, HOLD X within this of the mark says "zero already good" (it never resets it) */
     public static final double REZERO_MAX_DEG = 10.0;
 
     /**
@@ -74,18 +74,19 @@ public class ManualLogic {
     }
 
     /**
-     * Review 13 Dec: may INIT HOLD X zero the turret here? With a TRUSTED zero ({@code carryOk}, angle {@code deg}) only
-     * within {@link #REZERO_MAX_DEG} of the mark (a re-zero at +80 deg would let the jog pass the real +90); without
-     * one always (the crew aligns it on the mark). null = allowed.
+     * Review 13 Dec (rounds 2 + 3): what INIT HOLD X does. null = RESET the encoder here (no trusted zero: the crew
+     * aligned the turret on the mark). With a TRUSTED zero ({@code carryOk}, angle {@code deg}) it NEVER resets - a
+     * re-zero even 9.5 deg off the mark would let the 85 deg jog reach the real 94.5: within {@link #REZERO_MAX_DEG}
+     * "zero already good" (kept), else "turret not on the mark".
      */
-    public static String zeroRefusal(boolean carryOk, double deg) {
+    public static String zeroDecision(boolean carryOk, double deg) {
         if (!carryOk) {
             return null;
         }
         if (!Double.isFinite(deg) || Math.abs(deg - TurretMath.MARK_DEG) > REZERO_MAX_DEG) {
             return String.format(Locale.US, "turret not on the mark: %.0f deg - turn it onto the FRONT mark first", deg);
         }
-        return null;
+        return String.format(Locale.US, "zero already good (%.1f deg) - kept, no re-zero", deg);
     }
 
     /** stay this far inside TurretMath's soft limits (-90..+90, HOME = FRONT) */

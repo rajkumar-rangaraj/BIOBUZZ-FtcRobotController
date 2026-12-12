@@ -273,13 +273,14 @@ final class ShootRig {
         }
 
         // ---- feed FIRST, then the rollers, the blocker LAST ----
-        double kick = run && ballKick && (noGate || held || (window.gateOpen() && window.kickerOn())) ?   // 10 Dec: never while LOCKED
-                                                              // (it pushed the stack onto the lock); RB / volley only
-                cfg.num("KICKER_POWER", LR1Config.KICKER_FEED_POWER) : 0;
+        // 10 Dec: never while LOCKED (it pushed the stack onto the lock); RB / volley only. Review 13 Dec: never while the
+        // caller's aim check blocks shooting (also the NO_GATE always-on kicker)
+        double kick = kickPower(run && ballKick, noGate || held || (window.gateOpen() && window.kickerOn()), fireInhibit,
+                cfg.num("KICKER_POWER", LR1Config.KICKER_FEED_POWER));
         double idx = !run ? 0 : leading ? 0 : backOff ? -LR1Config.INDEXER_BACKOFF_POWER
                 : eachBall && !ballFeed ? 0 : held || window.feeding() ? cfg.num("INDEXER_FEED_POWER", 0.9)
-                : noGate ? (cfg.bool("FEED", false) && atSpeed ? cfg.num("INDEXER_FEED_POWER", 0.9) : 0)   // no gate:
-                                                              // FEED true = feed non-stop at speed, else wait for FIRE
+                : noGate ? noGateFeedPower(cfg.bool("FEED", false), atSpeed, fireInhibit,   // no gate: FEED true =
+                        cfg.num("INDEXER_FEED_POWER", 0.9))                  // non-stop at speed, else wait for FIRE
                 : window.backingOff() ? -LR1Config.INDEXER_BACKOFF_POWER
                 : holding && !packed ? holdPower : 0;
         boolean readAmps = loop++ % 5 == 0;
@@ -298,6 +299,16 @@ final class ShootRig {
                     packed ? 1 : 0, kick, rollers.lastOut(), rollers.jammed() ? 1 : 0, readOk ? 1 : 0, volleys(), pendingMark);
             pendingMark = "";
         }
+    }
+
+    /** kicker power: only when it may run ({@code wanted}) and no aim block ({@code inhibit} null) */
+    static double kickPower(boolean run, boolean wanted, String inhibit, double power) {
+        return run && wanted && inhibit == null ? power : 0;
+    }
+
+    /** NO_GATE continuous feed (FEED true): the indexer feeds at speed only while nothing blocks shooting */
+    static double noGateFeedPower(boolean feed, boolean atSpeed, String inhibit, double power) {
+        return feed && atSpeed && inhibit == null ? power : 0;
     }
 
     /** a shot result from the gamepad: logged on the next row, counted for the telemetry */

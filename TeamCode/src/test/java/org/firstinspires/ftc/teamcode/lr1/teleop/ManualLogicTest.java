@@ -534,15 +534,16 @@ public class ManualLogicTest {
         assertFalse(ManualLogic.turretInitLine(true, true).contains("NOT"));
     }
 
-    /** review 13 Dec: a trusted zero re-zeros only near the mark; a bumped one is shown NOT valid in INIT */
+    /** review 13 Dec: a trusted zero is never reset in INIT; a bumped one is shown NOT valid */
     @Test
-    public void aTrustedZeroReZerosOnlyNearTheMarkAndABumpIsShownInInit() {
-        String no = ManualLogic.zeroRefusal(true, 80);
-        assertTrue(no, no.contains("turret not on the mark: 80 deg"));
-        assertTrue(ManualLogic.zeroRefusal(true, -11).contains("-11 deg"));
-        assertNull(ManualLogic.zeroRefusal(true, 9.5));
-        assertNull(ManualLogic.zeroRefusal(true, -9.5));
-        assertNull("no trusted zero: the crew aligns it", ManualLogic.zeroRefusal(false, Double.NaN));
+    public void aTrustedZeroIsNeverResetInInitAndABumpIsShown() {
+        String far = ManualLogic.zeroDecision(true, 80);
+        assertTrue(far, far.contains("turret not on the mark: 80 deg"));
+        assertTrue(ManualLogic.zeroDecision(true, -11).contains("-11 deg"));
+        String near = ManualLogic.zeroDecision(true, 9.5);
+        assertTrue(near, near.contains("zero already good") && near.contains("9.5"));   // kept: no +94.5 deg jog
+        assertTrue(ManualLogic.zeroDecision(true, -9.5).contains("zero already good"));
+        assertNull("no trusted zero: reset (the crew aligned it)", ManualLogic.zeroDecision(false, Double.NaN));
         String bumped = ManualLogic.turretInitLine(true, false);
         assertTrue(bumped, bumped.contains("zero NOT valid") && bumped.contains("hold X on the mark"));
     }

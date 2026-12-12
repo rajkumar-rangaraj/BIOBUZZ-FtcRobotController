@@ -29,7 +29,19 @@ public class LR1BenchShotTableWebTest {
         assertNull(LR1BenchShotTableWeb.aimInhibit(true, 30, 29, tol));
         assertNull("across 0", LR1BenchShotTableWeb.aimInhibit(true, 359, 0.5, tol));
         assertTrue(LR1BenchShotTableWeb.aimInhibit(true, Double.NaN, 0, tol).contains("no aim solution"));
-        assertTrue(LR1BenchShotTableWeb.aimInhibit(true, 10, Double.NaN, tol).contains("no zero"));
+        assertTrue(LR1BenchShotTableWeb.aimInhibit(true, 10, Double.NaN, tol).contains("not trusted"));
+    }
+
+    /** review 13 Dec: an aim block also stops the NO_GATE always-on kicker and the FEED continuous indexer */
+    @Test
+    public void anAimBlockStopsTheKickerAndTheContinuousFeed() {
+        assertEquals(0.9, ShootRig.kickPower(true, true, null, 0.9), 1e-9);
+        assertEquals(0, ShootRig.kickPower(true, true, "aim error 5.0 deg > 2.0", 0.9), 1e-9);
+        assertEquals(0, ShootRig.kickPower(false, true, null, 0.9), 1e-9);
+        assertEquals(0.9, ShootRig.noGateFeedPower(true, true, null, 0.9), 1e-9);
+        assertEquals(0, ShootRig.noGateFeedPower(true, true, "CELL out of turret reach", 0.9), 1e-9);
+        assertEquals(0, ShootRig.noGateFeedPower(true, false, null, 0.9), 1e-9);
+        assertEquals(0, ShootRig.noGateFeedPower(false, true, null, 0.9), 1e-9);
     }
 
     @Test

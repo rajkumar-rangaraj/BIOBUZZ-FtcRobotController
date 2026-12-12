@@ -93,7 +93,7 @@ public class LR1TeleOpManual extends LinearOpMode {
             // review 13 Dec: the carry rule of PLAY checked every INIT loop; a trusted zero only re-zeros near the mark
             double ticksNow = hw.turret == null ? Double.NaN : hw.turret.getCurrentPosition();
             boolean carryOk = hw.turret != null && TurretZeroMemory.wouldCarry(ticksNow);
-            String zeroNo = ManualLogic.zeroRefusal(carryOk, carryOk ? TurretMath.ticksToDeg(ticksNow) : Double.NaN);
+            String zeroNo = ManualLogic.zeroDecision(carryOk, carryOk ? TurretMath.ticksToDeg(ticksNow) : Double.NaN);
             boolean xHeld = gamepad1.x || gamepad2.x;
             if (hw.turret != null && zeroHold.update(getRuntime(), xHeld, still && zeroNo == null)) {
                 hw.turret.setPower(0);
@@ -106,7 +106,7 @@ public class LR1TeleOpManual extends LinearOpMode {
             telemetry.addLine("One driver, gamepad 1 or 2 (now: " + DriverPad.which(gamepad1, gamepad2) + ")");
             telemetry.addLine(ManualLogic.turretInitLine(hw.turret != null && TurretZeroMemory.valid(), carryOk));
             if (xHeld && zeroNo != null) {
-                telemetry.addLine("!! X refused: " + zeroNo);
+                telemetry.addLine("X: " + zeroNo);
             }
             for (String l : ManualLogic.gamepadDiagram()) {
                 telemetry.addLine(l);

@@ -539,3 +539,12 @@ forward via cos / sin - no change (tested at the new start).
 3. MED - Shot Table Builder (AIM_TURRET): FIRE / RB are blocked (a running volley aborted) when the CELL is out of the
    turret's reach or the aim error is > 2 deg (the TeleOp's AimGate), shown as "!! FIRE / RB BLOCKED: ..." on the
    dashboard. Manual aim (AIM_TURRET false) is never blocked.
+
+### Review round 3: Opus nothing significant; GPT 3 issues, fixed
+
+1. HIGH - a trusted re-zero accepted 9.5 deg off the mark let the +85 deg MANUAL jog reach the real +94.5. Now INIT
+   HOLD X NEVER resets a trusted zero: within 10 deg it says "zero already good (N deg) - kept", further off "turret
+   not on the mark"; only with no trusted zero does X reset the encoder (the crew aligned it on the mark).
+2. MED - Shot Table Builder: the auto-aim FIRE permission now needs a TRUSTED, fault-free turret (`zeroTrusted()` and
+   no guard fault - `zeroed()` stayed true after a JUMP).
+3. MED - the same aim block now also stops the NO_GATE always-on kicker and the FEED continuous indexer (`ShootRig`).
