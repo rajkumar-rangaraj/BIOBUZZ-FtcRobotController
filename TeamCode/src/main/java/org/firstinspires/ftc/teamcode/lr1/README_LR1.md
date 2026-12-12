@@ -6,7 +6,7 @@ Code for the new robot **LR1** (event 5 Dec 2026). Design reference: BioBuzzBot2
 | Package | What is in it |
 |---|---|
 | `lr1.hw` | `LR1Config` (every config name, port, limit - the ONLY place names are spelled), `LR1Hardware` (the only class that calls `hardwareMap`; missing devices are allowed), `CsvLog` |
-| `lr1.logic` | pure Java, unit tested: `TurretMath` / `TurretGuard` (soft limits 10..350 deg, speed cap, encoder watchdog), `MotorGuard` (motor protection), `ShooterGuard`, `ShootInterlock`, `ShotTable`, `BlockerSequence`, `G407Counter`, `FlywheelController`, `CheckEvaluators` (PASS/FAIL rules), ... |
+| `lr1.logic` | pure Java, unit tested: `TurretMath` / `TurretGuard` (soft limits -90..+90 deg since 13 Dec, speed cap, encoder watchdog), `MotorGuard` (motor protection), `ShooterGuard`, `ShootInterlock`, `ShotTable`, `BlockerSequence`, `G407Counter`, `FlywheelController`, `CheckEvaluators` (PASS/FAIL rules), ... |
 | `lr1.subsystems` | `Turret` (limits + guard + manual zero), `Shooter` (software flywheel control + ready gate + guard, 4000 RPM cap), `ProtectedMotor` |
 | `lr1.test` | `LR1ComponentTest`, `LR1AutoCheck`, `LR1PinpointTest` and the shared `ComponentCheck` / `Checks` |
 | `lr1.bench` | bench OpModes from BENCH_TESTS.md (BL0, BL1, I6, S2, S-cal, servo PWM, wiring system check) |
@@ -14,6 +14,52 @@ Code for the new robot **LR1** (event 5 Dec 2026). Design reference: BioBuzzBot2
 | `lr1.auto` | `LR1 AUTO RED/BLUE (skeleton)` - **@Disabled for the 13 Dec event** (8 Dec bug bash: unguarded route); `LR1 PARK` / `LEAVE BALLS + PARK` RED/BLUE |
 | `lr1.teleop` | `LR1 TeleOp RED/BLUE` (competition TeleOp, below): pure `TeleOpLogic` (+ `ShotSolver`, `DriveMath`, `ShootControl`, `IntakeControl`, `ScoopControl`), `FieldConstants`, `TeleOpConfig`, `LocalizerProvider` / `FallbackLocalizer` / `PinpointOnlyLocalizer` |
 | `lr1.localization` | `LR1Localizer` interface (the fused Pinpoint + AprilTag localizer is built on branch lr1-loc) |
+
+## 13 Dec event: START with the INTAKE toward the HIVE, turret HOME = FRONT (coach, 11 Dec)
+
+**Start poses** (`localization/StartPoses`, `auto/ParkPlan`): the SAME tape marks as before, the robot turned 180 deg -
+the REAR bumper (launcher side) ON the wall, the INTAKE toward the HIVE. The Pinpoint tracking centre is now
+**7.99 in** off the wall (CAD rear -213.5 mm, tracking centre 10.5 mm behind the CAD origin; it was 9.86 in with the
+intake on the wall).
+
+| Start | Tape mark | RED pose (field centre frame) | INIT text |
+|---|---|---|---|
+| CELL WALL (= the AUDIENCE wall) - TeleOp START / HOLD A / pose reset, PARK AUTOs D-pad LEFT | audience wall, straight in front of our up CELL (x -12.7) | (-12.7, -62.51, +90 deg) | `CELL WALL tape mark on the AUDIENCE wall (in front of our up CELL): REAR bumper ON the wall, INTAKE toward the HIVE` |
+| ALLIANCE WALL - PARK AUTOs D-pad RIGHT | our alliance wall, midway between the FLOWER and the LOADING ZONE (y 0) | (-62.51, 0, 0 deg) | `ALLIANCE WALL tape mark on our alliance wall, midway between the FLOWER and the LOADING ZONE: REAR bumper ON the wall, INTAKE toward the HIVE` |
+
+BLUE = RED turned 180 deg about the field centre. The RED / BLUE TeleOp shows the CELL-WALL line at INIT ("Start: ...").
+MANUAL has no start pose / heading (robot-centric) - nothing changed there except the turret jog limits.
+
+**PARK / LEAVE BALLS AUTOs**: leg 0 drives straight **FORWARD** off the wall (CELL WALL 24 in - the rear then clears a
+LEAVE BALLS preload touching the front end of a robot side before it turns; ALLIANCE WALL straight on to the lane, 24.9
+in), then to `AutoField.LANE_X` turning to heading 0 (intake toward the field), along the lane, and straight BACK into
+the slot (rear 3 in off our alliance wall). No leg turns more than 90 deg (a 180 has no "short way" next to the
+partner). Unit tested: swept CAD footprint vs walls / HIVE frame / FLOWERs / a partner in the other slot, preloads,
+the 28 s cut after the longest wait (`ParkPlanTest`).
+
+**FLOWER AUTO ("LR1 AUTO COLLECT FLOWER + PARK") is UNCHANGED**: its own starts, park and INIT text
+(`FlowerPlan.start` / `park` / `startMark`, intake bumper ON the wall as before). Its turret also stays still on the
+mark - which is now the FRONT (see the LOAD RANGE question).
+
+**Turret** (`LR1Config`, `TurretMath`): signed degrees, 0 = shooter straight over the INTAKE, + = CCW (CHECK). The
+alignment mark is **0** (INIT HOLD X / START + HOLD Y zero there: turn the turret by hand until the shooter points over
+the intake). Range = `TURRET_CENTER_DEG` 0 +- `TURRET_HALF_RANGE_DEG` **90** = **-90..+90** (set the half-range to
+180 later - the one constant; every wanted direction is first put in the window [-180, 180), then clamped to the nearer
+limit). Slow zones 65..90 and -65..-90 (0.15 power, 90 deg/s), the outward speed cap ramps from 45 deg; guard LIMIT at
++-95; a seek from -60 to +60 goes through 0. Swing bench: D-pad L = -90, R = +90, A = 0. MANUAL jog: -85..+85.
+Camera fusion: `CameraGeometry` uses the same angle (0 = shooter forward) through cos / sin only - no change needed
+(unit tested at the new start, turret 0).
+
+**!! OPEN QUESTION - turret LOAD RANGE (`LR1Config.TURRET_LOAD_CENTER_DEG` 180 +- 90 = 90..270) !!** It is a PHYSICAL
+hand-off limit, not a code rule (BioBuzzBot2 `docs/DESIGN.md` "LOAD RANGE 90..270": near turret 0 the kicker sits on
+the backing side and pushes the ball against the last indexer Gecko 32 - both over-squeeze; the hand-off cradle was
+only modelled over 90..270; SOFTWARE_PLAN "Turret LOAD RANGE"; REVIEWS 6b). With HOME = FRONT +-90 the turret only
+touches it at its limits, so **as shipped the RED / BLUE TeleOp never feeds a ball into the turret: RB does not store
+and SHOOT ALL never opens** (INIT shows "!! TURRET LOAD RANGE 90..270 is outside the turret range -90..+90"). MANUAL
+has no LOAD RANGE gate (it feeds at any turret angle - at the front now), and the FLOWER AUTO stores with the turret on
+the mark (front). Coach: either bench-prove the hand-off at turret 0 / +-45 / +-90 (TEST_PLAN I8 with 70.5 / 71 / 73.5
+balls) and then set `TURRET_LOAD_CENTER_DEG = 0` (one line; every TeleOp flow test already runs that way: `FrontLoad`),
+or keep the turret home at the rear for loading.
 
 Shot table: ONE data class `lr1.logic.ShotTableData` (distance, RPM, time of flight, max moving-shot speed; may be
 regenerated by the simulation - format documented at its top). `LR1Config.SHOT_*`, AUTO and TeleOp all read it.
@@ -72,7 +118,7 @@ Configure exactly these names (Driver Station -> Configure Robot). Expansion Hub
 |---|---|---|---|
 | `fl` | Control Hub motor 0 | goBILDA 5202/3/4 series motor | 435 RPM, FORWARD (30 Nov robot test) |
 | `bl` | Control Hub motor 1 | goBILDA 5202/3/4 series motor | 435 RPM, FORWARD |
-| `turret` | Expansion Hub motor 2 | goBILDA 5202/3/4 series motor | 435 RPM, 2.75:1 turret kit, soft limits 10..350 deg (30 Nov: swapped with the indexer) |
+| `turret` | Expansion Hub motor 2 | goBILDA 5202/3/4 series motor | 435 RPM, 2.75:1 turret kit, soft limits -90..+90 deg, mark 0 = front (30 Nov: swapped with the indexer) |
 | `shooter` | Control Hub motor 3 | goBILDA 5202/3/4 series motor | 6000 RPM, belt 1:1 |
 | `fr` | Expansion Hub motor 0 | goBILDA 5202/3/4 series motor | 435 RPM, reversed in code |
 | `br` | Expansion Hub motor 1 | goBILDA 5202/3/4 series motor | 435 RPM, reversed in code |
@@ -105,7 +151,7 @@ Logs: `/sdcard/lr1/*.csv` -> `adb pull /sdcard/lr1`.
      below the limit. MotorProtection cuts the motor above 4 A (or a stall) -> FAIL.
    * Drive all directions: forward, back, left, right, turn CCW, turn CW; every wheel sign must match the mecanum mix.
      Asks "robot on blocks?" once.
-   * Turret: first turn it **by hand onto the alignment mark** and press **X** (zero = 180 deg). Then A swings it
+   * Turret: first turn it **by hand onto the alignment mark** and press **X** (zero = 0 deg = shooter over the intake, 13 Dec). Then A swings it
      mark -> +30 -> -30 -> mark at <= 0.15 power (>= 0.10 = `TURRET_MIN_POWER` outside the 2 deg deadband), always
      inside the soft limits. Each leg
      FAILS at once if the turret has not moved 5 deg toward the target after 0.5 s, travels more than the leg + 10 deg,
@@ -207,7 +253,7 @@ partner's slot B, it has no in-flight watchdog and only ~1 in of wall gap (BB07 
 Re-enable only after the route is replaced by `ParkPlan`'s lane legs and dry-run on an empty field.
 
 INIT: turn the turret onto the alignment mark, HOLD X 1 s (turret still; the zero then carries into the TeleOp). The
-start pose is `StartPoses` (CAD, VERIFY). AUTO only shoots when every interlock passes (screen
+start pose is `StartPoses` (13 Dec: rear on the audience wall, intake toward the HIVE; CAD, VERIFY). AUTO only shoots when every interlock passes (screen
 "Shooting: OK"): blocker, kicker, indexer, shooter and turret configured, turret zeroed, no turret / shooter / indexer
 fault. Otherwise it skips to PARK and shows why. A fault during the volley (turret guard, shooter guard, indexer
 JAM / stall - the stall rule watches powers >= 0.15, so the 0.19 / 0.20 indexer powers are covered) stops the feed,
@@ -244,22 +290,24 @@ The turret never moves; Pedro drives.
 
 INIT (gamepad 1): **A / B** = park slot (A = corner end of the LOADING ZONE, B = FLOWER end - the partner takes the
 other), **start spot: UNCONFIRMED at every INIT** (8 Dec bug bash BB05 #1 - a wrong start drives through the HIVE):
-**D-pad LEFT = CELL WALL** (tape mark in front of our up CELL, intake bumper on that wall, the TeleOp START pose),
-**D-pad RIGHT = ALLIANCE WALL** (tape mark midway between the FLOWER and the LOADING ZONE, intake bumper on our alliance
-wall); the screen shows the tape mark and the intake direction. An unconfirmed start NEVER drives (and does not set the
+**D-pad LEFT = CELL WALL** (tape mark on the audience wall in front of our up CELL, 13 Dec: REAR bumper on that wall,
+intake toward the HIVE, the TeleOp START pose), **D-pad RIGHT = ALLIANCE WALL** (tape mark midway between the FLOWER and
+the LOADING ZONE, REAR bumper on our alliance wall, intake toward the HIVE); the screen shows the tape mark and the
+intake direction. An unconfirmed start NEVER drives (and does not set the
 pose for the TeleOp). **D-pad up / down** = wait 0-20 s, **HOLD X 1 s** = turret zero on the mark (for the TeleOp).
 
-* PARK: waits (default 0 s), backs 12 in straight out from the wall (LEAVE), then parks.
+* PARK: waits (default 0 s), drives straight FORWARD off the wall (24 in; LEAVE), then parks.
 * LEAVE BALLS: preloads per G304.G - **all 4 on the floor, EACH ONE touching the robot, all fully on our alliance
-  side** (e.g. 2 along each side of the robot, out from the wall; none in front of the intake). It backs 12 in
-  straight out at once (never pushes them), waits (default 15 s, from the AUTO start) so the partner can collect them,
+  side** (e.g. 2 along each side of the robot, out from the wall; none in front of the intake). It drives straight
+  FORWARD off the wall at once (never pushes them), waits (default 15 s, from the AUTO start) so the partner can collect them,
   then parks. ALLIANCE-wall start + slot B: put the balls on the FLOWER side (slot B is on the LOADING ZONE side).
 
-Route: back-off -> `AutoField.LANE_X` (between the HIVE and a partner in the other slot, turning the short way to face
-our wall) -> along the lane -> straight into the slot, intake 3 in off the wall (LEAVE still counts). A 0.1 s
+Route (13 Dec): forward off the wall -> `AutoField.LANE_X` (between the HIVE and a partner in the other slot, turning
+90 deg the short way to heading 0) -> along the lane -> straight BACK into the slot, rear 3 in off the wall (LEAVE still
+counts). A 0.1 s
 localization loss stops the robot for the rest of AUTO. 8 Dec bug bash (BB05 #3/#4): a leg still driving after 6 s,
 or the robot more than 8 in off its leg's line (also checked before a leg starts / restarts after a localization
-dropout, and while it waits after the back-off), = FAULT: it stops and NEVER skips ahead to the next leg; the drive is
+dropout, and while it waits after leaving the wall), = FAULT: it stops and NEVER skips ahead to the next leg; the drive is
 cut at 28 s from PLAY on the AUTO's own clock wherever it is (the follower is not updated on / after that loop). The old pose is invalidated at INIT; only a NORMAL, healthy end
 (not an exception) marks the pose as set for the TeleOp (TeleOp INIT HOLD A then is refused - it would overwrite it). Log: `/sdcard/lr1/park_*.csv`. VERIFY on the field: both start poses on the tape, the slot rows.
 
@@ -558,7 +606,7 @@ MANUAL details (11 Dec: HOLD-TO-SHOOT, as the "LR1 Shoot Test (web)" ShootRig th
   no longer uses CLOSING.
 
 Turret by hand: 0.25 power. 8 Dec bug bash (BB03 #2/#5, BB04 #1): with a turret zero CARRIED from AUTO / an earlier
-OpMode (`TurretZeroMemory`, encoder unchanged) the limits are ABSOLUTE - the soft limits 10..350 deg with a 5 deg margin
+OpMode (`TurretZeroMemory`, encoder unchanged) the limits are ABSOLUTE - the soft limits -90..+90 deg with a 5 deg margin (-85..+85)
 (`TurretMath`) - and the zero is kept up to date for the next OpMode; with no carried zero only +-120 deg from where it
 was at INIT (moving it then cancels any zero). Encoder watchdog: powered 0.3 s with < 3 deg of motion = "TURRET
 ENCODER?" trip (check E-TUR; Y clears the trip but the jog stays OFF for the rest of the OpMode and the carried
@@ -638,7 +686,7 @@ zeroed, no pose (HOLD B 1.5 s on the start mark)", "B -> AIM OFF, flywheel off, 
 
 **Blocker gates** (review round 1): it opens only in aim mode with no interlock (devices, turret zeroed, no fault,
 pose healthy, scoop not swinging) AND the turret aimed (AimGate 2 deg / 0.2 s) AND the CELL inside the turret range
-(10..350) AND the turret inside the LOAD RANGE 90..270 (else RB could not feed) AND the flywheel ready for the CURRENT
+(-90..+90) AND the turret inside the LOAD RANGE (shipped 90..270 - unreachable since 13 Dec, see the open question) AND the flywheel ready for the CURRENT
 target with THIS loop's reading in the band and a settled dip baseline - all of it for 0.15 s in a row - AND robot speed <= 17.7 in/s, turn rate <= 60
 deg/s, <= 35 deg off the CELL axis, distance >= 36 in (closer: the ball still rises). Beyond 78 in = warning only
 (clamped RPM). Each failing gate has its own screen line (TOO FAST / TURNING / off the CELL axis / TOO CLOSE /
@@ -893,10 +941,10 @@ is one (also with an unhealthy pose), else 0.5 s of idle sticks.
 Behaviour (turret limits, shot geometry, flywheel, safety: both maps; shoot sequence, intake / pack check, CELL / trim:
 the old map only):
 
-* **Turret auto-aims at the target CELL all the time** (soft limits 10..350, slow zone, guard, no move before the
-  zero). Target in the 20 deg dead zone around forward = "TARGET OUT OF TURRET RANGE" + rumble (again every 1 s
+* **Turret auto-aims at the target CELL all the time** (soft limits -90..+90, slow zone, guard, no move before the
+  zero). Target behind the robot (outside -90..+90) = "TARGET OUT OF TURRET RANGE" + rumble (again every 1 s
   while SHOOT is held); the turret waits at the soft limit on its own side; nothing feeds. While a pack check / intake
-  load runs the aim is clamped into the LOAD RANGE (95..265) - shown as "turret held in the LOAD RANGE - NOT on the
+  load runs the aim is clamped into the LOAD RANGE (5 deg inside it; 13 Dec: the soft limit nearest to it) - shown as "turret held in the LOAD RANGE - NOT on the
   HIVE"; the rollers never pull in while the turret is outside the LOAD RANGE.
 * **Shot geometry** (`ShotSolver`): from the TURRET AXIS (31.5 mm behind the tracking centre) at the predicted RELEASE
   pose (+0.1 s); table distance = axis distance - 42 mm (ShotTableData's definition); virtual goal
@@ -935,7 +983,7 @@ the old map only):
 
 TeleOp VERIFY on the robot / field:
 
-* `FieldConstants` / `StartPoses`: CELL openings (old robot's logs), start mark (CAD 9.86 in), driver "forward" per
+* `FieldConstants` / `StartPoses`: CELL openings (old robot's logs), start mark (13 Dec: rear on the wall, CAD 7.99 in), driver "forward" per
   alliance, Pedro = field centre + 72.
 * `ShotTableData` (sim): RPM, time of flight, moving-shot limit; `TeleOpConfig`: release lead 0.1 s, turret axis
   offset, turret kP / kV, pack check (2.93 ticks/mm, 3.6 pitches nip -> kicker, stall 20 t/s for 0.10 s, empty after
@@ -1017,14 +1065,14 @@ and `lr1.teleop`; `SimMatchTest` is a fast software sim of the TeleOp from intak
 
 * `LR1 Roller Calibrate` on the real rollers (EMPTY): free current / speed inside the anchors (`rollerFreeAmpsMax`
   0.9 A, `rollerFreeSpeedMinFrac` 0.6), a measured spin-up, the velocity sign; the 0.06 s startup allowance.
-* `TURRET_MIN_POWER` 0.10 starts the turret from rest everywhere in its range, including near 10 / 350 deg where the
+* `TURRET_MIN_POWER` 0.10 starts the turret from rest everywhere in its range, including near -90 / +90 deg where the
   harness pulls and with a cold gearbox (else the watchdog latches TURRET ENC - pit only, and it ends turret use until
   a re-zero; raise it, keeping it < 0.15). Seek deadband 1.5 deg: check it does not hunt. TEST_PLAN T4: overshoot at
   the soft limits with the speed cap (power 0 above the cap).
 * ENCODER fault on purpose (bench: unplug E-TUR, drive the turret): the next OpMode must show NOT ZEROED and
   START + HOLD Y must accept the re-zero (round 2 N1).
-* First TeleOp aim test: a CELL well off 180 deg (e.g. 120 and 240 deg) - catches a wrong `TURRET_SIGN` / motor
-  direction, which AUTO (aims at ~180 deg) cannot.
+* First TeleOp aim test: a CELL well off 0 deg (e.g. -60 and +60 deg) - catches a wrong `TURRET_SIGN` / motor
+  direction, which the start (CELL at ~0 deg) cannot.
 * Indexer stall rule at 0.15: no false JAM during back-off / feeding (MotorGuard, 20 ticks/s for 0.3 s). Back-off
   time with 4 balls (timeout 0.5 s).
 * Shooter guard: no false trip on a cold spin-up (0.5 s / 1.5 s start-up allowances, 8 A current limit). The fault

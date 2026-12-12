@@ -459,3 +459,69 @@ write, so a slow release loop gave only about 20 ms of real coast.
   (`theBackOffIsTheSmallestClearOnePlusMargin`). One leg from there straight to the station: the ALLIANCE-wall
   slide and the CELL-wall detour via the old station are no longer needed (the diagonal clears the HIVE from 6 in).
   Model: approach ~0.8 s shorter from the CELL WALL (3.6 -> 2.8 s), ~1.1 s from the ALLIANCE WALL (2.9 -> 1.8 s).
+
+## 13. 11 Dec evening: START with the INTAKE toward the HIVE, turret HOME = FRONT (coach, for 13 Dec)
+
+Commits (branch `event-13dec`): `1998493` generic turret model (centre +- half-range, LOAD range as centre + half,
+behaviour unchanged), `4eddc48` HOME = FRONT +-90 and the twisted starts (FLOWER AUTO untouched), `39ebc46` tests,
+`e56ffca` TeleOp INIT lines, then this README / report commit. Tests: **934 run, 0 failures, 0 errors**
+(`.\gradlew.bat -q :TeamCode:testDebugUnitTest assembleDebug`, counted from the XML; `TeamCode-debug.apk` built).
+
+### !! OPEN QUESTION FOR THE COACH: the turret LOAD RANGE is PHYSICAL !!
+
+`LR1Config.TURRET_LOAD_CENTER_DEG` 180 +- 90 = **90..270 is a hand-off geometry limit, not a code rule**:
+BioBuzzBot2 `docs/DESIGN.md` ("LOAD RANGE 90..270 deg: near turret 0 the kicker sits on the backing side and pushes the
+ball against the last Gecko 32 (both over-squeeze)"; the v16.1 hand-off cradle was only modelled over 90..270),
+SOFTWARE_PLAN "Turret LOAD RANGE (v3)", REVIEWS 6b, QUESTIONS 13. So it was **NOT moved**. Consequences with HOME =
+FRONT +-90 (the turret only touches 90..270 at its +-90 limits, and the seek stops 1.5 deg short):
+
+- **RED / BLUE TeleOp: RB never stores and SHOOT ALL never opens the blocker** (the warnings say "turret outside
+  90..270"; INIT shows "!! TURRET LOAD RANGE 90..270 is outside the turret range -90..+90"). Intake (rollers) works.
+- **MANUAL has no LOAD-RANGE gate**: it stores / feeds at any turret angle - now at the front, inside the over-squeeze
+  zone the design forbids.
+- **FLOWER AUTO** (unchanged code) stores into the locked gate with the turret on the mark - now the FRONT.
+
+Decide one of: (a) bench-prove the hand-off at turret 0 / +-45 / +-90 (TEST_PLAN I8: 70.5 / 71 / 73.5 balls pushed
+through the last Gecko 32, kicker tyre checked) and then set `TURRET_LOAD_CENTER_DEG = 0` - one line; every TeleOp flow
+test already runs with that (`FrontLoad`) and passes; or (b) keep loading at the rear (home back at 180, or
+`TURRET_HALF_RANGE_DEG = 180` once the wiring allows it, so the turret can swing to the rear to load).
+
+### Start poses (decided: same tape marks, turned 180 deg)
+
+The "audience wall" start IS the existing CELL WALL mark (the audience wall in front of our up CELL); the ALLIANCE WALL
+mark stays too. REAR bumper on the wall, intake toward the HIVE; tracking centre 7.99 in off the wall (CAD rear
+-213.5 mm + 10.5 mm; was 9.86 in with the intake on the wall).
+
+- CELL WALL RED (-12.7, -62.51, +90 deg); INIT text: **"CELL WALL tape mark on the AUDIENCE wall (in front of our up
+  CELL): REAR bumper ON the wall, INTAKE toward the HIVE"** (TeleOp RED / BLUE INIT "Start: ...", PARK AUTOs D-pad LEFT).
+- ALLIANCE WALL RED (-62.51, 0, 0 deg); INIT text: **"ALLIANCE WALL tape mark on our alliance wall, midway between the
+  FLOWER and the LOADING ZONE: REAR bumper ON the wall, INTAKE toward the HIVE"** (PARK AUTOs D-pad RIGHT).
+- PARK / LEAVE BALLS: leg 0 = straight FORWARD (CELL WALL 24 in so the rear clears a side preload before the turn -
+  12 in hit one in the footprint test; ALLIANCE WALL 24.9 in straight to the lane), then the lane at heading 0 and
+  straight BACK into the slot, rear 3 in off the wall. No leg turns > 90 deg (the ALLIANCE start would otherwise need a
+  180 next to the partner). The park heading changed too (intake toward the field, no longer toward the wall).
+  Checked: swept CAD footprint vs walls / HIVE / FLOWERs, a partner in the other slot (>= 1 in), the preloads, the 28 s
+  cut with the 20 s maximum wait.
+- FLOWER AUTO: own `FlowerPlan.start / park / startMark / LEAVE_BALLS_SETUP` = exactly the old values; its tests only
+  call `FlowerPlan.start / park` instead of `ParkPlan.start / park` (assertions unchanged).
+- `LR1 AUTO (skeleton)` is still @Disabled; it just follows `StartPoses`.
+
+### Turret model
+
+Signed degrees, 0 = shooter over the intake = the alignment mark, + = CCW (CHECK); `TURRET_CENTER_DEG` 0 +-
+`TURRET_HALF_RANGE_DEG` 90 (the one constant for +-180 later). `toRange` puts any direction in [-180, 180),
+`legalTarget` clamps to the nearer limit; slow zones +-65..90, speed-cap ramp from +-45, guard LIMIT past +-95, seek
+across 0, `TurretZeroMemory` unchanged (ticks; negative side tested), swing bench -90 / 0 / +90, MANUAL jog -85..+85,
+auto-aim / AUTO aim from the new starts = turret ~0 (ALLIANCE WALL ~-19), table distance 45.1 in (the turret axis is
+now on the wall side of the tracking centre: was 40.8). Camera fusion: `CameraGeometry` already uses 0 = shooter
+forward via cos / sin - no change (tested at the new start).
+
+### Check on the robot
+
+1. Alignment mark: on the mark the shooter must point straight over the intake (X zero there). Turn +30 by D-pad /
+   bench: CCW from above = + (else `TURRET_SIGN` and the motor direction).
+2. Swing bench "LR1 Turret Swing 90": -90, +90, 0 - the cable must not pull at +-90 (current < 2 A).
+3. Start marks: the robot square on each mark, rear bumper touching; compare the pose with a camera fix
+   (LR1 Localization + AprilTag Test, CELL straight ahead).
+4. PARK and LEAVE BALLS from both marks, both slots, on an empty field; LEAVE BALLS with 4 balls touching the sides.
+5. The LOAD RANGE question above - before any RB / SHOOT ALL / MANUAL / FLOWER test with balls.

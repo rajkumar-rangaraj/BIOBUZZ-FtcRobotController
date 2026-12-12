@@ -41,15 +41,15 @@ TeleOp wraps it in `FallbackLocalizer` (lr1.teleop): a constructor or run-time e
    (+- 2 in), no raw XY jump > 90 in/s x dt + 4 in (latched until reset / snap) and no heading jump (latched until a
    reset). A vision exception at run time closes the camera: Pinpoint only. `close()` in finally, never throws.
 
-`StartPoses`: RED (59.3, 11.36, -90 deg), BLUE (84.7, 132.64, +90 deg) = CELL-wall start, tracking centre 9.86 in off
-the audience wall (CAD) - the ONE start-pose source (AUTO, TeleOp, `resetToStart`). VERIFY with a tape measure.
+`StartPoses`: RED (59.3, 9.49, +90 deg), BLUE (84.7, 134.51, -90 deg) = CELL-wall start (13 Dec: REAR bumper on the
+audience wall, intake toward the HIVE), tracking centre 7.99 in off the wall (CAD) - the ONE start-pose source (AUTO, TeleOp, `resetToStart`). VERIFY with a tape measure.
 `PoseSession`: the TeleOp trusts the pose only after the start mark was confirmed (INIT A / L3 + R3) or a healthy AUTO end.
 
 ## On the robot (LR1 Localization + AprilTag Test, group LR1 Test)
 
 - [ ] Turret on the mark, X; robot on the start mark, Y: pose = start pose.
-- [ ] CELL straight behind (turret 180): bearing ~0, height ~51 in, residual < 2 in. Wrong side -> `CAM_ROLL_DEG = -90`.
-- [ ] Turret 150 / 210 / 10 / 350 at the same spot: the tag pose must not move (> 2 in = `TURRET_SIGN`, lens offset).
+- [ ] CELL straight ahead (turret 0 = the mark, 13 Dec): bearing ~0 (lens 4.35 in left of the shot line: a few deg), height ~51 in, residual < 2 in. Wrong side -> `CAM_ROLL_DEG = -90`.
+- [ ] Turret -30 / -15 / +15 / +30 at the same spot (CELL still in view): the tag pose must not move (> 2 in = `TURRET_SIGN`, lens offset).
 - [ ] Camera fps and loop ms with / without the camera; exposure readable under the venue lights.
 - [ ] Velocity frame: no tag in view, push sideways at a fixed heading (twice, headings 90 deg apart): "Pinpoint vel"
       says FIELD frame OK (getVelX/Y = d(pos)/dt, `locvel_*.csv`) - else `vxInPerS` must be rotated by the heading.
