@@ -231,6 +231,100 @@ public class AutoPlannerTest {
         assertTrue("BACK TURN: measured 1.46 s, model " + back, back >= 1.4 && back <= 2.0);
     }
 
+    // ---- 14-15 Nov logs: 35 full CELL-wall runs (pre-loads + GARDEN + park), 33 of them to slot B ----
+    private static final double LOG_FIRE_DONE_MED = 8.19, LOG_FIRE_DONE_P90 = 9.63;
+    private static final double LOG_GARDEN_MED = 6.09, LOG_GARDEN_P90 = 6.78;     // FIRE done -> sweep at the wall
+    private static final double LOG_PARK_B_MED = 5.02, LOG_PARK_B_P90 = 5.25;     // corner -> PARKED B
+    private static final double LOG_BACK_TURN = 1.46;                             // 9 Nov, at 0.60 (now 0.75)
+    private static final double LOG_GARDEN_TURN = 1.10;                           // the same 18 in + 90 deg at 0.60
+    private static final double LOG_AIM_SETTLE_FIRST = 1.9;                       // aim (CELL in view) + settle + pocket 1
+
+    /** The planner's time model must never be faster than the robot was (it sets the park start). */
+    @Test
+    public void timeModelIsSlowerThanThe14NovLogs() {
+        Pose corner = AutoPlanner.gardenCorner();
+        double park = AutoPlanner.estimateSec(corner, AutoPlanner.park(corner, Slot.B));
+        assertTrue("park B: logged median 5.02 / p90 5.25 s, model " + park,
+                park >= LOG_PARK_B_P90 && park <= 1.3 * LOG_PARK_B_MED);
+        double garden = AutoPlanner.estimateSec(SHOT, AutoPlanner.toGarden());
+        assertTrue("GARDEN: logged median 6.09 / p90 6.78 s, model " + garden,
+                garden >= LOG_GARDEN_P90 && garden <= 1.35 * LOG_GARDEN_MED);
+        List<AutoPlanner.Leg> back = AutoPlanner.gardenToShot();
+        assertTrue("BACK TURN (logged 1.46 s at a lower speed)", AutoPlanner.legSec(corner, back.get(0)) >= LOG_BACK_TURN);
+        assertTrue("return to the shot spot (logged 1.10 s at 0.60 the other way)",
+                AutoPlanner.legSec(GARDEN_TURN, back.get(1)) >= LOG_GARDEN_TURN);
+    }
+
+    /**
+     * GARDEN volley plan on the logged times: at the median it goes back and has time to fire; on a late run it is
+     * skipped at the corner. Either way the park (logged p90) ends by MATCH_SEC - PARK_MARGIN_SEC.
+     */
+    @Test
+    public void gardenVolleyTimelineOnTheLoggedTimes() {
+        for (Slot slot : Slot.values()) {
+            Pose corner = AutoPlanner.gardenCorner();
+            double sweepEnd = LOG_FIRE_DONE_MED + LOG_GARDEN_MED;
+            double wiggleEnd = AutoPlanner.stretchWiggleEndSec(sweepEnd, corner, slot, 24);
+            double parkStart = AutoPlanner.parkStartSec(SHOT, slot, 24);
+            double parkSec = slot == Slot.B ? LOG_PARK_B_P90 : 10.3;      // slot A: 9.5-10.2 s logged
+            if (slot == Slot.A) {
+                assertTrue("slot A: the GARDEN volley never fits (longer park), default plan instead",
+                        Double.isNaN(wiggleEnd));
+                continue;
+            }
+            assertFalse("median run: the GARDEN volley fits", Double.isNaN(wiggleEnd));
+            assertTrue(wiggleEnd >= sweepEnd && wiggleEnd - sweepEnd <= AutoPlanner.STRETCH_DWELL_SEC + 1e-9);
+            assertTrue("the op mode's check after the dwell agrees",
+                    AutoPlanner.fits(wiggleEnd, corner, AutoPlanner.gardenToShot(), AutoPlanner.STRETCH_MIN_FIRE_SEC, slot,
+                            24));
+            double back = LOG_BACK_TURN + LOG_GARDEN_TURN + 0.4;              // logged legs, slower speeds
+            double feedFrom = wiggleEnd + back + LOG_AIM_SETTLE_FIRST;
+            assertTrue("feed time before the park start: " + (parkStart - feedFrom), parkStart - feedFrom >= 1.5);
+            assertTrue("parked by " + (parkStart + parkSec), parkStart + parkSec
+                    <= AutoPlanner.MATCH_SEC - AutoPlanner.PARK_MARGIN_SEC + 1e-9);
+            double late = LOG_FIRE_DONE_P90 + LOG_GARDEN_P90;
+            assertTrue("p90 run (" + late + " s): skipped at the corner",
+                    Double.isNaN(AutoPlanner.stretchWiggleEndSec(late, corner, slot, 24)));
+        }
+    }
+
+    /** Parking always wins: late at the corner = no GARDEN volley; the dwell shrinks to what still fits. */
+    @Test
+    public void gardenVolleySkippedOrShortenedWhenLate() {
+        Pose corner = AutoPlanner.gardenCorner();
+        double by = AutoPlanner.stretchReturnBySec(corner, Slot.B, 24);
+        assertEquals("early: the full stretch dwell", 10 + AutoPlanner.STRETCH_DWELL_SEC,
+                AutoPlanner.stretchWiggleEndSec(10, corner, Slot.B, 24), 1e-9);
+        double nearly = by - 0.5;
+        assertEquals("near the limit: shortened", by - AutoPlanner.STRETCH_CUSHION_SEC,
+                AutoPlanner.stretchWiggleEndSec(nearly, corner, Slot.B, 24), 1e-9);
+        assertEquals("at the limit: no dwell, straight back", by - 0.1,
+                AutoPlanner.stretchWiggleEndSec(by - 0.1, corner, Slot.B, 24), 1e-9);
+        assertTrue(Double.isNaN(AutoPlanner.stretchWiggleEndSec(by + 0.01, corner, Slot.B, 24)));
+        assertTrue(AutoPlanner.fits(by, corner, AutoPlanner.gardenToShot(), AutoPlanner.STRETCH_MIN_FIRE_SEC, Slot.B, 24));
+        assertFalse(AutoPlanner.fits(by + 0.01, corner, AutoPlanner.gardenToShot(), AutoPlanner.STRETCH_MIN_FIRE_SEC,
+                Slot.B, 24));
+        assertTrue("an earlier park-by moves it earlier", AutoPlanner.stretchReturnBySec(corner, Slot.B, 18) < by);
+        assertTrue("the park from the shot spot still ends in time",
+                AutoPlanner.parkStartSec(SHOT, Slot.B, 24) + AutoPlanner.estimateSec(SHOT, AutoPlanner.park(SHOT, Slot.B))
+                        <= AutoPlanner.MATCH_SEC - AutoPlanner.PARK_MARGIN_SEC + 1e-9);
+    }
+
+    /** The return legs: clear of the HIVE / FLOWERs / BLUE side, faster than before but slower than the park lane. */
+    @Test
+    public void gardenVolleyReturnIsClearAndModeratelyFaster() {
+        List<AutoPlanner.Leg> back = AutoPlanner.gardenToShot();
+        for (Pose from : samples(AutoPlanner.gardenCorner(), AutoPlanner.gardenWiggle(AutoPlanner.gardenCorner()))) {
+            assertNull(AutoPlanner.routeProblem(from, back, null));
+            assertNull("park after the volley", AutoPlanner.routeProblem(SHOT, AutoPlanner.park(SHOT, Slot.B), Slot.A));
+        }
+        assertEquals(AutoPlanner.Action.INTAKE, back.get(0).action);
+        assertEquals(SHOT.x, AutoPlanner.end(GARDEN_TURN, back).x, 1e-9);
+        assertEquals(SHOT.y, AutoPlanner.end(GARDEN_TURN, back).y, 1e-9);
+        assertTrue(back.get(0).speed <= 0.8 && back.get(1).speed <= 0.5 && back.get(1).speed > AutoPlanner.SPEED_SHOT);
+        assertTrue("the sweep stays slow (it collects)", AutoPlanner.SPEED_SWEEP <= 0.15);
+    }
+
     /** Slot A: the robot passes slot B slowly, where the partner may already be parked. */
     @Test
     public void slotAPassesSlotBSlowly() {

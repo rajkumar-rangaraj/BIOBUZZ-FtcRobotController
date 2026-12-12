@@ -32,7 +32,9 @@ import java.util.List;
  *   1. SHOT     drive to the straight-on spot in front of our up CELL, camera aim, fire the 4 pre-loads
  *   2. GARDEN   only when the pre-loads are gone (G407: max 4 balls): sweep our 4 GARDEN POLLEN with the intake, then
  *               2 in back and forth at the corner while the intake keeps running
- *   3. STRETCH  back to the spot, fire the GARDEN POLLEN (only if the camera sees the CELL in front still UP)
+ *   3. STRETCH  (INIT Circle/B, off by default = the proven plan) GARDEN VOLLEY: at most 1.5 s at the GARDEN corner
+ *               (AutoPlanner.stretchWiggleEndSec), back to the spot, fire the GARDEN POLLEN (only if the camera sees the
+ *               CELL in front still UP), cut at the park start. Too late at the corner: the default plan goes on.
  *   4. PARK     in LOADING ZONE slot A (corner end) or B (middle end), intake 2 in off the wall: LEAVE 3 + PARK 5
  *
  * PARK ALWAYS WINS: every step is cut short at the park start (the INIT "park by" time, earlier when the drive to the
@@ -43,7 +45,7 @@ import java.util.List;
  * pose lost before the robot left the start: FALLBACK on the wheel encoders and the camera. S1: back off to the shot
  * spot, camera aim, fire the pre-loads (G417 check), back off for LEAVE. S2: LEAVE only.
  *
- * INIT (gamepad 1): D-pad L/R = start, Square/X = slot A/B, Cross/A = shoot, Triangle/Y = GARDEN, Circle/B = stretch,
+ * INIT (gamepad 1): D-pad L/R = start, Square/X = slot A/B, Cross/A = shoot, Triangle/Y = GARDEN, Circle/B = GARDEN volley plan,
  *                   D-pad U/D = start delay, LB/RB = park-by time.
  * Log: /sdcard/BioBuzzLogs/pedroauto_*.csv
  */
@@ -68,8 +70,6 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
     static final double GARDEN_MIN_DWELL_SEC = 1.0;
     /** One move of the GARDEN back-and-forth ends after this long even when it can't finish (POLLEN or the wall). */
     static final double GARDEN_WIGGLE_MOVE_SEC = 1.0;
-    /** Stretch only when at least this much time is left for aim + settle + a few pockets at the spot. */
-    static final double STRETCH_MIN_FIRE_SEC = 4.0;
     /**
      * A volley's feed ends after this long (or at the park start). The pre-loads must prove the windmill empty for the
      * GARDEN (G407): 4 balls counted, or AUTO_FEED_POCKETS pockets. The 4th ball often makes no flywheel dip, so it takes
@@ -281,15 +281,29 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
             return;
         }
         boolean collected = false;
+        boolean stretchOn = stretch && vision != null;          // the GARDEN volley plan (G417 needs the camera) ...
         if (garden && preloadsGone
                 && AutoPlanner.fits(now(), redHere(), AutoPlanner.toGarden(), GARDEN_MIN_DWELL_SEC, slot, parkBySec)) {
-            if (!stretch) {
+            if (!stretchOn) {
                 robot.setLauncherVelocity(0);
             }
             step = "GARDEN";
             collected = drive(AutoPlanner.toGarden(), false);
             if (collected) {
-                gardenWiggle(Math.min(now() + GARDEN_DWELL_SEC, parkStart()));
+                double wiggleEnd = Math.min(now() + GARDEN_DWELL_SEC, parkStart());
+                if (stretchOn) {
+                    double s = AutoPlanner.stretchWiggleEndSec(now(), redHere(), slot, parkBySec);
+                    if (Double.isNaN(s)) {
+                        stretchOn = false;
+                        robot.setLauncherVelocity(0);
+                        log.row(now(), "EVENT", String.format("STRETCH skipped: GARDEN sweep done at %.1f s, past %.1f s"
+                                + " (the GARDEN volley would not fit before the park): corner dwell + park as the"
+                                + " default plan", now(), AutoPlanner.stretchReturnBySec(redHere(), slot, parkBySec)));
+                    } else {
+                        wiggleEnd = Math.min(s, parkStart());
+                    }
+                }
+                gardenWiggle(wiggleEnd);
             }
             robot.setIntake(0);
         } else if (garden) {
@@ -299,11 +313,16 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
             afterPoseLost();
             return;
         }
-        if (stretch && collected
-                && AutoPlanner.fits(now(), redHere(), AutoPlanner.gardenToShot(), STRETCH_MIN_FIRE_SEC, slot, parkBySec)) {
-            step = "BACK TO SHOT";
-            if (drive(AutoPlanner.gardenToShot(), false)) {
-                volley(false);
+        if (stretchOn && collected) {
+            if (AutoPlanner.fits(now(), redHere(), AutoPlanner.gardenToShot(), AutoPlanner.STRETCH_MIN_FIRE_SEC, slot,
+                    parkBySec)) {
+                step = "BACK TO SHOT";
+                if (drive(AutoPlanner.gardenToShot(), false)) {
+                    volley(false);
+                }
+            } else {
+                log.row(now(), "EVENT", String.format("STRETCH skipped at %.1f s: back + %.1f s at the shot spot would"
+                        + " not fit before the park", now(), AutoPlanner.STRETCH_MIN_FIRE_SEC));
             }
         }
         robot.setLauncherVelocity(0);
@@ -607,6 +626,11 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
             loopTick();
         }
         ShotFeeder feeder = ShotFeeder.fromSettings(settings);
+        if (!preloads) {
+            // GARDEN volley: TeleOp's no-pause-after-an-empty-pocket (match-proven there); it holds 0-4 POLLEN, so many
+            // pockets are empty. The pre-load volley keeps the plain pause it was proven with.
+            feeder.skipEmptyPockets(SHOT_SKIP_EMPTY_PAUSE, settings.feedEmptyWaitSec);
+        }
         BallCounter counter = BallCounter.forAuto();
         robot.setIntake(FEED_INTAKE_BOOST);
         double feedEnd = now() + VOLLEY_FEED_SEC;
@@ -1255,7 +1279,8 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
         telemetry.addLine(">> Tell your partner: we park in slot " + slot + ", they take slot " + slot.other());
         telemetry.addData("Shoot pre-loads (Cross/A)", shoot ? String.format("ON (%.0f t/s)", launchTps) : "OFF");
         telemetry.addData("GARDEN POLLEN (Triangle/Y)", !garden ? "OFF" : shoot ? "ON" : "ON but needs shooting (G407)");
-        telemetry.addData("Stretch: shoot again (Circle/B)", stretch ? "ON" : "OFF");
+        telemetry.addData("Plan (Circle/B)", stretch ? "GARDEN VOLLEY: pre-loads, GARDEN, back + shoot the POLLEN, park"
+                : "DEFAULT: pre-loads, GARDEN (POLLEN kept for TeleOp), park");
         telemetry.addData("Start delay (D-pad U/D)", "%d s", delaySec);
         telemetry.addData("Park by (LB/RB)", "%d s at the latest", parkBySec);
 
@@ -1269,14 +1294,28 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
         if (shoot && garden && AutoPlanner.fits(t, at, AutoPlanner.toGarden(), GARDEN_MIN_DWELL_SEC, slot, parkBySec)) {
             t += AutoPlanner.estimateSec(at, AutoPlanner.toGarden());
             at = AutoPlanner.end(at, AutoPlanner.toGarden());
-            t = Math.min(t + GARDEN_DWELL_SEC, AutoPlanner.parkStartSec(at, slot, parkBySec));
-            telemetry.addData("Plan", "GARDEN done ~%.0f s (intake on, %.0f in back and forth at the corner until then)",
-                    t, AutoField.GARDEN_WIGGLE_IN);
+            double wiggleEnd = stretch ? AutoPlanner.stretchWiggleEndSec(t, at, slot, parkBySec) : Double.NaN;
+            if (!Double.isNaN(wiggleEnd)) {
+                telemetry.addData("Plan", "GARDEN done ~%.0f s (%.1f s at the corner)", wiggleEnd, wiggleEnd - t);
+                t = wiggleEnd + AutoPlanner.estimateSec(at, AutoPlanner.gardenToShot());
+                at = AutoField.SHOT;
+                telemetry.addData("Plan", "back at the shot spot ~%.0f s, GARDEN volley until %.0f s (needs the CELL"
+                        + " in front UP)", t, AutoPlanner.parkStartSec(at, slot, parkBySec));
+                t = AutoPlanner.parkStartSec(at, slot, parkBySec);
+            } else {
+                t = Math.min(t + GARDEN_DWELL_SEC, AutoPlanner.parkStartSec(at, slot, parkBySec));
+                telemetry.addData("Plan", "GARDEN done ~%.0f s (intake on, %.0f in back and forth at the corner until then)%s",
+                        t, AutoField.GARDEN_WIGGLE_IN, stretch ? "; GARDEN volley does NOT fit (start delay / park by?)"
+                                : "");
+            }
         }
         double parkAt = Math.max(t, Math.min(AutoPlanner.parkStartSec(at, slot, parkBySec), parkBySec));
         telemetry.addData("Plan", "PARK %s starts by %.0f s, takes ~%.0f s", slot,
                 AutoPlanner.parkStartSec(at, slot, parkBySec), AutoPlanner.estimateSec(at, AutoPlanner.park(at, slot)));
         String route = AutoPlanner.routeProblem(s, AutoPlanner.toShot(start), null);
+        if (route == null && stretch) {
+            route = AutoPlanner.routeProblem(AutoPlanner.gardenCorner(), AutoPlanner.gardenToShot(), null);
+        }
         if (route == null) {
             route = AutoPlanner.routeProblem(at, AutoPlanner.park(at, slot), slot.other());
         }
@@ -1294,7 +1333,7 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
         telemetry.addData("Battery", "%.1f V%s", volts, volts < LOW_BATTERY_V ? "  LOW" : "");
         telemetry.addData("Feed (from Tune)", "power %.2f, pause %.2f s", settings.feedPower, settings.feedPauseSec);
         if (vision == null) {
-            telemetry.addData("Camera", "NOT FOUND: %s (fires pre-loads unaimed, no stretch)", visionError);
+            telemetry.addData("Camera", "NOT FOUND: %s (fires pre-loads unaimed, no GARDEN volley)", visionError);
         } else if (start != Start.CELL_WALL) {
             telemetry.addData("Camera", "OK (the CELL in front is checked at the shot spot)");
         } else if (initCell == null) {

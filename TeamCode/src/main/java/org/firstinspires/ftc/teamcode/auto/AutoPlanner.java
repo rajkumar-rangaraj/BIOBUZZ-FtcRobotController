@@ -48,6 +48,14 @@ public final class AutoPlanner {
     /** Back and forth at the GARDEN corner (GARDEN_WIGGLE_IN), intake on. */
     public static final double SPEED_WIGGLE = 0.25;
     public static final double SPEED_PARK = 0.70;
+    /**
+     * GARDEN volley plan (INIT Circle/B, off by default) only: the drive back from the GARDEN corner. The default plan
+     * never uses these, so its proven speeds stay as they were. BACK TURN crosses open floor on our side (no partner
+     * there, the HIVE frame 15+ in away in y): 0.75 instead of SPEED_TRANSIT 0.60. The leg into the shot spot ends 2 in
+     * off the audience wall, so it is raised only to 0.45 (SPEED_SHOT 0.30 is for the 2 in from the start).
+     */
+    public static final double SPEED_RETURN = 0.75;
+    public static final double SPEED_SHOT_RETURN = 0.45;
     /** Slot A only: speed while passing beside slot B, where the partner may already be parked. */
     public static final double SPEED_PASS = 0.30;
     /** The slow pass starts/ends this far before/after our robot is level with a robot in slot B. */
@@ -164,9 +172,48 @@ public final class AutoPlanner {
     /** End of the GARDEN sweep back to the shot spot (stretch); the intake keeps pulling the POLLEN in on the way. */
     public static List<Leg> gardenToShot() {
         return Arrays.asList(
-                new Leg("BACK TURN", GARDEN_TURN, SPEED_TRANSIT, Action.INTAKE),
-                new Leg("SHOT SPOT", SHOT, SPEED_SHOT, Action.DRIVE));
+                new Leg("BACK TURN", GARDEN_TURN, SPEED_RETURN, Action.INTAKE),
+                new Leg("SHOT SPOT", SHOT, SPEED_SHOT_RETURN, Action.DRIVE));
     }
+
+    // ---------------- GARDEN volley plan (stretch) ----------------
+
+    /**
+     * Stretch: the drive back is only started when at least this much is left at the shot spot before the park start:
+     * camera aim (0.3-1.5 s when the CELL is in view, 14-15 Nov logs) + AUTO_FIRE_SETTLE_SEC 0.5 + ~1 s for the first
+     * POLLEN. The volley itself is cut at the park start, so this only decides whether going back is worth it.
+     */
+    public static final double STRETCH_MIN_FIRE_SEC = 3.0;
+    /**
+     * Stretch: at most this long at the GARDEN corner (intake on, back and forth) instead of the default plan's 4 s, and
+     * shorter when the second volley would not fit otherwise (see {@link #stretchWiggleEndSec}).
+     */
+    public static final double STRETCH_DWELL_SEC = 1.5;
+
+    /**
+     * Latest match time to leave {@code from} (the GARDEN corner) for the shot spot and still have STRETCH_MIN_FIRE_SEC
+     * there before the park start from the shot spot. Same test as {@link #fits}: fits(t, ...) is true iff t <= this.
+     */
+    public static double stretchReturnBySec(Pose from, Slot slot, double userDeadlineSec) {
+        List<Leg> back = gardenToShot();
+        return parkStartSec(end(from, back), slot, userDeadlineSec) - estimateSec(from, back) - STRETCH_MIN_FIRE_SEC;
+    }
+
+    /**
+     * Stretch, at the end of the GARDEN sweep ({@code nowSec}, at {@code from}): until when to stay at the corner, or NaN
+     * when the second volley can't fit any more (then the default plan goes on: the full corner dwell, then park).
+     * The corner dwell is cut to whatever still leaves time to go back and fire (it may be 0).
+     */
+    public static double stretchWiggleEndSec(double nowSec, Pose from, Slot slot, double userDeadlineSec) {
+        double by = stretchReturnBySec(from, slot, userDeadlineSec);
+        if (nowSec > by) {
+            return Double.NaN;
+        }
+        return Math.max(nowSec, Math.min(nowSec + STRETCH_DWELL_SEC, by - STRETCH_CUSHION_SEC));
+    }
+
+    /** The corner dwell ends this long before the return-by time: the pose after it (pushed in, off the lane) differs. */
+    public static final double STRETCH_CUSHION_SEC = 0.25;
 
     /** From anywhere on our side: to the lane, along the lane to the slot's level, into the slot. */
     public static List<Leg> park(Pose from, Slot slot) {
