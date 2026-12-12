@@ -28,6 +28,8 @@ public final class TeleOpSettings {
      * saves it again). With two of our CELLs in view, the SHOT SPOT drive only runs on this one.
      */
     public HiveVision.Cell spotCell = null;
+    /** What spotRangeIn was measured with: "camera" (BioBuzz TeleOp, older files) or "pose" (TeleOp PP, Pinpoint). */
+    public String spotSource = "camera";
     /** Aim trim, degrees: + moves the shots LEFT, - moves them RIGHT (camera vs launcher). */
     public double aimTrimDeg = 0;
     /** Windmill power while turning one pocket. */
@@ -83,6 +85,8 @@ public final class TeleOpSettings {
                     s.spotCell = HiveVision.Cell.valueOf(v);
                 } else if (k.equals("spot_ref")) {
                     spotRef = v;
+                } else if (k.equals("spot_source")) {
+                    s.spotSource = v.equals("pose") ? "pose" : "camera";
                 } else if (k.equals("aim_trim_deg")) {
                     s.aimTrimDeg = clipOr(Double.parseDouble(v), -AIM_TRIM_MAX_DEG, AIM_TRIM_MAX_DEG, 0);
                 } else if (k.equals("feed_power")) {
@@ -135,6 +139,7 @@ public final class TeleOpSettings {
         StringBuilder sb = new StringBuilder("alliance=" + alliance + "\nspot_ref=" + SPOT_REF + "\n");
         if (hasSpot()) {
             sb.append(String.format(Locale.US, "spot_range_in=%.1f\nspot_speed=%.0f\n", spotRangeIn, spotSpeed));
+            sb.append("spot_source=").append(spotSource).append('\n');
             if (spotCell != null) {
                 sb.append("spot_cell=").append(spotCell.name()).append('\n');
             }

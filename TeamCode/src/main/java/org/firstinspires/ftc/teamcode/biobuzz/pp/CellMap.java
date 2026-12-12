@@ -131,6 +131,18 @@ public class CellMap {
         return up[p.ordinal()];
     }
 
+    /** The camera fallback may aim / fire at this CELL: not marked DOWN (G417). */
+    public boolean notDown(String cellName) {
+        Place p = place(cellName);
+        return p != null && !Boolean.FALSE.equals(up(p));
+    }
+
+    /** This CELL was last seen UP (a SHOT SPOT may be saved on it). */
+    public boolean confirmedUp(String cellName) {
+        Place p = place(cellName);
+        return p != null && Boolean.TRUE.equals(up(p));
+    }
+
     /**
      * With the position known: where the camera put this CELL. Several sightings in a row clearly at the other place
      * remap the name (and its twin on the other ALLIANCE). Returns true when it remapped.

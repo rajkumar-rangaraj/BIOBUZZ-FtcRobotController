@@ -61,6 +61,13 @@ public final class PpConstants {
      *  corrects the pose (TagFix) and is the fallback. false: the camera distance whenever it sees our UP CELL (before
      *  12 Dec). */
     public static final boolean DISTANCE_FROM_POSE = true;
+    /** A fresh camera range of a CELL confirmed UP this far from the pose range is used instead (an untracked push the
+     *  TagFix outlier check still rejects), until the pose agrees again. */
+    public static final double RANGE_DISAGREE_IN = 6;
+    /** "Fresh" camera frame for that check (frame age). */
+    public static final double RANGE_FRESH_SEC = 0.3;
+    /** Aiming at the SHOT SPOT's CELL this close to its saved distance: the spot's saved speed is used. */
+    public static final double SPOT_SPEED_WINDOW_IN = 6;
 
     // ---------------- Pose (FieldPose) ----------------
     public static final double POSE_MAX_SPEED_IPS = 90;        // the robot can't move faster (312 rpm 104 mm ~ 67 in/s)

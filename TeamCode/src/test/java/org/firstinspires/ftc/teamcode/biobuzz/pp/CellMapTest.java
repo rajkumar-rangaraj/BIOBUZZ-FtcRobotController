@@ -29,6 +29,20 @@ public class CellMapTest {
     }
 
     @Test
+    public void downCellIsNeverAFallbackTargetAndSpotsNeedAConfirmedUp() {
+        CellMap m = map();
+        assertTrue("never seen: may aim", m.notDown("RED_AUDIENCE"));
+        assertFalse("never seen: no spot save", m.confirmedUp("RED_AUDIENCE"));
+        m.saw("RED_AUDIENCE", 30, 0.0);                     // DOWN (G417)
+        assertFalse(m.notDown("RED_AUDIENCE"));
+        assertFalse(m.confirmedUp("RED_AUDIENCE"));
+        m.saw("RED_AUDIENCE", 51, 0.1);                     // UP
+        assertTrue(m.notDown("RED_AUDIENCE"));
+        assertTrue(m.confirmedUp("RED_AUDIENCE"));
+        assertFalse(m.notDown("nonsense"));
+    }
+
+    @Test
     public void targetFollowsTheUpCellAfterRepeatedSightings() {
         CellMap m = map();
         assertEquals(CellMap.Place.A, m.target());          // A starts UP

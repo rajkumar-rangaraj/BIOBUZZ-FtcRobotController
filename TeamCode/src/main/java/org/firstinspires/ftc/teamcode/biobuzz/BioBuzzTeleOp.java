@@ -418,6 +418,7 @@ public class BioBuzzTeleOp extends OpMode {
                 settings.alliance = alliance;
                 settings.spotRangeIn = floorIn;
                 settings.spotSpeed = launcherTarget;
+                settings.spotSource = "camera";
                 settings.spotCell = aimTarget.cell;
                 String poseNote = "";
                 if (gamepad1.left_bumper) {                     // LB + SHARE: also teach AUTO this exact position

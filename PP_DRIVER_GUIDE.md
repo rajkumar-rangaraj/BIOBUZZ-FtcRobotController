@@ -69,11 +69,13 @@ Then press **START**.
 | **A** | Flower arm out / in |
 | **D-pad UP / DOWN** | Far / near shot speed (only if the auto speed is wrong) |
 | **Options (tap)** | "The intake points away from me **now**". Use it after a big crash if driving feels wrong. |
-| **Back (Share)** | Save the **SHOT SPOT** (distance + speed) while our UP CELL is in view. It saves the **Pinpoint** distance when the screen says **PINPOINT + tags**, else the camera distance. |
+| **Back (Share)** | Save the **SHOT SPOT** (distance + speed) while our CELL is in view **and seen UP**. It saves the **Pinpoint** distance when the screen says **PINPOINT + tags**, else the camera distance. Back at the spot (hold X / RB), it uses the **saved speed**. |
 
 ### Where the shot speed comes from
 - **PINPOINT + tags:** the robot uses **its own position (Pinpoint)** for the distance and the aim. The camera only **corrects** the position when it sees a CELL. The **Target** line says `… in (pose)`.
-- **No trusted position** (Pinpoint failed or jumped, or not placed yet): it uses the **camera**, like the old TeleOp. The **Target** line says `… in (camera (fallback))`.
+- **No trusted position** (Pinpoint failed or jumped, or not placed yet): it uses the **camera**, like the old TeleOp. The **Target** line says `… in (camera (fallback))`. It never aims or fires at a CELL it has seen **DOWN**.
+- **Pinpoint and camera disagree** by more than 6 in (the robot was pushed): it uses the **camera** until the Pinpoint is corrected. The **Target** line says `(camera (pose/camera disagree))`.
+- The speed doesn't change while a ball is being fed; between balls it may, and the next ball waits for the flywheel.
 
 ### How to shoot
 1. Drive to your shooting spot (**30–50 in from the CELL**).
@@ -97,6 +99,8 @@ Then press **START**.
 | **BALL HELD: driver turning** | You are turning | Let go of the right stick |
 | **BALL HELD: camera says …** | The camera and the robot disagree | Wait 2 s; it fires anyway if it's close |
 | **Target: … in (camera (fallback))** | No trusted position: speed from the camera | Show the camera our CELL; it goes back to `(pose)` |
+| **BALL HELD: the CELL in view is DOWN** | Camera mode sees only a DOWN CELL | Turn to our UP CELL |
+| **SHOT SPOT: spot saved with camera …** | The spot was saved with the other distance source | Save it again (**Back**) at the spot |
 
 ---
 

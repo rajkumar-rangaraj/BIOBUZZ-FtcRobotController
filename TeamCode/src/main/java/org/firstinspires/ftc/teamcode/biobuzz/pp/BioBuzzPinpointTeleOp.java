@@ -120,6 +120,10 @@ public class BioBuzzPinpointTeleOp extends OpMode {
     private double camAimT = -1e9;
     private Mode lastMode = null;
     private boolean lastVolley = false;
+    private boolean lastDisagree = false;
+    private boolean lastSpotSpeed = false;
+    private String spotWarning = null;
+    private final SpeedLatch speedLatch = new SpeedLatch();
 
     private final BallCounter ballCounter = BallCounter.forTuning();
     private final GrabTracker grabs = GrabTracker.standard();
@@ -348,8 +352,18 @@ public class BioBuzzPinpointTeleOp extends OpMode {
                 cam = s;
             }
         }
+        boolean downInView = false;                             // fallback: only CELLs marked DOWN in view
         if (cam == null && mode != Mode.POSE && !seen.isEmpty()) {
-            cam = vision.target(alliance, (HiveVision.Cell) shotSpeed.cell());   // no pose: BioBuzz TeleOp's choice
+            // no pose: BioBuzz TeleOp's choice (most tags, then the CELL the speed follows), never a CELL marked DOWN
+            for (HiveVision.Target s : seen) {
+                if (!cells.notDown(s.cell.name())) {
+                    downInView = true;
+                } else if (cam == null || s.tagCount > cam.tagCount
+                        || (s.tagCount == cam.tagCount && s.cell == shotSpeed.cell())) {
+                    cam = s;
+                }
+            }
+            downInView = downInView && cam == null;
         }
         HiveVision.Cell targetCell = cam != null ? cam.cell : cellNamed(cells.nameAt(place, alliance == HiveVision.Alliance.RED));
         TagFix.Result camFix = cam == null ? null : fixResults.get(cam.cell);
@@ -376,10 +390,19 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         }
         double camDist = cam == null ? Double.NaN : cam.horizontalIn();
         // Trusted pose (POSE mode: Pinpoint read recently, position + heading known, no jump since): the pose distance;
-        // the camera only corrects the pose (TagFix) and is the fallback
+        // the camera only corrects the pose (TagFix) and is the fallback. A fresh UP camera range far off the pose range
+        // (an untracked push TagFix still rejects) wins until the pose agrees again.
         double poseDist = aim != null ? aim.distanceIn : Double.NaN;
+        boolean camFreshUp = cam != null && now - frameTime(cam, now) <= PpConstants.RANGE_FRESH_SEC
+                && cells.confirmedUp(cam.cell.name());
         ShotSolver.DistanceSource distFrom = ShotSolver.distanceSource(PpConstants.DISTANCE_FROM_POSE,
-                mode == Mode.POSE, poseDist, camDist);
+                mode == Mode.POSE, poseDist, camDist, camFreshUp, PpConstants.RANGE_DISAGREE_IN);
+        boolean disagree = distFrom == ShotSolver.DistanceSource.CAMERA_DISAGREE;
+        if (disagree != lastDisagree) {
+            diag.event("DIST_SOURCE", String.format("%s (pose %.1f camera %.1f)", disagree
+                    ? "pose/camera disagree: camera used" : "pose used again", poseDist, camDist));
+            lastDisagree = disagree;
+        }
         double distance = ShotSolver.distance(distFrom, poseDist, camDist);
         String distSource = distFrom.label;
         double aimError = aim == null ? Double.NaN : aim.errorDeg;
@@ -424,8 +447,21 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         boolean firePressed = gamepad1.rightBumperWasPressed();
         boolean volleyOn = volley.active();
         boolean aiming = volleyOn || aimX;
-        double baseSpeed = shotSpeed.update(t, Double.isNaN(distance) ? null : targetCell, distance,
-                volleyOn && (burstStarted || Double.isNaN(distance)), launcherPreset);
+        // Held while a pocket turns (from the speed commanded when it started); between pockets a new speed goes
+        // through and the next pocket waits for the flywheel to be ready and settled at it
+        boolean holdSpeed = volleyOn && (feeder.feeding() || Double.isNaN(distance));
+        double autoSpeed = shotSpeed.update(t, Double.isNaN(distance) ? null : targetCell, distance, holdSpeed,
+                launcherPreset);
+        boolean spotSpeed = ShotSpot.useSavedSpeed(aiming, settings.spotIsFor(targetCell), shotSpeed.manual(),
+                poseGate.spotGaveWay(), distance, settings.spotRangeIn, PpConstants.SPOT_SPEED_WINDOW_IN);
+        if (spotSpeed != lastSpotSpeed) {
+            diag.event("SPOT_SPEED", spotSpeed ? String.format("saved %.0f (table %.0f) at %.1f in", settings.spotSpeed,
+                    autoSpeed, distance) : "table speed again");
+            lastSpotSpeed = spotSpeed;
+        }
+        spotWarning = aiming && settings.spotIsFor(targetCell)
+                ? ShotSpot.sourceWarning(settings.spotSource, distFrom.kind()) : null;
+        double baseSpeed = speedLatch.update(holdSpeed, spotSpeed ? settings.spotSpeed : autoSpeed);
         // The speed follows one CELL and switches only after AUTO_SPEED_SWITCH_SEC: while it still follows another
         // CELL than the aim, no ball goes, and a speed latched for the old CELL is released (it qualifies again).
         boolean speedAuto = shotSpeed.source() == ShotSpeed.Source.AUTO || shotSpeed.source() == ShotSpeed.Source.AUTO_KEPT;
@@ -524,8 +560,8 @@ public class BioBuzzPinpointTeleOp extends OpMode {
 
         // ---------------- Spot save ----------------
         if (gamepad1.backWasPressed()) {
-            if (cam == null) {
-                setStatus("Can't save the spot: our UP CELL isn't in view");
+            if (cam == null || !cells.confirmedUp(cam.cell.name()) || Double.isNaN(distance)) {
+                setStatus("Can't save the spot: our UP CELL isn't in view (or not seen UP yet)");
                 gamepad1.rumbleBlips(2);
             } else {
                 // the shot distance's source (the spot hold compares the two): pose when trusted, else the camera
@@ -534,6 +570,8 @@ public class BioBuzzPinpointTeleOp extends OpMode {
                 settings.spotRangeIn = spotDist;
                 settings.spotSpeed = launcherTarget;
                 settings.spotCell = cam.cell;
+                settings.spotSource = distFrom.kind();
+                launcherTrim = 0;                               // the saved speed includes it (used at the spot)
                 boolean saved = settings.trySave();
                 setStatus(saved ? String.format("SHOT SPOT saved: %.0f in (%s) to %s @ %.0f t/s", spotDist,
                         distSource, cam.cell, launcherTarget) : "SHOT SPOT save FAILED");
@@ -546,7 +584,10 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         // ---------------- Fire gate + windmill ----------------
         boolean aimOk;
         String holdWhy = null;
-        if (!aimGateOn) {
+        if (useCameraAim && downInView) {                       // G417: never at a CELL marked DOWN
+            aimOk = false;
+            holdWhy = "the CELL in view is DOWN";
+        } else if (!aimGateOn) {
             aimOk = true;
         } else if (useCameraAim) {
             aimOk = cameraGate.update(t, volleyOn, ready, cam != null, cam != null ? cam.bearingDeg : 0, turn, spotHold);
@@ -820,6 +861,10 @@ public class BioBuzzPinpointTeleOp extends OpMode {
                 autoPrespin ? "" : " (Y: off)", autoPrespin ? "auto" : "off");
         if (holdWhy != null && volley.active()) {
             telemetry.addData("BALL HELD", "%s  (goes anyway after %.1f s)", holdWhy, PpConstants.FIRE_GIVEWAY_SEC);
+        }
+        if (spotWarning != null) {
+            telemetry.addData("SHOT SPOT", "%s, distance now from %s - save it again (Back)", spotWarning,
+                    distSource);
         }
         telemetry.addData("Windmill", gamepad1.b ? "UNJAM" : String.format("%s  pockets %d%s  volley balls %d",
                 feeder.state(), feeder.shots(), feeder.jams() > 0 ? "  jams " + feeder.jams() : "", volley.balls()));

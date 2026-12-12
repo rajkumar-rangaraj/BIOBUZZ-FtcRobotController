@@ -29,28 +29,40 @@ public final class ShotSolver {
 
     /** Where the shot distance (and so the flywheel speed) comes from. */
     public enum DistanceSource {
-        POSE("pose"), CAMERA("camera"), CAMERA_FALLBACK("camera (fallback)"), NONE("none");
+        POSE("pose"), CAMERA("camera"), CAMERA_FALLBACK("camera (fallback)"),
+        CAMERA_DISAGREE("camera (pose/camera disagree)"), NONE("none");
 
         public final String label;
 
         DistanceSource(String label) {
             this.label = label;
         }
+
+        /** "pose" or "camera": what a SHOT SPOT distance was measured with (null for NONE). */
+        public String kind() {
+            return this == POSE ? "pose" : this == NONE ? null : "camera";
+        }
     }
 
     /**
-     * @param fromPose    PpConstants.DISTANCE_FROM_POSE: a trusted pose wins over the camera (the camera only corrects
-     *                    the pose); false = the old order (the camera whenever it sees the CELL)
-     * @param poseTrusted the Pinpoint is healthy and the position + heading are known (no jump since the last fix)
-     * @param poseDistIn  the pose distance (NaN when there is no pose aim)
-     * @param camDistIn   the camera distance (NaN when the camera doesn't see our UP CELL)
+     * @param fromPose     PpConstants.DISTANCE_FROM_POSE: a trusted pose wins over the camera (the camera only corrects
+     *                     the pose); false = the old order (the camera whenever it sees the CELL)
+     * @param poseTrusted  the Pinpoint is healthy and the position + heading are known (no jump since the last fix)
+     * @param poseDistIn   the pose distance (NaN when there is no pose aim)
+     * @param camDistIn    the camera distance (NaN when the camera doesn't see our CELL)
+     * @param camFreshUp   that camera range is from a fresh frame (RANGE_FRESH_SEC) of a CELL confirmed UP
+     * @param disagreeIn   a fresh UP camera range further than this from a trusted pose range wins (an untracked push
+     *                     that TagFix still rejects as an outlier), until the pose agrees again
      */
     public static DistanceSource distanceSource(boolean fromPose, boolean poseTrusted, double poseDistIn,
-                                                double camDistIn) {
+                                                double camDistIn, boolean camFreshUp, double disagreeIn) {
         boolean pose = !Double.isNaN(poseDistIn), camera = !Double.isNaN(camDistIn);
         if (fromPose) {
-            return poseTrusted && pose ? DistanceSource.POSE : camera ? DistanceSource.CAMERA_FALLBACK
-                    : DistanceSource.NONE;
+            if (poseTrusted && pose) {
+                return camera && camFreshUp && Math.abs(camDistIn - poseDistIn) > disagreeIn
+                        ? DistanceSource.CAMERA_DISAGREE : DistanceSource.POSE;
+            }
+            return camera ? DistanceSource.CAMERA_FALLBACK : DistanceSource.NONE;
         }
         return camera ? DistanceSource.CAMERA : pose ? DistanceSource.POSE : DistanceSource.NONE;
     }

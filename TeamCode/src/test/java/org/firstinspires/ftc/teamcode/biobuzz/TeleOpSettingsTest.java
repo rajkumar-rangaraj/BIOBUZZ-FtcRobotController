@@ -75,6 +75,14 @@ public class TeleOpSettingsTest {
     }
 
     @Test
+    public void spotSourceRoundTripsAndOldFilesAreCamera() {
+        TeleOpSettings s = TeleOpSettings.parse("spot_range_in=36.0\nspot_speed=1440\nspot_ref=floor\n");
+        assertEquals("camera", s.spotSource);
+        s.spotSource = "pose";
+        assertEquals("pose", TeleOpSettings.parse(s.format()).spotSource);
+    }
+
+    @Test
     public void tuneValuesRoundTripAndBadValuesFallBack() {
         TeleOpSettings s = new TeleOpSettings();
         s.aimTrimDeg = -2.5;
