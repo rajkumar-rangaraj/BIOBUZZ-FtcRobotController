@@ -26,6 +26,28 @@ public class CellCheckTest {
         assertTrue(CellCheck.freshUp(h, before));
     }
 
+    /**
+     * Review 12 Dec, round 2: a stalled camera hands out an old, unread frame once. The verifying frame must be CAPTURED
+     * after the settle + flywheel moment, and at most 0.3 s old when the first pocket starts.
+     */
+    @Test
+    public void gardenFeedFrameMustBeCapturedAfterTheSettleAndRecent() {
+        long ready = 5_000_000_000L, ms = 1_000_000L;
+        assertFalse("captured before the settle ended (stale, unread)", CellCheck.capturedAfter(ready - 200 * ms, ready,
+                ready + 50 * ms));
+        assertFalse("captured exactly then", CellCheck.capturedAfter(ready, ready, ready + 50 * ms));
+        assertTrue(CellCheck.capturedAfter(ready + 30 * ms, ready, ready + 80 * ms));
+        assertFalse("no capture time", CellCheck.capturedAfter(0, ready, ready + 80 * ms));
+        assertFalse("a frame from the future: another clock", CellCheck.capturedAfter(ready + 900 * ms, ready,
+                ready + 80 * ms));
+        long frame = ready + 30 * ms;
+        assertTrue("first pocket 0.1 s after the capture", CellCheck.stillRecent(frame, frame + 100 * ms));
+        assertTrue(CellCheck.stillRecent(frame, frame + 300 * ms));
+        assertFalse("0.31 s: too old, POLLEN kept", CellCheck.stillRecent(frame, frame + 310 * ms));
+        assertFalse(CellCheck.stillRecent(frame, frame - 10 * ms));
+        assertFalse(CellCheck.stillRecent(0, frame));
+    }
+
     /** The real readings at the S1 shot spot fall clearly on their side of the threshold. */
     @Test
     public void realReadingsAreClear() {

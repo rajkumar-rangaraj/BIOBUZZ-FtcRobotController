@@ -96,9 +96,17 @@ public class HiveVision {
         public final double xIn;
         public final double yIn;
         public final double zIn;
+        /** Camera frame capture time (AprilTagDetection.frameAcquisitionNanoTime, System.nanoTime() clock); 0 = unknown. */
+        public final long frameNanos;
 
         Target(Cell cell, int tagCount, double rawBearingDeg, double aimTrimDeg, double rangeIn, double elevationDeg,
                double xIn, double yIn, double zIn) {
+            this(cell, tagCount, rawBearingDeg, aimTrimDeg, rangeIn, elevationDeg, xIn, yIn, zIn, 0L);
+        }
+
+        Target(Cell cell, int tagCount, double rawBearingDeg, double aimTrimDeg, double rangeIn, double elevationDeg,
+               double xIn, double yIn, double zIn, long frameNanos) {
+            this.frameNanos = frameNanos;
             this.cell = cell;
             this.tagCount = tagCount;
             this.rawBearingDeg = rawBearingDeg;
@@ -228,7 +236,7 @@ public class HiveVision {
         }
         int count = Math.max(1, (int) Math.round(d.percentClusterFound * 4 / 100.0));
         return new Target(cell, count, d.ftcPose.bearing, aimTrimDeg, d.ftcPose.range, d.ftcPose.elevation,
-                d.ftcPose.x, d.ftcPose.y, d.ftcPose.z);
+                d.ftcPose.x, d.ftcPose.y, d.ftcPose.z, d.frameAcquisitionNanoTime);
     }
 
     public int visibleTagCount() {

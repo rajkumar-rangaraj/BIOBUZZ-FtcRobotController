@@ -57,6 +57,23 @@ public final class CellCheck {
         return heightsIn.size() > framesBefore && up(heightsIn);
     }
 
+    /** GARDEN volley: the verifying frame may be at most this old (capture time) when the first pocket starts. */
+    public static final double FEED_FRAME_MAX_AGE_SEC = 0.3;
+
+    /**
+     * GARDEN volley (review 12 Dec, round 2): a detection counts only if its camera frame was CAPTURED after
+     * {@code afterNanos} (the settle and the flywheel done), not merely unread (a stalled camera hands out an old frame
+     * once). 0 = no capture time: never counts.
+     */
+    public static boolean capturedAfter(long frameNanos, long afterNanos, long nowNanos) {
+        return frameNanos != 0 && frameNanos > afterNanos && frameNanos <= nowNanos;   // a "future" frame: wrong clock
+    }
+
+    /** ... and that frame is still at most FEED_FRAME_MAX_AGE_SEC old at {@code nowNanos} (the first pocket's start). */
+    public static boolean stillRecent(long frameNanos, long nowNanos) {
+        return frameNanos != 0 && nowNanos >= frameNanos && nowNanos - frameNanos <= (long) (FEED_FRAME_MAX_AGE_SEC * 1e9);
+    }
+
     /**
      * The verdict over an aim's frames (oldest first): UP only when the median of the last {@link #FRAMES} AND the latest
      * frame are both up. A latest frame that reads DOWN vetoes the shot (the CELL may just have tipped): G417 fails safe.

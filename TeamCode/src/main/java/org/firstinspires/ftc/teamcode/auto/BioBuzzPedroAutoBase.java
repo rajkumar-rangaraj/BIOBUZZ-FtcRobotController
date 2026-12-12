@@ -643,8 +643,12 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
             step = "FIRE settle";
             loopTick();
         }
-        if (!preloads && !gardenCellStillUp()) {
-            return;
+        long cellFrameNanos = 0;                                // GARDEN volley: capture time of the verifying UP frame
+        if (!preloads) {
+            cellFrameNanos = gardenCellStillUp();
+            if (cellFrameNanos == 0) {
+                return;
+            }
         }
         ShotFeeder feeder = ShotFeeder.fromSettings(settings);
         if (!preloads) {
@@ -655,13 +659,24 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
         BallCounter counter = BallCounter.forAuto();
         robot.setIntake(FEED_INTAKE_BOOST);
         double feedEnd = now() + VOLLEY_FEED_SEC;
+        boolean firstPocketStarted = false;
+        String stopped = "";
         while (opModeIsActive() && now() < Math.min(feedEnd, fireDeadline()) && feeder.shots() < AUTO_FEED_POCKETS
                 && feeder.state() != ShotFeeder.State.JAMMED && (preloads || !poseLostOnce)
                 && !(counter.balls() >= AUTO_PRELOADS && feeder.state() != ShotFeeder.State.FEEDING)) {
             holdTick();
+            if (!preloads) {                                    // after holdTick (it may have just lost the pose)
+                String why = GardenFeedGate.stopReason(poseLostOnce, firstPocketStarted, cellFrameNanos,
+                        System.nanoTime());
+                if (why != null) {
+                    stopped = poseLostOnce ? "" : ", GARDEN POLLEN kept: " + why;
+                    break;
+                }
+            }
             double t = now();
             int ticks = robot.indexerTicks();
             robot.setIndexerPower(feeder.update(t, ticks, robot.updateLauncherReady(), true));
+            firstPocketStarted |= feeder.state() == ShotFeeder.State.FEEDING || feeder.shots() > 0;
             double velocity = robot.launcherVelocity();
             if (counter.update(t, feeder.state() == ShotFeeder.State.FEEDING, launchTps, velocity)) {
                 log.row(t, "EVENT", "BALL " + counter.balls(), "launcher", velocity);
@@ -682,16 +697,18 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
         log.row(now(), "EVENT", String.format("FIRE done: %d balls, %d pockets, %d jams, %s%s", counter.balls(),
                 feeder.shots(), feeder.jams(), feeder.state() == ShotFeeder.State.JAMMED ? "JAMMED" : "ok",
                 preloads ? (preloadsGone ? ", windmill empty" : ", balls may be left (no GARDEN)")
-                        : poseLostOnce ? ", stopped: pose lost" : ""));
+                        : poseLostOnce ? ", stopped: pose lost" : stopped));
     }
 
     /**
      * G417 for the GARDEN volley, right before its feed (review 12 Dec: the aim's verdict was 0.5 s+ old): the flywheel at
-     * speed (it kept spinning since the pre-loads), then a NEW frame of the CELL in front, and the verdict with it UP
-     * (CellCheck.freshUp). No new frame in GARDEN_RECHECK_SEC, a DOWN frame, the flywheel not ready or a pose loss: the
-     * POLLEN are kept.
+     * speed (it kept spinning since the pre-loads), then a frame of the CELL in front CAPTURED after that moment
+     * (CellCheck.capturedAfter: an unread old frame from a stalled camera doesn't count), and the verdict with it UP
+     * (CellCheck.freshUp). Returns that frame's capture time (fire() also needs it at most
+     * CellCheck.FEED_FRAME_MAX_AGE_SEC old when the first pocket starts), 0 = keep the POLLEN: no such frame in
+     * GARDEN_RECHECK_SEC, not UP, the flywheel not ready or a pose loss.
      */
-    private boolean gardenCellStillUp() {
+    private long gardenCellStillUp() {
         double flywheelEnd = Math.min(now() + GARDEN_FLYWHEEL_WAIT_SEC, fireDeadline());
         boolean ready = robot.updateLauncherReady();
         while (opModeIsActive() && !ready && now() < flywheelEnd && !poseLostOnce) {
@@ -700,27 +717,31 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
             loopTick();
             ready = robot.updateLauncherReady();
         }
+        long readyNanos = System.nanoTime();                    // frames captured before this don't count
         int framesBefore = aimHeights.size();
+        long frameNanos = 0;
         double end = Math.min(now() + GARDEN_RECHECK_SEC, fireDeadline());
         while (opModeIsActive() && ready && now() < end && !poseLostOnce && aimHeights.size() == framesBefore) {
             holdTick();
             if (vision.update()) {
                 HiveVision.Target t = frontCell();
                 lastTarget = t;
-                if (t != null) {
+                if (t != null && CellCheck.capturedAfter(t.frameNanos, readyNanos, System.nanoTime())) {
                     noteAimFrame(t);
+                    frameNanos = t.frameNanos;
                 }
             }
             step = "FIRE CELL re-check";
             loopTick();
         }
         boolean ok = ready && !poseLostOnce && CellCheck.freshUp(aimHeights, framesBefore);
-        log.row(now(), "EVENT", ok ? String.format("CELL in front still UP right before the GARDEN feed (%.1f in)",
-                aimHeights.get(aimHeights.size() - 1))
+        log.row(now(), "EVENT", ok ? String.format("CELL in front still UP right before the GARDEN feed (%.1f in, frame"
+                + " captured %.2f s after the flywheel was ready)", aimHeights.get(aimHeights.size() - 1),
+                (frameNanos - readyNanos) / 1e9)
                 : "GARDEN POLLEN kept: " + (poseLostOnce ? "pose lost" : !ready ? "flywheel not at speed"
-                : aimHeights.size() == framesBefore ? "no new frame of the CELL in front"
+                : aimHeights.size() == framesBefore ? "no frame of the CELL in front captured after the settle"
                 : String.format("CELL in front not UP now (last frame %.1f in)", aimHeights.get(aimHeights.size() - 1))));
-        return ok;
+        return ok ? frameNanos : 0;
     }
 
     /**
