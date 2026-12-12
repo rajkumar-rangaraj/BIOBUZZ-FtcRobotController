@@ -26,4 +26,14 @@ public class SpeedLatch {
         last = base;
         return base;
     }
+
+    /** Hold the target: a pocket turns (even after the volley was cancelled), or the volley has no distance. */
+    public static boolean hold(boolean volleyOn, boolean pocketMoving, boolean noDistance) {
+        return pocketMoving || (volleyOn && noDistance);
+    }
+
+    /** The flywheel runs: aiming / volley, a pocket still turning (a cancel stops it after that pocket), or pre-spin. */
+    public static boolean spin(boolean aiming, boolean pocketMoving, boolean prespin) {
+        return aiming || pocketMoving || prespin;
+    }
 }

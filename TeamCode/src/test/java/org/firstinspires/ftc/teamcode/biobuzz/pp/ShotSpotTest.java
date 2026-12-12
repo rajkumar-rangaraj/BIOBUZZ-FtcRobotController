@@ -29,15 +29,28 @@ public class ShotSpotTest {
     }
 
     @Test
-    public void downVetoHoldsAfterTheDownCellDropsOutUntilAnUpCell() {
+    public void downVetoHoldsAcrossModesUntilAnUpCell() {
         DownVeto v = new DownVeto();
-        assertFalse(v.update(true, false, false));
-        assertTrue(v.update(true, true, false));            // only a DOWN CELL in view
-        assertTrue("it drops out of view: still held", v.update(true, false, false));
-        assertFalse("pose aim back: not this gate's", v.update(false, false, false));
-        assertTrue("camera aim again, still no UP CELL", v.update(true, false, false));
-        assertFalse("UP CELL acquired", v.update(true, false, true));
-        assertFalse(v.update(true, false, false));
+        assertFalse(v.update(false, false));
+        assertTrue(v.update(true, false));                  // camera fallback: only a DOWN CELL in view
+        assertTrue("it drops out of view: still held", v.update(false, false));
+        assertTrue("pose back, target UP not known yet: still held", v.update(false, false));
+        assertFalse("UP CELL acquired", v.update(false, true));
+        assertTrue("pose aim at a target marked DOWN", v.update(true, false));
+        assertFalse(v.update(false, true));
+    }
+
+    @Test
+    public void cancelMidPocketKeepsTheTargetAndFlywheelUntilThePocketEnds() {
+        SpeedLatch l = new SpeedLatch();
+        l.update(SpeedLatch.hold(true, false, false), 1400);
+        assertEquals(1400, l.update(SpeedLatch.hold(true, true, false), 1400), 0);
+        // RB cancel: volley off, the pocket still turns, the X/volley aim is gone and the pre-spin target moved
+        assertTrue(SpeedLatch.hold(false, true, false));
+        assertEquals(1400, l.update(SpeedLatch.hold(false, true, false), 1300), 0);
+        assertTrue(SpeedLatch.spin(false, true, false));
+        assertFalse("pocket done: stop", SpeedLatch.spin(false, false, false));
+        assertFalse(SpeedLatch.hold(false, false, true));
     }
 
     @Test

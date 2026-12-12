@@ -67,6 +67,8 @@ public final class PpConstants {
     /** ... and the pose again only after this many new camera frames in a row closer than this. */
     public static final double RANGE_AGREE_IN = 3;
     public static final int RANGE_AGREE_FRAMES = 3;
+    /** Camera range in use and a frame is missed: it is kept this long, then no ball goes until the camera is back. */
+    public static final double RANGE_KEEP_SEC = 0.5;
     /** "Fresh" camera frame for that check (frame age). */
     public static final double RANGE_FRESH_SEC = 0.3;
     /** Aiming at the SHOT SPOT's CELL this close to its saved distance: the spot's saved speed is used. */

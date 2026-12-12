@@ -41,9 +41,9 @@ public class ShotSolverTest {
     @Test
     public void freshUpCameraFarOffThePoseWinsUntilTheyAgree() {
         // untracked push: pose 54 in, camera 40 in (TagFix still rejects it as an outlier)
-        RangeDisagree r = new RangeDisagree(6, 3, 3);
-        assertFalse("stale or unconfirmed camera frame: the pose", r.update(true, 54, 40, false, true));
-        assertTrue(r.update(true, 54, 40, true, true));
+        RangeDisagree r = new RangeDisagree(6, 3, 3, 0.5);
+        assertFalse("stale or unconfirmed camera frame: the pose", r.update(0, true, 54, 40, false, true));
+        assertTrue(r.update(0, true, 54, 40, true, true));
         DistanceSource s = ShotSolver.distanceSource(true, true, 54.0, 40.0, true);
         assertEquals(DistanceSource.CAMERA_DISAGREE, s);
         assertEquals(40.0, ShotSolver.distance(s, 54.0, 40.0), 1e-9);
@@ -53,20 +53,34 @@ public class ShotSolverTest {
 
     @Test
     public void backToThePoseOnlyAfterThreeAgreeingFrames() {
-        RangeDisagree r = new RangeDisagree(6, 3, 3);
-        assertTrue(r.update(true, 47, 40, true, true));     // 7 in: camera
-        assertTrue("5 in: inside the 6 but not under 3", r.update(true, 45, 40, true, true));
-        assertTrue(r.update(true, 42, 40, true, true));     // agree 1
-        assertTrue("same frame again doesn't count", r.update(true, 42, 40, true, false));
-        assertTrue(r.update(true, 42, 40, true, true));     // agree 2
-        assertTrue("a far frame restarts the count", r.update(true, 44, 40, true, true));
-        assertTrue(r.update(true, 42, 40, true, true));
-        assertTrue(r.update(true, 42, 40, true, true));
-        assertFalse(r.update(true, 42, 40, true, true));    // 3 in a row: pose
-        assertFalse("5 in doesn't switch back", r.update(true, 45, 40, true, true));
-        assertTrue(r.update(true, 47, 40, true, true));
-        assertFalse("pose not trusted: reset", r.update(false, 47, 40, true, true));
-        assertFalse(r.update(true, 45, 40, true, true));
+        RangeDisagree r = new RangeDisagree(6, 3, 3, 0.5);
+        assertTrue(r.update(0, true, 47, 40, true, true));     // 7 in: camera
+        assertTrue("5 in: inside the 6 but not under 3", r.update(0, true, 45, 40, true, true));
+        assertTrue(r.update(0, true, 42, 40, true, true));     // agree 1
+        assertTrue("same frame again doesn't count", r.update(0, true, 42, 40, true, false));
+        assertTrue(r.update(0, true, 42, 40, true, true));     // agree 2
+        assertTrue("a far frame restarts the count", r.update(0, true, 44, 40, true, true));
+        assertTrue(r.update(0, true, 42, 40, true, true));
+        assertTrue(r.update(0, true, 42, 40, true, true));
+        assertFalse(r.update(0, true, 42, 40, true, true));    // 3 in a row: pose
+        assertFalse("5 in doesn't switch back", r.update(0, true, 45, 40, true, true));
+        assertTrue(r.update(0, true, 47, 40, true, true));
+        assertFalse("pose not trusted: reset", r.update(0, false, 47, 40, true, true));
+        assertFalse(r.update(0, true, 45, 40, true, true));
+    }
+
+    @Test
+    public void missedFrameKeepsTheCameraRangeThenHoldsUntilTheCameraIsBack() {
+        RangeDisagree r = new RangeDisagree(6, 3, 3, 0.5);
+        assertTrue(r.update(0.0, true, 54, 40, true, true));          // push: camera 40
+        assertTrue("missed frame: still the camera", r.update(0.3, true, 54, Double.NaN, false, false));
+        assertEquals(40, r.rangeIn(), 0);
+        assertFalse(r.disputed(0.3));
+        assertTrue("never the disputed pose", r.update(0.6, true, 54, Double.NaN, false, false));
+        assertTrue("0.6 s without the camera: hold", r.disputed(0.6));
+        assertTrue(r.update(0.7, true, 54, 41, true, true));           // a fresh camera range
+        assertFalse(r.disputed(0.7));
+        assertEquals(41, r.rangeIn(), 0);
     }
 
     @Test

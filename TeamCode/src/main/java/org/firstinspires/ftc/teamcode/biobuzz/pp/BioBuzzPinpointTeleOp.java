@@ -122,6 +122,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
     private Mode lastMode = null;
     private boolean lastVolley = false;
     private boolean lastDisagree = false;
+    private boolean lastDisputed = false;
     private boolean lastSpotSpeed = false;
     private String spotWarning = null;
     private final SpeedLatch speedLatch = new SpeedLatch();
@@ -399,16 +400,23 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         double poseDist = aim != null ? aim.distanceIn : Double.NaN;
         boolean camFreshUp = cam != null && now - frameTime(cam, now) <= PpConstants.RANGE_FRESH_SEC
                 && cells.confirmedUp(cam.cell.name());
-        boolean cameraWins = rangeDisagree.update(mode == Mode.POSE, poseDist, camDist, camFreshUp, freshFrame);
+        boolean cameraWins = rangeDisagree.update(t, mode == Mode.POSE, poseDist, camDist, camFreshUp, freshFrame);
+        // camera mode: the latest camera range, kept through a missed frame (RANGE_KEEP_SEC, then disputed)
+        double camRange = cameraWins ? rangeDisagree.rangeIn() : camDist;
+        boolean rangeDisputed = cameraWins && rangeDisagree.disputed(t);
         ShotSolver.DistanceSource distFrom = ShotSolver.distanceSource(PpConstants.DISTANCE_FROM_POSE,
-                mode == Mode.POSE, poseDist, camDist, cameraWins);
+                mode == Mode.POSE, poseDist, camRange, cameraWins);
         boolean disagree = distFrom == ShotSolver.DistanceSource.CAMERA_DISAGREE;
         if (disagree != lastDisagree) {
             diag.event("DIST_SOURCE", String.format("%s (pose %.1f camera %.1f)", disagree
-                    ? "pose/camera disagree: camera used" : "pose used again", poseDist, camDist));
+                    ? "pose/camera disagree: camera used" : "pose used again", poseDist, camRange));
             lastDisagree = disagree;
         }
-        double distance = ShotSolver.distance(distFrom, poseDist, camDist);
+        if (rangeDisputed != lastDisputed) {
+            diag.event("DIST_SOURCE", rangeDisputed ? "range disputed: holding (no camera range)" : "range resolved");
+            lastDisputed = rangeDisputed;
+        }
+        double distance = ShotSolver.distance(distFrom, poseDist, camRange);
         String distSource = distFrom.label;
         double aimError = aim == null ? Double.NaN : aim.errorDeg;
         // No pose aim (CAMERA_ONLY, or HEADING_ONLY before the first fix / after a jump): BioBuzz TeleOp's camera aim
@@ -416,7 +424,8 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         boolean useCameraAim = aim == null;
         boolean upAcquired = useCameraAim ? cam != null && cells.confirmedUp(cam.cell.name())
                 : Boolean.TRUE.equals(cells.up(place));
-        boolean downHold = downVeto.update(useCameraAim, downInView, upAcquired);
+        boolean downNow = useCameraAim ? downInView : Boolean.FALSE.equals(cells.up(place));
+        boolean downHold = downVeto.update(downNow, upAcquired);
         double turnRate = pinRecent ? pose.turnRateDps() : 0;
 
         // ---------------- Buttons: speed presets, trim, labels ----------------
@@ -457,7 +466,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         boolean aiming = volleyOn || aimX;
         // Held while a pocket turns (from the speed commanded when it started); between pockets a new speed goes
         // through and the next pocket waits for the flywheel to be ready and settled at it
-        boolean holdSpeed = volleyOn && (feeder.feeding() || Double.isNaN(distance));
+        boolean holdSpeed = SpeedLatch.hold(volleyOn, feeder.feeding(), Double.isNaN(distance));
         double autoSpeed = shotSpeed.update(t, Double.isNaN(distance) ? null : targetCell, distance, holdSpeed,
                 launcherPreset);
         boolean spotSpeed = ShotSpot.useSavedSpeed(aiming, spot.isFor(targetCell), shotSpeed.manual(),
@@ -486,7 +495,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         double launcherTarget = speedLatch.update(holdSpeed,
                 Range.clip(baseSpeed + launcherTrim, 0, LAUNCHER_MAX_VELOCITY));
         boolean nearCell = cam != null || (aim != null && aim.distanceIn <= PpConstants.PRESPIN_MAX_DIST_IN);
-        boolean spin = aiming || (autoPrespin && nearCell);
+        boolean spin = SpeedLatch.spin(aiming, feeder.feeding(), autoPrespin && nearCell);
         robot.setLauncherVelocity(spin ? launcherTarget : 0);
         boolean ready = robot.updateLauncherReady();
         double flywheel = robot.launcherVelocity();
@@ -595,9 +604,12 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         // ---------------- Fire gate + windmill ----------------
         boolean aimOk;
         String holdWhy = null;
-        if (useCameraAim && downHold) {                         // G417: never at a CELL marked DOWN
+        if (downHold) {                                         // G417: never at a CELL marked DOWN (any mode)
             aimOk = false;
             holdWhy = "DOWN CELL seen: holding";
+        } else if (rangeDisputed) {                             // not on the disputed pose range
+            aimOk = false;
+            holdWhy = "range disputed: holding";
         } else if (!aimGateOn) {
             aimOk = true;
         } else if (useCameraAim) {
