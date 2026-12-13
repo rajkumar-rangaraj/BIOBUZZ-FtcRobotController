@@ -127,6 +127,8 @@ public class BioBuzzPinpointTeleOp extends OpMode {
     private final java.util.Map<HiveVision.Cell, TagFix.Result> fixResults = new java.util.EnumMap<>(HiveVision.Cell.class);
     private double camOffX = 0, camOffY = 0;                   // camera position minus pose at the last frame
     private double camAimT = -1e9;
+    private double cornerHoldT = Double.NaN;                    // L3 / R3 held since (corner position reset)
+    private boolean cornerDone = false;
     private Mode lastMode = null;
     private boolean lastVolley = false;
     private boolean lastDisagree = false;
@@ -593,6 +595,33 @@ public class BioBuzzPinpointTeleOp extends OpMode {
             gamepad1.rumble(200);
             setStatus("Heading set: the intake points AWAY from you now");
             diag.event("HEADING_SET", "driver: intake away (Options)");
+        }
+        // 13 Dec (team): camera-free position reset in our alliance-wall corners. Launcher against OUR wall, one side
+        // against the side wall, intake toward the field (heading 0). L3 held = GARDEN corner (audience wall), R3 held
+        // = rear corner. Held CORNER_RESET_HOLD_SEC (an accidental click does nothing); both at once = nothing.
+        boolean l3 = gamepad1.left_stick_button, r3 = gamepad1.right_stick_button;
+        if (l3 == r3) {
+            cornerHoldT = Double.NaN;
+            cornerDone = false;
+        } else {
+            if (Double.isNaN(cornerHoldT)) {
+                cornerHoldT = t;
+            }
+            if (!cornerDone && t - cornerHoldT >= PpConstants.CORNER_RESET_HOLD_SEC) {
+                cornerDone = true;
+                double cx = -AutoField.WALL_IN + AutoField.HALF_LENGTH_IN;
+                double cy = (l3 ? -1 : 1) * (AutoField.WALL_IN - AutoField.HALF_WIDTH_IN);
+                pose.setPose(cx, cy, 0);
+                tagFix.poseFromStart();
+                fieldHeading.reset();
+                driverHeading = 0;
+                driveFlipDeg = 0;
+                camAimT = -1e9;                                 // any camera offset was against the old pose
+                gamepad1.rumbleBlips(3);
+                String name = l3 ? "GARDEN corner" : "rear corner";
+                setStatus("Position reset: " + name);
+                diag.event("CORNER_RESET", String.format("%s -> (%.1f, %.1f, 0)", name, cx, cy));
+            }
         }
         double driveHeading = pose.headingKnown() && pose.rawOk() ? pose.headingDeg() : driverHeading;
         if (BioBuzzMatchState.fieldCentric && !Double.isNaN(driveHeading) && !aiming) {
