@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.auto;
 import static org.firstinspires.ftc.teamcode.auto.AutoField.*;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -324,11 +325,21 @@ public class AutoPlannerTest {
         assertEquals(PARK_X, end.x, 1e-9);
         assertEquals(FACE_HIVE, end.headingDeg, 1e-9);
         for (Slot s : Slot.values()) {
-            for (double h : new double[]{30, 60, 90, 120, 150, -60, -120}) {
-                Pose p = new Pose(-57.5, slot(s).y, h);
-                assertNull(s + " from " + p, AutoPlanner.routeProblem(p, AutoPlanner.park(p, s), s.other()));
+            for (double x : new double[]{-59.5, -58.5, -57.5, -57.0, -56.0, -54.0, -50.0}) {
+                for (double h : new double[]{30, 60, 90, 120, 150, -60, -120}) {
+                    Pose p = new Pose(x, slot(s).y, h);
+                    if (AutoPlanner.footprintProblem(p, s.other()) != null) {
+                        continue;                               // can't be there (a corner through the wall)
+                    }
+                    assertNull(s + " from " + p, AutoPlanner.routeProblem(p, AutoPlanner.park(p, s), s.other()));
+                }
             }
         }
+        Pose spinClearButNotWhileDriving = new Pose(-57.0, SLOT_A_Y, 60);   // GPT review round 2
+        assertTrue(AutoPlanner.spinClear(spinClearButNotWhileDriving.x, spinClearButNotWhileDriving.y, Slot.B));
+        assertNotNull("the plain resume hits the wall", AutoPlanner.routeProblem(spinClearButNotWhileDriving,
+                java.util.Collections.singletonList(in), Slot.B));
+        assertEquals("TURN OUT", AutoPlanner.park(spinClearButNotWhileDriving, Slot.A).get(0).label);
     }
 
     /** Parking must work from wherever a step is cut short, without touching the partner in the other slot. */

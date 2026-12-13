@@ -286,9 +286,10 @@ public final class AutoPlanner {
         Leg first = legs.get(0);
         double[] w = first.turnWindow(from.distanceTo(first.to));
         if (Math.abs(normalizeDeg(first.to.headingDeg - from.headingDeg)) <= TURN_CHECK_MIN_DEG || w[0] > 0
-                || spinClear(from.x, from.y, slot.other()) || routeProblem(from, legs, slot.other()) == null) {
-            return legs;                                        // no big turn starting in a tight place, or it is clear
+                || routeProblem(from, legs, slot.other()) == null) {
+            return legs;                                        // no big turn over the whole first leg, or it is clear
         }
+        // spinClear here proves only a turn on the spot, not one spread over a drive toward a wall (review 12 Dec)
         Leg out = turnOut(from, slot);
         if (out == null) {
             return legs;
@@ -296,7 +297,7 @@ public final class AutoPlanner {
         List<Leg> withRoom = new ArrayList<>();
         withRoom.add(out);
         withRoom.addAll(parkLegs(out.to, slot));
-        return withRoom;
+        return routeProblem(from, withRoom, slot.other()) == null ? withRoom : legs;
     }
 
     /** A turn up to this big may start in a tight place without the footprint check in {@link #park}. */
