@@ -62,6 +62,9 @@ public class AutoPlannerTest {
         }
         assertTrue("POLLEN centre within the intake width",
                 Math.abs(GARDEN_BALL_Y - GARDEN_LANE_Y) <= HALF_WIDTH_IN + 0.5);
+        assertEquals("team, 12 Dec: the sweep ends with the robot's side on the audience wall",
+                -WALL_IN, end.y - HALF_WIDTH_IN, 1e-9);
+        assertTrue("and aims past it", GARDEN_SWEEP_LANE_Y < GARDEN_WALL_LANE_Y);
     }
 
     @Test
@@ -111,7 +114,7 @@ public class AutoPlannerTest {
         assertEquals(GARDEN_SWEEP_SLOW_X, AutoPlanner.gardenWiggle(farBack).get(0).to.x, 1e-9);
         Pose slightlyOffTheLane = new Pose(corner.x + 1, corner.y + 0.7, corner.headingDeg + 4);
         Pose out = AutoPlanner.gardenWiggle(slightlyOffTheLane).get(0).to;
-        assertEquals("back on the lane", GARDEN_LANE_Y, out.y, 1e-9);
+        assertEquals("back on the wall lane", GARDEN_WALL_LANE_Y, out.y, 1e-9);
         assertEquals("square to the wall", FACE_ALLIANCE_WALL, out.headingDeg, 1e-9);
     }
 

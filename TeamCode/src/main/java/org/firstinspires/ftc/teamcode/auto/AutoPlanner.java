@@ -144,13 +144,13 @@ public final class AutoPlanner {
                 leg("GARDEN LINE-UP", GARDEN_SWEEP_START_X, GARDEN_LANE_Y, FACE_ALLIANCE_WALL, SPEED_TRANSIT),
                 new Leg("GARDEN APPROACH", new Pose(GARDEN_SWEEP_SLOW_X, GARDEN_LANE_Y, FACE_ALLIANCE_WALL),
                         SPEED_SWEEP_APPROACH, Action.INTAKE),
-                new Leg("GARDEN SWEEP", new Pose(GARDEN_SWEEP_END_X, GARDEN_LANE_Y, FACE_ALLIANCE_WALL),
+                new Leg("GARDEN SWEEP", new Pose(GARDEN_SWEEP_END_X, GARDEN_SWEEP_LANE_Y, FACE_ALLIANCE_WALL),
                         gardenCorner(), SPEED_SWEEP, Action.INTAKE));
     }
 
-    /** Intake bumper against the RED wall at the GARDEN corner. */
+    /** Intake bumper against the RED wall at the GARDEN corner, side against the audience wall. */
     public static Pose gardenCorner() {
-        return new Pose(GARDEN_CORNER_X, GARDEN_LANE_Y, FACE_ALLIANCE_WALL);
+        return new Pose(GARDEN_CORNER_X, GARDEN_WALL_LANE_Y, FACE_ALLIANCE_WALL);
     }
 
     /**
@@ -163,9 +163,9 @@ public final class AutoPlanner {
     public static List<Leg> gardenWiggle(Pose at) {
         double outX = Math.min(Math.max(at.x, GARDEN_SWEEP_END_X) + GARDEN_WIGGLE_IN, GARDEN_SWEEP_SLOW_X);
         return Arrays.asList(
-                new Leg("GARDEN WIGGLE OUT", new Pose(outX, GARDEN_LANE_Y, FACE_ALLIANCE_WALL), SPEED_WIGGLE,
+                new Leg("GARDEN WIGGLE OUT", new Pose(outX, GARDEN_WALL_LANE_Y, FACE_ALLIANCE_WALL), SPEED_WIGGLE,
                         Action.INTAKE),
-                new Leg("GARDEN WIGGLE IN", new Pose(GARDEN_SWEEP_END_X, GARDEN_LANE_Y, FACE_ALLIANCE_WALL),
+                new Leg("GARDEN WIGGLE IN", new Pose(GARDEN_SWEEP_END_X, GARDEN_SWEEP_LANE_Y, FACE_ALLIANCE_WALL),
                         gardenCorner(), SPEED_WIGGLE, Action.INTAKE));
     }
 
