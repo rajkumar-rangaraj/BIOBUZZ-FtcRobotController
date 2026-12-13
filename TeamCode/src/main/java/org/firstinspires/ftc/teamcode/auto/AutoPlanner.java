@@ -88,6 +88,14 @@ public final class AutoPlanner {
 
     public enum Action { DRIVE, INTAKE }
 
+    /**
+     * How the heading moves on a leg. LINEAR: from the start heading to the target's over the whole path (Pedro linear,
+     * the proven legs). CONSTANT: the target heading all the way (Pedro constant: no turn while it drives; slot B's LANE
+     * and PARK, 13 Dec). IN_PLACE: no drive, the robot turns on the spot to the target heading (the op mode holds the
+     * spot; slot B's TURN at PARK_B_TURN_POINT).
+     */
+    public enum Heading { LINEAR, CONSTANT, IN_PLACE }
+
     public static final class Leg {
         public final String label;
         public final Pose to;
@@ -95,6 +103,7 @@ public final class AutoPlanner {
         public final Pose stop;
         public final double speed;
         public final Action action;
+        public final Heading heading;
 
         public Leg(String label, Pose to, double speed, Action action) {
             this(label, to, to, speed, action);
@@ -102,11 +111,20 @@ public final class AutoPlanner {
 
         /** A leg into a wall: it aims at {@code to} beyond the wall, the wall stops the robot at {@code stop}. */
         public Leg(String label, Pose to, Pose stop, double speed, Action action) {
+            this(label, to, stop, speed, action, Heading.LINEAR);
+        }
+
+        public Leg(String label, Pose to, double speed, Action action, Heading heading) {
+            this(label, to, to, speed, action, heading);
+        }
+
+        private Leg(String label, Pose to, Pose stop, double speed, Action action, Heading heading) {
             this.label = label;
             this.to = to;
             this.stop = stop;
             this.speed = speed;
             this.action = action;
+            this.heading = heading;
         }
 
         /** Staying still at the end of this leg means the robot has reached the wall, not that it is blocked. */
@@ -249,6 +267,9 @@ public final class AutoPlanner {
 
     /** From anywhere on our side: to the lane, along the lane to the slot's level, into the slot. */
     public static List<Leg> park(Pose from, Slot slot) {
+        if (slot == Slot.B) {
+            return parkB(from);
+        }
         Pose target = AutoField.slot(slot);
         List<Leg> legs = new ArrayList<>();
         if (from.x < LANE_X - 0.5 && Math.abs(from.y - target.y) <= FINAL_APPROACH_HALF_Y_IN) {
@@ -279,6 +300,55 @@ public final class AutoPlanner {
             legs.add(leg("LANE", LANE_X, target.y, FACE_ALLIANCE_WALL, SPEED_PARK));
         }
         legs.add(new Leg("PARK " + slot.name(), target, SPEED_PARK, Action.DRIVE));
+        return legs;
+    }
+
+    /** Within this of FACE_HIVE the robot counts as turned (slot B: it drives the lane at heading 0, no turn). */
+    public static final double PARK_B_TURNED_DEG = 20.0;
+    /** Turned, within this of PARK_B_LANE_X: on slot B's lane (a re-plan goes straight on). */
+    public static final double PARK_B_ON_LANE_IN = 2.0;
+
+    /**
+     * Slot B (13 Dec, coach: SAFE; the 12 Dec turn on TO LANE hit the HIVE): TO TURN to the open PARK_B_TURN point
+     * keeping the heading of the proven park (180; intake on), TURN on the spot there to FACE_HIVE (intake on), then LANE
+     * at x PARK_B_LANE_X and PARK B straight in, both at a CONSTANT heading 0 (no turn while it drives). A re-plan keeps
+     * the rule: turned (within PARK_B_TURNED_DEG of 0) it goes on at heading 0; not turned it goes back to the turn point.
+     */
+    static List<Leg> parkB(Pose from) {
+        Pose target = AutoField.slot(Slot.B);
+        List<Leg> legs = new ArrayList<>();
+        Leg in = new Leg("PARK B", target, SPEED_PARK, Action.DRIVE, Heading.CONSTANT);
+        boolean turned = Math.abs(normalizeDeg(from.headingDeg - FACE_HIVE)) <= PARK_B_TURNED_DEG;
+        if (turned) {
+            if (from.x < PARK_B_LANE_X - 0.5 && Math.abs(from.y - target.y) <= FINAL_APPROACH_HALF_Y_IN) {
+                legs.add(in);                                   // already on the way in
+                return legs;
+            }
+            double laneY = Math.max(TURN_Y, Math.min(target.y, from.y));
+            Pose laneIn = new Pose(PARK_B_LANE_X, laneY, FACE_HIVE);
+            if (from.distanceTo(laneIn) > PARK_B_ON_LANE_IN) {
+                legs.add(new Leg("TO LANE", laneIn, SPEED_PARK, Action.DRIVE, Heading.CONSTANT));
+            }
+            if (Math.abs(target.y - laneY) > 0.5) {
+                legs.add(new Leg("LANE", new Pose(PARK_B_LANE_X, target.y, FACE_HIVE), SPEED_PARK, Action.DRIVE,
+                        Heading.CONSTANT));
+            }
+            legs.add(in);
+            return legs;
+        }
+        if (from.distanceTo(PARK_B_TURN) > PARK_B_ON_LANE_IN) {
+            if (from.x < PARK_B_LANE_X - 0.5 && from.y > TURN_Y + 0.5) {
+                // between the lane and our wall, up the field (S2, cut short on its way out): across to the lane first,
+                // then down it (straight at FLOWER_3 the robot would hit it)
+                legs.add(leg("TO LANE", PARK_B_LANE_X, from.y, FACE_ALLIANCE_WALL, SPEED_PARK));
+            }
+            legs.add(new Leg("TO TURN", PARK_B_TURN, SPEED_PARK, Action.INTAKE));    // as the proven TO LANE: to 180
+        }
+        legs.add(new Leg("TURN", new Pose(PARK_B_TURN.x, PARK_B_TURN.y, FACE_HIVE), SPEED_PARK, Action.INTAKE,
+                Heading.IN_PLACE));
+        legs.add(new Leg("LANE", new Pose(PARK_B_LANE_X, target.y, FACE_HIVE), SPEED_PARK, Action.DRIVE,
+                Heading.CONSTANT));
+        legs.add(in);
         return legs;
     }
 
@@ -325,7 +395,8 @@ public final class AutoPlanner {
     public static double legSec(Pose from, Leg leg) {
         double drive = from.distanceTo(leg.stop) / (leg.speed * TOP_SPEED_IN_PER_SEC * SPEED_EFFICIENCY);
         double turn = Math.abs(normalizeDeg(leg.to.headingDeg - from.headingDeg)) / 90 * TURN_SEC_PER_90;
-        return drive + turn / 2 + LEG_OVERHEAD_SEC + (aimedPastAWallAhead(from, leg) ? WALL_SETTLE_SEC : 0);
+        double turnAdd = leg.heading == Heading.IN_PLACE ? turn : turn / 2;   // on the spot: nothing overlaps it
+        return drive + turnAdd + LEG_OVERHEAD_SEC + (aimedPastAWallAhead(from, leg) ? WALL_SETTLE_SEC : 0);
     }
 
     /**
@@ -421,21 +492,28 @@ public final class AutoPlanner {
     }
 
     /**
-     * Checks the robot along every leg (straight line, heading turning the short way, as Pedro's linear()). A leg into a
-     * wall is checked up to where the wall stops the robot.
+     * Checks the robot along every leg (straight line; heading turning the short way, as Pedro's linear(), held at the
+     * target's on a CONSTANT leg; an IN_PLACE turn on the spot, both ways round for ~180 deg as Pedro may take either).
+     * A leg into a wall is checked up to where the wall stops the robot.
      */
     public static String routeProblem(Pose from, List<Leg> legs, Slot partnerSlot) {
         Pose p = from;
         for (Leg l : legs) {
-            Pose to = l.stop;
+            Pose to = l.heading == Heading.IN_PLACE ? new Pose(p.x, p.y, l.stop.headingDeg) : l.stop;
             double dh = normalizeDeg(to.headingDeg - p.headingDeg);
+            double[] turns = l.heading == Heading.IN_PLACE && Math.abs(dh) > 170
+                    ? new double[]{dh, dh - Math.signum(dh) * 360} : new double[]{dh};
             int n = (int) Math.max(4, Math.ceil(Math.max(p.distanceTo(to), Math.abs(dh) / 2)));
-            for (int i = 0; i <= n; i++) {
-                double t = (double) i / n;
-                Pose q = new Pose(p.x + t * (to.x - p.x), p.y + t * (to.y - p.y), p.headingDeg + t * dh);
-                String problem = footprintProblem(q, partnerSlot);
-                if (problem != null) {
-                    return l.label + ": " + problem;
+            for (double turn : turns) {
+                for (int i = 0; i <= n; i++) {
+                    double t = (double) i / n;
+                    double h = l.heading == Heading.CONSTANT ? (i == 0 ? p.headingDeg : to.headingDeg)
+                            : p.headingDeg + t * turn;
+                    Pose q = new Pose(p.x + t * (to.x - p.x), p.y + t * (to.y - p.y), h);
+                    String problem = footprintProblem(q, partnerSlot);
+                    if (problem != null) {
+                        return l.label + ": " + problem;
+                    }
                 }
             }
             p = to;

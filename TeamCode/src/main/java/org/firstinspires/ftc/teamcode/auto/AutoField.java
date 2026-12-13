@@ -113,6 +113,8 @@ public final class AutoField {
     public static final double FACE_AUDIENCE = -90;
     /** Heading with the intake toward the RED alliance wall. */
     public static final double FACE_ALLIANCE_WALL = 180;
+    /** Heading with the intake toward the HIVE, away from our drivers (TeleOp field-centric 0): slot B's park (13 Dec). */
+    public static final double FACE_HIVE = 0;
 
     /** Intake bumper against the audience wall, straight in front of the up CELL (the shot spot is 2 in out). */
     public static final Pose START_CELL_WALL = new Pose(CELL_X, -WALL_IN + HALF_LENGTH_IN, FACE_AUDIENCE);
@@ -146,6 +148,15 @@ public final class AutoField {
     public static final double PARK_X = -WALL_IN + HALF_LENGTH_IN + PARK_WALL_GAP_IN;
     public static final double SLOT_A_Y = ZONE_Y_MAX + HALF_WIDTH_IN - PARK_IN_ZONE_IN;
     public static final double SLOT_B_Y = ZONE_Y_MIN - HALF_WIDTH_IN + PARK_IN_ZONE_IN;
+    /**
+     * Slot B's park (13 Dec, coach: SAFE): the robot turns on the spot only here, open floor at the audience end of our
+     * side: 26.5 in from our wall, 22.5 in from the audience wall, 34 in from the HIVE frame and FLOWER_3 (spin radius
+     * 12.73 in + 1.5 in margin = 14.2 in). Then its lane at x PARK_B_LANE_X: the robot's side 10.25 in from the HIVE
+     * frame (x -24.75), 11.4 in from FLOWER_3. Slot B itself is the same centre as before, at FACE_HIVE: the launcher end
+     * 2 in off our wall (the robot is as long behind its centre as in front).
+     */
+    public static final double PARK_B_LANE_X = -44.0;
+    public static final Pose PARK_B_TURN = new Pose(PARK_B_LANE_X, TURN_Y, FACE_ALLIANCE_WALL);
 
     /**
      * GARDEN sweep: intake toward the RED wall, robot side GARDEN_SIDE_GAP_IN off the audience wall. CALIBRATE on the
@@ -196,7 +207,7 @@ public final class AutoField {
     }
 
     public static Pose slot(Slot s) {
-        return new Pose(PARK_X, s == Slot.A ? SLOT_A_Y : SLOT_B_Y, FACE_ALLIANCE_WALL);
+        return s == Slot.A ? new Pose(PARK_X, SLOT_A_Y, FACE_ALLIANCE_WALL) : new Pose(PARK_X, SLOT_B_Y, FACE_HIVE);
     }
 
     public static double normalizeDeg(double d) {

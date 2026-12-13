@@ -301,7 +301,8 @@ public class AutoPlannerTest {
         Pose corner = AutoPlanner.gardenCorner();
         double park = AutoPlanner.estimateSec(corner, AutoPlanner.park(corner, Slot.B));
         assertTrue("park B: logged median 5.02 / p90 5.25 s, model " + park,
-                park >= LOG_PARK_B_P90 && park <= 1.3 * LOG_PARK_B_MED);
+                park >= LOG_PARK_B_P90 && park <= 1.3 * LOG_PARK_B_MED + 2 * AutoPlanner.TURN_SEC_PER_90
+                        + AutoPlanner.LEG_OVERHEAD_SEC);                  // + the turn on the spot (13 Dec, not logged)
         double garden = AutoPlanner.estimateSec(SHOT, AutoPlanner.toGarden());
         assertTrue("GARDEN: logged median 6.09 / p90 6.78 s, model " + garden,
                 garden >= LOG_GARDEN_P90 && garden <= 1.35 * LOG_GARDEN_MED);
@@ -312,43 +313,86 @@ public class AutoPlannerTest {
     }
 
     /**
-     * GARDEN volley plan on the logged times (slot B; slot A never takes it): at the median it goes back and has time to
-     * fire; on a late run it is skipped at the corner. The park ends in time even with the logged block (7.84 s).
+     * 13 Dec (coach: SAFE; the 12 Dec turn on TO LANE hit the HIVE): slot B goes TO TURN keeping 180, turns on the spot at
+     * the open PARK_B_TURN point, then LANE at x -44 and PARK B straight in, at a CONSTANT heading 0 (no turn while it
+     * drives). Clear from the GARDEN corner, the shot spot and the GARDEN TURN point, with the partner in A.
      */
     @Test
-    public void gardenVolleyTimelineOnTheLoggedTimes() {
-        Pose corner = AutoPlanner.gardenCorner();
-        double sweepEnd = LOG_FIRE_DONE_MED + LOG_GARDEN_MED;
-        double wiggleEnd = AutoPlanner.stretchWiggleEndSec(sweepEnd, corner, Slot.B, 24);
-        double volleyEnd = AutoPlanner.stretchEndSec(SHOT, Slot.B, 24);
-        assertFalse("median run: the GARDEN volley fits", Double.isNaN(wiggleEnd));
-        assertTrue(wiggleEnd >= sweepEnd && wiggleEnd - sweepEnd <= AutoPlanner.STRETCH_DWELL_SEC + 1e-9);
-        assertTrue("the op mode's check after the dwell agrees", AutoPlanner.stretchFits(wiggleEnd, corner, Slot.B, 24));
-        double back = LOG_BACK_TURN + LOG_GARDEN_TURN + 0.4;              // logged legs, slower speeds
-        double feedFrom = wiggleEnd + back + LOG_AIM_SETTLE_FIRST + GARDEN_RECHECK_SEC;
-        assertTrue("feed time before the park start: " + (volleyEnd - feedFrom), volleyEnd - feedFrom >= 1.0);
-        assertTrue("parked by " + (volleyEnd + LOG_PARK_B_P90), volleyEnd + LOG_PARK_B_P90
-                <= AutoPlanner.MATCH_SEC - AutoPlanner.PARK_MARGIN_SEC - AutoPlanner.STRETCH_PARK_RESERVE_SEC + 1e-9);
-        double late = LOG_FIRE_DONE_P90 + LOG_GARDEN_P90;
-        assertTrue("p90 run (" + late + " s): skipped at the corner",
-                Double.isNaN(AutoPlanner.stretchWiggleEndSec(late, corner, Slot.B, 24)));
+    public void parkBTurnsOnlyOnTheSpotAtTheOpenTurnPoint() {
+        for (Pose from : new Pose[]{AutoPlanner.gardenCorner(), SHOT, GARDEN_TURN}) {
+            List<AutoPlanner.Leg> legs = AutoPlanner.park(from, Slot.B);
+            String labels = "";
+            for (AutoPlanner.Leg l : legs) {
+                labels += l.label + ",";
+            }
+            assertEquals("TO TURN,TURN,LANE,PARK B,", labels);
+            AutoPlanner.Leg toTurn = legs.get(0), turn = legs.get(1);
+            assertEquals(AutoPlanner.Heading.LINEAR, toTurn.heading);
+            assertEquals("keeps the proven heading", FACE_ALLIANCE_WALL, toTurn.to.headingDeg, 1e-9);
+            assertEquals(AutoPlanner.Heading.IN_PLACE, turn.heading);
+            assertEquals(PARK_B_TURN.x, turn.to.x, 1e-9);
+            assertEquals(PARK_B_TURN.y, turn.to.y, 1e-9);
+            assertEquals(FACE_HIVE, turn.to.headingDeg, 1e-9);
+            for (AutoPlanner.Leg l : legs.subList(2, legs.size())) {
+                assertEquals(l.label + ": no turn while it drives", AutoPlanner.Heading.CONSTANT, l.heading);
+                assertEquals(FACE_HIVE, l.to.headingDeg, 1e-9);
+            }
+            assertEquals(PARK_B_LANE_X, legs.get(2).to.x, 1e-9);
+            Pose end = AutoPlanner.end(from, legs);
+            assertEquals(PARK_X, end.x, 1e-9);
+            assertEquals(SLOT_B_Y, end.y, 1e-9);
+            assertEquals(FACE_HIVE, end.headingDeg, 1e-9);
+            assertNull("from " + from, AutoPlanner.routeProblem(from, legs, Slot.A));
+        }
+        double spin = Math.hypot(HALF_LENGTH_IN, HALF_WIDTH_IN) + 1.5;
+        Pose tp = PARK_B_TURN;
+        assertTrue("our wall", tp.x + WALL_IN >= spin && tp.x + WALL_IN >= 22);
+        assertTrue("audience wall", tp.y + WALL_IN >= spin && tp.y + WALL_IN >= 22);
+        assertTrue("HIVE frame", Math.hypot(Math.max(0, -HIVE_HALF_X_IN - tp.x), Math.max(0, -HIVE_HALF_Y_IN - tp.y))
+                >= Math.max(spin, 22));
+        FieldMap.Place f3 = FieldMap.Place.FLOWER_3;
+        assertTrue("FLOWER_3", Math.hypot(f3.x - tp.x, f3.y - tp.y) - FLOWER_RADIUS_IN >= Math.max(spin, 22));
+        assertEquals("lane: the robot's side 10.25 in from the HIVE frame", 10.25,
+                -HIVE_HALF_X_IN - (PARK_B_LANE_X + HALF_WIDTH_IN), 1e-9);
+        Pose blueTurn = PARK_B_TURN.forAlliance(Alliance.BLUE);
+        assertEquals(-PARK_B_TURN.x, blueTurn.x, 1e-9);
+        assertEquals(-PARK_B_TURN.y, blueTurn.y, 1e-9);
+    }
+
+    /** A re-plan (blocked, or a Pinpoint re-follow) keeps the rule: turned = straight on at 0; mid-turn = finish there. */
+    @Test
+    public void parkBReplanTurnsOnlyAtTheTurnPoint() {
+        List<AutoPlanner.Leg> onLane = AutoPlanner.park(new Pose(PARK_B_LANE_X, 0, 2), Slot.B);
+        assertEquals(2, onLane.size());
+        for (AutoPlanner.Leg l : onLane) {
+            assertEquals(AutoPlanner.Heading.CONSTANT, l.heading);
+        }
+        List<AutoPlanner.Leg> midTurn = AutoPlanner.park(new Pose(PARK_B_TURN.x + 1, PARK_B_TURN.y, 90), Slot.B);
+        assertEquals("TURN", midTurn.get(0).label);
+        assertEquals(AutoPlanner.Heading.IN_PLACE, midTurn.get(0).heading);
+        Pose s2 = START_ALLIANCE_WALL;                          // S2 cut short: across to the lane, down it, then turn
+        List<AutoPlanner.Leg> fromS2 = AutoPlanner.park(s2, Slot.B);
+        assertEquals("TO LANE", fromS2.get(0).label);
+        assertNull(AutoPlanner.routeProblem(s2, fromS2, Slot.A));
+        assertEquals("slot A unchanged (facing our wall)", FACE_ALLIANCE_WALL,
+                AutoPlanner.end(SHOT, AutoPlanner.park(SHOT, Slot.A)).headingDeg, 1e-9);
     }
 
     /**
-     * GPT review 12 Dec: the blocked park of 14 Nov 15:33 (7.84 s) from the plain park start (21.97 s) ended at 29.8 s,
-     * past the 29.7 s stop of the park drive. The GARDEN volley plan's park starts STRETCH_PARK_RESERVE_SEC earlier.
+     * The turn costs time: the park start (when the GARDEN corner dwell stops) moves earlier by the estimate, and a park
+     * from a late GARDEN (p90 times) on a weak battery (1.22 x the estimate, 13 Nov) still ends before the 29.7 s stop.
      */
     @Test
-    public void gardenVolleyParkSurvivesTheLoggedBlock() {
-        double stop = AutoPlanner.MATCH_SEC - 0.3;                         // BioBuzzPedroAutoBase.park: drive stops
-        assertTrue("without the reserve it would not park", AutoPlanner.parkStartSec(SHOT, Slot.B, 24) + LOG_PARK_B_MAX
-                > stop);
-        double parked = AutoPlanner.stretchEndSec(SHOT, Slot.B, 24) + LOG_PARK_B_MAX;
-        assertTrue("blocked park ends at " + parked, parked <= stop - 0.5);
-        for (Slot s : Slot.values()) {                                    // the default plan's own deadline unchanged
-            assertEquals(AutoPlanner.parkStartSec(SHOT, s, 24) - AutoPlanner.STRETCH_PARK_RESERVE_SEC,
-                    AutoPlanner.stretchEndSec(SHOT, s, 24), 1e-9);
-        }
+    public void parkBDeadlineIncludesTheTurn() {
+        Pose corner = AutoPlanner.gardenCorner();
+        double est = AutoPlanner.estimateSec(corner, AutoPlanner.park(corner, Slot.B));
+        assertTrue("the turn on the spot is in the estimate: " + est,
+                est >= AutoPlanner.TURN_SEC_PER_90 * 2 + AutoPlanner.LEG_OVERHEAD_SEC);
+        double start = AutoPlanner.parkStartSec(corner, Slot.B, 24);
+        assertEquals(AutoPlanner.MATCH_SEC - AutoPlanner.PARK_MARGIN_SEC - est, start, 1e-9);
+        double lateSweep = LOG_FIRE_DONE_P90 + LOG_GARDEN_P90;
+        assertTrue("the GARDEN still fits a late run", lateSweep < start);
+        assertTrue("parked by " + (start + 1.22 * est), start + 1.22 * est <= AutoPlanner.MATCH_SEC - 0.3);
     }
 
     /** GPT review 12 Dec: slot A never takes the GARDEN volley, however early the sweep ends (INIT and the op mode). */

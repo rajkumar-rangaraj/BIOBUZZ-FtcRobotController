@@ -68,6 +68,8 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
     static final double GARDEN_MIN_DWELL_SEC = 1.0;
     /** One move of the GARDEN back-and-forth ends after this long even when it can't finish (POLLEN or the wall). */
     static final double GARDEN_WIGGLE_MOVE_SEC = 1.0;
+    /** A turn on the spot (slot B's TURN) is done this close to its heading. */
+    static final double IN_PLACE_DONE_DEG = 3.0;
     /** GARDEN volley, right before the feed: wait at most this long for the flywheel, then for a new CELL frame. */
     static final double GARDEN_FLYWHEEL_WAIT_SEC = 1.0;
     static final double GARDEN_RECHECK_SEC = 0.5;
@@ -353,7 +355,7 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
         while (opModeIsActive() && now() < AutoPlanner.MATCH_SEC) {
             if (drive(AutoPlanner.park(redHere(), slot), true)) {
                 step = "PARKED " + slot;
-                follower.hold(pedro(AutoField.slot(slot).forAlliance(alliance())));
+                follower.hold(pedro(AutoField.slot(slot).forAlliance(alliance())));   // B: heading 0, A: 180
                 return;
             }
             if (poseLostOnce) {
@@ -388,8 +390,10 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
             if (!waitPoseOk()) {                                // never start a path from a bad pose
                 return false;
             }
-            Pose target = leg.to.forAlliance(alliance());
-            follower.follow(path(target, leg.speed));
+            boolean inPlace = leg.heading == AutoPlanner.Heading.IN_PLACE;   // turn on the spot: hold here
+            Pose target = inPlace ? new Pose(here().x, here().y, leg.to.forAlliance(alliance()).headingDeg)
+                    : leg.to.forAlliance(alliance());
+            startLeg(target, leg);
             ElapsedTime legTimer = new ElapsedTime(), still = new ElapsedTime();
             Pose mark = here();
             double timeout = AutoPlanner.legSec(redHere(), leg) * 2 + 2;
@@ -425,13 +429,15 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
                     // Pedro took the fault's first (bad) reading and may count the path as done: the leg starts again
                     // from where the robot is, and the blocked timer too (the stop was ours)
                     refollow = false;
-                    follower.follow(path(target, leg.speed));
+                    startLeg(target, leg);                      // same heading rule: in place / constant / linear
                     mark = here();
                     still.reset();
                     loopTick();
                     continue;
                 }
-                if (legTimer.seconds() > 0.2 && !follower.isBusy()) {
+                if (legTimer.seconds() > 0.2 && (inPlace
+                        ? Math.abs(AutoField.normalizeDeg(here().headingDeg - target.headingDeg)) < IN_PLACE_DONE_DEG
+                        : !follower.isBusy())) {
                     break;
                 }
                 Pose p = here();
@@ -490,7 +496,7 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
                 if (!waitPoseOk()) {
                     return;
                 }
-                follower.follow(path(leg.to.forAlliance(alliance()), leg.speed));
+                follower.follow(path(leg.to.forAlliance(alliance()), leg));
                 ElapsedTime move = new ElapsedTime();
                 step = leg.label;
                 while (opModeIsActive() && now() < endSec && move.seconds() < GARDEN_WIGGLE_MOVE_SEC
@@ -1142,12 +1148,26 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
         return clock.seconds() - matchStart;
     }
 
-    private Path path(Pose target, double speed) {
+    /** Starts a leg: a Pedro path, or for a turn on the spot (Heading.IN_PLACE) a hold at the new heading. */
+    private void startLeg(Pose target, AutoPlanner.Leg leg) {
+        if (leg.heading == AutoPlanner.Heading.IN_PLACE) {
+            follower.hold(pedro(target));
+        } else {
+            follower.follow(path(target, leg));
+        }
+    }
+
+    /**
+     * A straight Pedro path at the leg's speed. Heading LINEAR: turns the short way from where the robot faces now (the
+     * proven legs); CONSTANT: the target heading all the way (slot B's LANE / PARK: no turn while it drives).
+     */
+    private Path path(Pose target, AutoPlanner.Leg leg) {
         com.pedropathing.math.Pose from = follower.pose();
         com.pedropathing.math.Pose to = pedro(target);
-        return Paths.line(from, to)
-                .linear(from.heading(), to.heading())                       // turns the short way
-                .with(Constants.foresightConfig.maxPathSpeed.at(speed));     // a FRACTION of top speed
+        Path line = Paths.line(from, to);
+        line = leg.heading == AutoPlanner.Heading.CONSTANT ? line.constant(to.heading())
+                : line.linear(from.heading(), to.heading());               // turns the short way
+        return line.with(Constants.foresightConfig.maxPathSpeed.at(leg.speed));   // a FRACTION of top speed
     }
 
     /** Field frame (AutoField / FieldMap) to Pedro (origin in a corner, same axes). */
