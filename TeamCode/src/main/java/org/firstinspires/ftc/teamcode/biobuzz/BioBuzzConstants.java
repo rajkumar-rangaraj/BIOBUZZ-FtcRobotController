@@ -241,13 +241,17 @@ public final class BioBuzzConstants {
     public static final double TURN_MIN_POWER = 0.08;
     public static final double TURN_TOLERANCE_DEG = 1.5;
 
-    // ---------------- Autonomous route (identical for RED and BLUE: the field is point-symmetric) ----------------
-    // Start: intake side touching our ALLIANCE wall, robot fully outside the LOADING ZONE on its audience-side
-    // (RED) / rear-side (BLUE) edge, with about 1 in between the robot and the LOADING ZONE tape.
-    public static final double AUTO_LEAVE_IN = 12;                               // back away from the wall
-    public static final double AUTO_AIM_HEADING_DEG = -50;                       // camera found the BLUE CELL at about -50 (31 Oct); + is CCW
-    public static final double AUTO_WALL_GAP_IN = 4;                             // stay off the wall for LEAVE
-    public static final double AUTO_PARK_STRAFE_IN = 14;                         // CALIBRATE; strafe right into zone
+    // ---------------- OLD AUTO route (identical for RED and BLUE: the field is point-symmetric) ----------------
+    // Start (since 12 Dec night): LAUNCHER side touching our ALLIANCE wall, intake toward the HIVE (TeleOp field-centric
+    // heading 0), robot fully outside the LOADING ZONE on its audience-side (RED) / rear-side (BLUE) edge, with about
+    // 1 in between the robot and the LOADING ZONE tape.
+    public static final double AUTO_LEAVE_IN = 12;                               // forward (intake first) off the wall
+    // Camera (back) toward our start-up CELL: 180 + the old -50 (camera found the BLUE CELL at about -50 on 31 Oct with
+    // the intake against the wall) = 130, CCW (the shorter way); + is CCW
+    public static final double AUTO_AIM_HEADING_DEG = 130;
+    public static final double AUTO_WALL_GAP_IN = 4;                             // launcher end this far off the wall (LEAVE)
+    // CALIBRATE; strafe into the zone: robot LEFT now (it was RIGHT with the intake toward the wall), same field direction
+    public static final double AUTO_PARK_STRAFE_IN = 14;
     // AUTO's one shot speed: every Pedro AUTO shot is from the one shot spot (AutoField.SHOT; camera floor distance to the
     // CELL in front 32.8-36.4 in on 14 Nov). 13 Nov: 1450 (the NEAR preset then) from there went slightly LONG (team) ->
     // 1440; 14 Nov evening: 1440 still sent a few balls long (team), and TeleOp's 1400 is good from the same distance

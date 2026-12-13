@@ -9,13 +9,14 @@ import com.qualcomm.robotcore.util.ElapsedTime;
  * BIOBUZZ AUTO (TU06): LEAVE (3) + launch 4 preloads into our upward CELL (HIVE TIP = 20 if it tips)
  * + AUTO PARK in our LOADING ZONE (5).  LEAVE + PARK from both robots reaches the 16-point SWARM threshold.
  *
- * START (same for RED and BLUE - the field is point-symmetric):
- *   - intake side touching our ALLIANCE wall, launcher pointing into the FIELD,
+ * START (same for RED and BLUE - the field is point-symmetric; since 12 Dec night):
+ *   - LAUNCHER side touching our ALLIANCE wall, INTAKE toward the HIVE (into the field),
  *   - robot completely outside the LOADING ZONE, next to it, about 1 in from its tape
  *     (RED: audience side of the zone, BLUE: rear side of the zone),
  *   - not touching a FLOWER, 4 POLLEN in the windmill, flower arm stowed.
- * ROUTE (AutoRoute): back 12 in (LEAVE) -> turn to aim -> camera fine-aim -> fire -> face the wall ->
- *        forward to 4 in off the wall -> strafe right into the LOADING ZONE.
+ * ROUTE (AutoRoute): forward 12 in (LEAVE, intake first) -> turn 130 deg CCW (camera to our CELL) -> camera fine-aim ->
+ *        fire -> turn back (intake toward the HIVE) -> back to 4 in off the wall (launcher end) -> strafe LEFT into
+ *        the LOADING ZONE. Ends with the intake toward the HIVE (TeleOp field-centric heading 0).
  *
  * INIT options on gamepad 1: D-pad up/down = start delay, X = shooting on/off, Y = camera on/off (drill only).
  * Every run is logged to /sdcard/BioBuzzLogs/auto_*.csv
@@ -74,6 +75,9 @@ public abstract class BioBuzzAutoBase extends LinearOpMode implements DriveIO, A
                 vision.update();
             }
             telemetry.addData("Alliance", alliance());
+            telemetry.addLine("PLACE: LAUNCHER against our alliance wall, INTAKE toward the HIVE, next to the LOADING"
+                    + " ZONE (~1 in from its tape, " + (alliance() == HiveVision.Alliance.RED ? "audience" : "rear")
+                    + " side), not in it");
             telemetry.addData("Plan", shoot ? "LEAVE + SHOOT 4 + PARK" : "LEAVE + PARK only");
             telemetry.addData("Start delay", "%d s   (D-pad up/down)", startDelaySec);
             telemetry.addData("Shooting", "%s   (X toggles)", shoot ? "ON" : "OFF");
@@ -91,7 +95,7 @@ public abstract class BioBuzzAutoBase extends LinearOpMode implements DriveIO, A
                 telemetry.addData("Camera", "NOT FOUND: %s (IMU aim only)", visionError);
             } else {
                 HiveVision.Target t = vision.target(alliance(), HiveVision.startingUpCell(alliance()));
-                telemetry.addData("Camera", t == null ? "no CELL tags in view (normal at the wall)"
+                telemetry.addData("Camera", t == null ? "no CELL tags in view (normal: the camera faces our wall)"
                         : String.format("%s %d tags, bearing %.1f", t.cell, t.tagCount, t.bearingDeg));
             }
             telemetry.addData("Battery", "%.2f V", robot.battery.getVoltage());
@@ -209,8 +213,8 @@ public abstract class BioBuzzAutoBase extends LinearOpMode implements DriveIO, A
         updateOdometry();
         double t = clock.seconds() - matchStart;
         double heading = headingDeg();
-        // TeleOp field-centric start: the START has the intake against our alliance wall, i.e. toward the drivers (180)
-        BioBuzzMatchState.recordAutoHeading(MecanumMath.normalizeDegrees(180 + heading));
+        // TeleOp field-centric start: the START has the intake toward the HIVE, away from the drivers (0)
+        BioBuzzMatchState.recordAutoHeading(heading);
         double fwd = forwardInches();
         double right = strafeRightInches();
         double launcherVel = robot.launcherVelocity();

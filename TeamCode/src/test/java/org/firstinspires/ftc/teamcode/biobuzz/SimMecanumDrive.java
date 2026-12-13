@@ -6,8 +6,8 @@ import static org.firstinspires.ftc.teamcode.biobuzz.BioBuzzConstants.*;
  * Laptop simulation of the BIOBUZZ mecanum drivetrain: motor lag, X-layout mecanum kinematics,
  * encoders and IMU. Wiring faults can be injected to see what the robot would really do.
  *
- * World frame: X = the robot's starting FORWARD (towards the alliance wall), Y = starting LEFT,
- * heading counter-clockwise positive. The robot starts at (0, 0) touching the wall.
+ * World frame: X = the robot's starting FORWARD (OLD AUTO since 12 Dec: away from the alliance wall), Y = starting LEFT,
+ * heading counter-clockwise positive. The robot starts at (0, 0) touching the wall (OLD AUTO: with its back).
  */
 class SimMecanumDrive implements DriveIO {
     static final double DT = 0.01;
@@ -26,7 +26,7 @@ class SimMecanumDrive implements DriveIO {
     double x = 0;
     double y = 0;
     double headingRad = 0;
-    double maxX = 0;
+    double maxX = 0, minX = 0;
 
     SimMecanumDrive() {
         this(new int[]{0, 1, 2, 3}, 30.0);
@@ -96,6 +96,7 @@ class SimMecanumDrive implements DriveIO {
         y += (vForward * Math.sin(headingRad) - vRight * Math.cos(headingRad)) * DT;
         headingRad -= omegaCw * DT;
         maxX = Math.max(maxX, x);
+        minX = Math.min(minX, x);
         t += DT;
     }
 

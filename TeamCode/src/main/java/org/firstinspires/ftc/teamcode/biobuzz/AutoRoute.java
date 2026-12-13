@@ -3,8 +3,14 @@ package org.firstinspires.ftc.teamcode.biobuzz;
 import static org.firstinspires.ftc.teamcode.biobuzz.BioBuzzConstants.*;
 
 /**
- * The AUTO route, shared by the robot OpModes and the laptop simulation tests.
- * The IMU heading must be zeroed at the start of the MATCH.
+ * The OLD AUTO route, shared by the robot OpModes and the laptop simulation tests.
+ * The IMU heading must be zeroed at the start of the MATCH. Start (since 12 Dec night): launcher against our ALLIANCE
+ * wall, intake toward the HIVE (start heading 0 = TeleOp's field-centric 0). Robot-relative moves only: the same for
+ * RED and BLUE.
+ *
+ * LEAVE forward (intake first) -> [GOTO the taught spot] -> turn the camera (back) to our CELL -> camera aim + fire
+ * (+ SPOT BACK) -> turn back to the start heading (intake toward the HIVE) -> back to AUTO_WALL_GAP_IN off the wall ->
+ * strafe LEFT into the LOADING ZONE.
  */
 public final class AutoRoute {
     private AutoRoute() {
@@ -41,7 +47,7 @@ public final class AutoRoute {
         }
 
         mech.step("LEAVE");
-        motion.driveRelative(-AUTO_LEAVE_IN, 0, 2.5);
+        motion.driveRelative(AUTO_LEAVE_IN, 0, 2.5);
 
         if (shoot && io.seconds() - matchStart < AUTO_PARK_DEADLINE_SEC) {
             if (pose != null) {
@@ -57,14 +63,14 @@ public final class AutoRoute {
         mech.stopLauncher();
 
         mech.step("RETURN");
-        motion.turnToHeading(0, 2.0);
+        motion.turnToHeading(0, 2.0);                           // intake toward the HIVE again, launcher to our wall
         if (pose != null) {
-            motion.driveRelative(-AUTO_WALL_GAP_IN - (io.forwardInches() - f0), -(io.strafeRightInches() - s0), 6.0);
+            motion.driveRelative(AUTO_WALL_GAP_IN - (io.forwardInches() - f0), -(io.strafeRightInches() - s0), 6.0);
         } else {
-            motion.driveRelative(AUTO_LEAVE_IN - AUTO_WALL_GAP_IN, 0, 2.0);
+            motion.driveRelative(-(AUTO_LEAVE_IN - AUTO_WALL_GAP_IN), 0, 2.0);
         }
         mech.step("PARK");
-        motion.driveRelative(0, AUTO_PARK_STRAFE_IN, 3.0);
+        motion.driveRelative(0, -AUTO_PARK_STRAFE_IN, 3.0);     // LEFT: the zone's side, as RIGHT was facing the wall
         mech.step("DONE");
     }
 }

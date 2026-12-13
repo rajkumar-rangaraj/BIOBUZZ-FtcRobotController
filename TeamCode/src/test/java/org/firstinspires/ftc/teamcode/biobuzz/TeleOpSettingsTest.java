@@ -144,6 +144,9 @@ public class TeleOpSettingsTest {
         n.shootLeftIn = -5;
         n.shootHeadingDeg = -40;
         assertTrue(TeleOpSettings.parse(n.format()).hasShootPose());
+        // 12 Dec night: a position taught from the old OLD AUTO start (intake against the wall, no shoot_start) is dropped
+        assertFalse(TeleOpSettings.parse("spot_ref=floor\nshoot_fwd_in=-31.5\nshoot_left_in=-8\nshoot_heading_deg=-42\n")
+                .hasShootPose());
     }
 
     @Test

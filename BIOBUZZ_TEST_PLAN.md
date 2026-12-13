@@ -83,7 +83,7 @@ Copy the near and far speeds into `LAUNCHER_NEAR_VELOCITY` and `LAUNCHER_FAR_VEL
 
 ## Stage 3: AUTO repeatability
 
-Mark the start position with tape for **each** alliance: intake side touching the ALLIANCE wall, about 1 in outside the LOADING ZONE tape (see `BioBuzzAutoBase.java`).
+Mark the start position with tape for **each** alliance (OLD AUTO, since 12 Dec night): **launcher** side touching the ALLIANCE wall, **intake toward the HIVE**, about 1 in outside the LOADING ZONE tape (see `BioBuzzAutoBase.java`).
 
 1. Run AUTO 3 times with shooting OFF (X in INIT). Adjust `AUTO_PARK_STRAFE_IN` until the robot ends well inside the LOADING ZONE.
 2. Run AUTO 3 times with shooting ON. Check where the camera turns the robot; if the IMU turn is far off, adjust `AUTO_AIM_HEADING_DEG`.

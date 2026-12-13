@@ -71,10 +71,11 @@ public class AutoRouteSimulationTest {
 
     private static void assertLeaveAndPark(SimMecanumDrive sim, FakeMechanisms mech) {
         assertTrue("route finished inside the 30 s AUTO, took " + mech.doneAt, mech.doneAt < 30.0);
-        assertTrue("never pushed into the wall (max " + sim.maxX + ")", sim.maxX < 0.5);
-        assertEquals("ends off the wall (LEAVE)", -AUTO_WALL_GAP_IN, sim.x, 1.0);
-        assertEquals("slid right into the LOADING ZONE (PARK)", AUTO_PARK_STRAFE_IN, sim.rightOfStart(), 1.0);
-        assertEquals("square to the wall again", 0, sim.headingDeg(), 3.0);
+        assertTrue("never pushed back into the wall (min " + sim.minX + ")", sim.minX > -0.5);
+        assertEquals("launcher end off the wall (LEAVE)", AUTO_WALL_GAP_IN, sim.x, 1.0);
+        assertEquals("slid LEFT into the LOADING ZONE (PARK): the old RIGHT with the intake to the wall",
+                -AUTO_PARK_STRAFE_IN, sim.rightOfStart(), 1.0);
+        assertEquals("intake toward the HIVE again (TeleOp field-centric 0)", 0, sim.headingDeg(), 3.0);
         assertFalse("launcher off at the end", mech.launcherOn);
     }
 
@@ -86,6 +87,8 @@ public class AutoRouteSimulationTest {
 
         assertTrue(mech.fired);
         assertEquals("aimed with the IMU before the camera", AUTO_AIM_HEADING_DEG, mech.headingAtFire, 2.0);
+        assertEquals("the camera (back) turned the old aim + 180", -50, AUTO_AIM_HEADING_DEG - 180, 1e-9);
+        assertEquals("LEAVE: forward, intake first", AUTO_LEAVE_IN, mech.xAtFire, 1.0);
         assertLeaveAndPark(sim, mech);
     }
 
@@ -114,14 +117,14 @@ public class AutoRouteSimulationTest {
     public void taughtShootingPositionIsReachedThenParks() {
         SimMecanumDrive sim = new SimMecanumDrive();
         FakeMechanisms mech = new FakeMechanisms(sim, 5.0);
-        mech.pose = new double[]{-30, 10, -40};                 // 30 in back, 10 in right of the start, facing -40 deg
+        mech.pose = new double[]{30, -10, 140};                 // 30 in out, 10 in left of the start, facing 140 deg
         AutoRoute.run(sim, mech, 0, true);
 
         assertTrue(mech.fired);
         assertTrue(mech.steps.contains("GOTO"));
-        assertEquals("forward at fire", -30, mech.xAtFire, 1.5);
-        assertEquals("right at fire", 10, mech.rightAtFire, 1.5);
-        assertEquals("heading at fire", -40, mech.headingAtFire, 2.0);
+        assertEquals("forward at fire", 30, mech.xAtFire, 1.5);
+        assertEquals("right at fire", -10, mech.rightAtFire, 1.5);
+        assertEquals("heading at fire", 140, mech.headingAtFire, 2.0);
         assertLeaveAndPark(sim, mech);
     }
 }

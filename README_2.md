@@ -284,7 +284,7 @@ The spot and the last alliance are saved in `/sdcard/biobuzz_teleop.txt`, so the
 - **Robot-centric is the default** (stick up = intake side), as the drivers prefer. **LB / L1 in INIT** or **holding Options 1 s** in the match turns field-centric on (1 rumble blip = on, 2 = off). The INIT screen shows `Drive: FIELD-CENTRIC` or `robot-centric`. The choice stays until the robot app restarts; then it's robot-centric again (`FIELD_CENTRIC_DEFAULT` in `BioBuzzConstants`).
 - **Field-centric: stick up = away from the drivers**, whichever way the robot faces. Right = the drivers' right. The right stick still turns. With the intake pointing away from you it drives exactly like robot-centric.
 - **Which way is "away" at the start:**
-  - **After AUTO** (either AUTO, the Pedro one or OLD AUTO, ran less than 60 s before TeleOp INIT): AUTO hands TeleOp the robot's heading, so nothing needs doing. The INIT screen shows `Start heading: from AUTO …`. AUTO knows it from its start: the Pedro AUTO from its field pose (CELL-wall start = intake 90° to the drivers' right, alliance-wall start = intake toward them), OLD AUTO from its start against the alliance wall.
+  - **After AUTO** (either AUTO, the Pedro one or OLD AUTO, ran less than 60 s before TeleOp INIT): AUTO hands TeleOp the robot's heading, so nothing needs doing. The INIT screen shows `Start heading: from AUTO …`. AUTO knows it from its start: the Pedro AUTO from its field pose (CELL-wall start = intake 90° to the drivers' right, alliance-wall start = intake toward them), OLD AUTO from its start (since 12 Dec night: launcher against the alliance wall, intake toward the HIVE = away from the drivers). Both AUTOs now park with the intake toward the HIVE.
   - **Otherwise:** the robot is assumed to have its **intake pointing away from you at INIT**. If it doesn't, tap **Options** once the intake points away from you, in INIT or during the match.
 - **Options tap** (during the match too) = "the intake points away from me now" (applied when you let go). Use it after a big hit, a hub restart, or whenever "up" feels wrong. Pressed in INIT, it also replaces the heading AUTO handed over. Holding it 1 s doesn't do this: it switches field-centric off / on.
 - **While X or RB aims at a CELL in view**, the stick is robot-centric, so sideways is sideways to the CELL (as before). It stays robot-centric for 0.5 s when the CELL drops out of view (the camera loses it for a moment quite often), so the stick doesn't switch back and forth.
@@ -377,13 +377,13 @@ The spot and the last alliance are saved in `/sdcard/biobuzz_teleop.txt`, so the
 - **Check it after practice:** `python tools/windmill_logs.py <folder with the diag_teleop_*.csv and events_teleop_*.csv files>` lists aimed push lengths (TeleOp now logs the target as `FEEDING <ticks>` in the diag note), measured forward strokes, stalls, late dips, pushes that may have fed two balls (two dips, or one dip deeper than 160 t/s; two balls 0.1–0.3 s apart make one dip) and STUCK / JAM events. Old logs: 40 late dips, 7 two-dip and 24 extra-deep pushes, 33 jams.
 
 **Teach AUTO its exact shooting position (LB + Share):**
-1. Put the robot at the AUTO start position.
+1. Put the robot at the OLD AUTO start position (since 12 Dec night: **launcher against our wall, intake toward the HIVE**). Positions taught from the old start (intake against the wall) are dropped: teach again.
 2. INIT `BioBuzz TeleOp` there. This zeroes the Pinpoint.
 3. Drive to the spot where shots score and aim (hold X).
 4. Press **LB + Share**. This saves the SHOT SPOT plus the Pinpoint position and heading from INIT.
 
 AUTO then:
-- backs off the wall
+- drives forward off the wall
 - drives straight to that position, staying square
 - turns to the saved heading and fine-aims with the camera
 - fires, returns and parks

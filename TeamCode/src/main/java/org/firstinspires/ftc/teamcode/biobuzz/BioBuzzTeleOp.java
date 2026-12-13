@@ -33,7 +33,7 @@ import com.qualcomm.robotcore.util.Range;
  *   X / Square   (hold)   HIVE auto-aim without firing (the same turn and SHOT SPOT drive as FIRE). Also switches the
  *                         shot speed back to AUTO (clears a D-pad preset and the trim)
  *   Back / Share          save the SHOT SPOT here: camera distance + current shot speed (needs HIVE tags in view)
- *   LB + Back / Share     same, AND teach AUTO this exact position (TeleOp must be INIT-ed at the AUTO start)
+ *   LB + Back / Share     same, AND teach OLD AUTO this position (INIT-ed at its start: launcher to wall, intake to HIVE)
  *   Y / Triangle          launcher pre-spin ON/OFF
  *   A / Cross             flower arm DEPLOY / STOW (deploys only while the sticks are released)
  *   B / Circle   (hold)   unjam: windmill slowly backwards

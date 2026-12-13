@@ -114,7 +114,7 @@ Each program reads the file when it is INIT-ed. The last known values (2 Nov) we
 
 ### AUTO (`AutoRoute`)
 
-**Route:** DELAY → LEAVE (back 12 in) → [GOTO the taught pose, square to the start] → AIM (turn to `AUTO_AIM_HEADING_DEG` = −50 or the taught heading) → FIRE → SPOT BACK → RETURN (to 4 in from the wall) → PARK (strafe 14 in right).
+**Route (since 12 Dec night: start with the launcher against the wall, intake toward the HIVE):** DELAY → LEAVE (forward 12 in, intake first) → [GOTO the taught pose, square to the start] → AIM (turn to `AUTO_AIM_HEADING_DEG` = 130, i.e. the old −50 + 180, or the taught heading) → FIRE → SPOT BACK → RETURN (turn back to 0, back to 4 in from the wall) → PARK (strafe 14 in LEFT). Ends with the intake toward the HIVE; hands TeleOp the plain heading. Positions taught from the old start (no `shoot_start` in the settings file) are dropped.
 
 **FIRE:**
 1. Camera aim (tolerance 1.5°). If there's a spot but no taught pose, it also drives up to 24 in to the spot range.

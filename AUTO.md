@@ -1,6 +1,6 @@
 # BioBuzz AUTO (Pedro Pathing)
 
-Op modes **BioBuzz AUTO RED** and **BioBuzz AUTO BLUE**. The old AUTO is still on the list as **OLD AUTO RED / BLUE** (group "BioBuzz Old"), as a backup.
+Op modes **BioBuzz AUTO RED** and **BioBuzz AUTO BLUE**. The old AUTO is still on the list as **OLD AUTO RED / BLUE** (group "BioBuzz Old"), as a backup. **OLD AUTO placement (since 12 Dec night):** launcher against our alliance wall, intake toward the HIVE, next to the LOADING ZONE (about 1 in from its tape, RED: audience side, BLUE: rear side). It drives 12 in forward, turns 130° to shoot, turns back, backs to 4 in off the wall and slides LEFT into the zone, ending with the intake toward the HIVE.
 
 ## What it does (30 s)
 

@@ -18,6 +18,12 @@ public final class TeleOpSettings {
      * the printed hood's speeds. Older saves (SDK camera range, polycarbonate-hood speeds) are dropped.
      */
     static final String SPOT_REF = "floor";
+    /**
+     * The OLD AUTO start the taught AUTO position (shoot_*) is measured from: since 12 Dec night the launcher is against
+     * the wall, intake toward the HIVE (the robot turned 180 from before). A position taught from the old start (no
+     * marker) is dropped: AUTO must be taught again (LB + Share) from the new start.
+     */
+    static final String SHOOT_START = "launcher_wall";
 
     public HiveVision.Alliance alliance = HiveVision.Alliance.RED;
     /** Camera floor distance to the HIVE CELL opening at the saved spot (NaN = no spot saved). */
@@ -106,6 +112,7 @@ public final class TeleOpSettings {
     static TeleOpSettings parse(String text) {
         TeleOpSettings s = new TeleOpSettings();
         String spotRef = "";
+        String shootStart = "";
         for (String line : text.split("\\r?\\n")) {
             String[] kv = line.trim().split("=", 2);
             if (kv.length != 2) {
@@ -124,6 +131,8 @@ public final class TeleOpSettings {
                     s.spotCell = HiveVision.Cell.valueOf(v);
                 } else if (k.equals("spot_ref")) {
                     spotRef = v;
+                } else if (k.equals("shoot_start")) {
+                    shootStart = v;
                 } else if (k.equals("pp_spot_range_in")) {
                     s.ppSpotRangeIn = Double.parseDouble(v);
                 } else if (k.equals("pp_spot_speed")) {
@@ -164,8 +173,9 @@ public final class TeleOpSettings {
             s.ppSpotSpeed = Double.NaN;
             s.ppSpotCell = null;
         }
-        if (!SPOT_REF.equals(spotRef)) {
-            // taught with the polycarbonate hood (and its speeds): AUTO must be taught again (LB + Share)
+        if (!SPOT_REF.equals(spotRef) || !SHOOT_START.equals(shootStart)) {
+            // taught with the polycarbonate hood (and its speeds), or from the old OLD AUTO start (intake against the
+            // wall): AUTO must be taught again (LB + Share)
             s.shootFwdIn = Double.NaN;
             s.shootLeftIn = Double.NaN;
             s.shootHeadingDeg = Double.NaN;
@@ -204,8 +214,8 @@ public final class TeleOpSettings {
         sb.append(String.format(Locale.US, "aim_trim_deg=%.1f\nfeed_power=%.2f\nfeed_pause_sec=%.2f\nfeed_empty_wait_sec=%.2f\n",
                 aimTrimDeg, feedPower, feedPauseSec, feedEmptyWaitSec));
         if (hasShootPose()) {
-            sb.append(String.format(Locale.US, "shoot_fwd_in=%.1f\nshoot_left_in=%.1f\nshoot_heading_deg=%.1f\n",
-                    shootFwdIn, shootLeftIn, shootHeadingDeg));
+            sb.append(String.format(Locale.US, "shoot_fwd_in=%.1f\nshoot_left_in=%.1f\nshoot_heading_deg=%.1f\nshoot_start=%s\n",
+                    shootFwdIn, shootLeftIn, shootHeadingDeg, SHOOT_START));
         }
         return sb.toString();
     }
