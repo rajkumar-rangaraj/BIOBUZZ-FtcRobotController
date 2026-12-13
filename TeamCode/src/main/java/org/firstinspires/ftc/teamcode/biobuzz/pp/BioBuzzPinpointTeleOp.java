@@ -538,7 +538,8 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         double launcherTarget = speedLatch.update(holdSpeed,
                 Range.clip(baseSpeed + launcherTrim, 0, LAUNCHER_MAX_VELOCITY));
         // 12 Dec night (team): Y = flywheel on/off; RB firing (or a pocket still turning) spins it too; X alone doesn't
-        boolean spin = SpeedLatch.spin(volleyOn, feeder.feeding(), flywheelOn);
+        // 13 Dec (team): PP_RB_WINDMILL_ONLY - RB is only the windmill, the flywheel is Y / B only
+        boolean spin = PP_RB_WINDMILL_ONLY ? flywheelOn : SpeedLatch.spin(volleyOn, feeder.feeding(), flywheelOn);
         robot.setLauncherVelocity(spin ? launcherTarget : 0);
         boolean ready = robot.updateLauncherReady();
         double flywheel = robot.launcherVelocity();
@@ -713,7 +714,9 @@ public class BioBuzzPinpointTeleOp extends OpMode {
             robot.setIndexerPower(-INDEXER_UNJAM_POWER);
         } else {
             // continuous fire: ready + settled only before the first ball; the aim gates pause it
-            robot.setIndexerPower(CONTINUOUS_FIRE
+            robot.setIndexerPower(PP_RB_WINDMILL_ONLY                // RB held = the windmill turns: no ready / aim wait
+                    ? feeder.update(t, indexerTicks, true, true, volleyOn)
+                    : CONTINUOUS_FIRE
                     ? feeder.update(t, indexerTicks, ready && settled, aimOk && !speedMismatch, volleyOn)
                     : feeder.update(t, indexerTicks, ready, aimOk && settled && !speedMismatch, volleyOn));
             String feedEvent = feeder.event();
