@@ -62,7 +62,7 @@ import java.util.List;
  *   Y / Triangle          FLYWHEEL on / off (12 Dec night; like Shot Table; ON at start): on = it runs at the shot
  *                         speed all the time. Off: RB still spins it up and fires once it is ready. X never spins it
  *   A / Cross             flower arm DEPLOY / STOW
- *   B / Circle   (hold)   unjam (windmill backwards) and stop the volley
+ *   LB / L1      (hold)   unjam (windmill backwards) and stop the volley (13 Dec; was B). B / Circle = flywheel OFF
  *   D-pad up / down       MANUAL shot speed FAR / NEAR;  right / left: trim +/- 10
  *   LB + D-pad            what the ball did (IN / SHORT / LONG / SIDE), for the log
  *   Back / Share          save the SHOT SPOT (distance + speed; pose distance, camera if no pose) - RB / X drive to it
@@ -467,7 +467,11 @@ public class BioBuzzPinpointTeleOp extends OpMode {
             flywheelOn = !flywheelOn;
             diag.event("FLYWHEEL", flywheelOn ? "ON" : "OFF");
         }
-        if (gamepad1.left_bumper) {
+        if (gamepad1.bWasPressed() && flywheelOn) {           // 13 Dec (team): B = flywheel OFF (LB is the unjam now)
+            flywheelOn = false;
+            diag.event("FLYWHEEL", "OFF (B)");
+        }
+        if (PP_LB_LABELS && gamepad1.left_bumper) {           // LB is the unjam: no LB + D-pad labels
             ShotResults.Result r = gamepad1.dpadUpWasPressed() ? ShotResults.Result.IN
                     : gamepad1.dpadDownWasPressed() ? ShotResults.Result.SHORT
                     : gamepad1.dpadRightWasPressed() ? ShotResults.Result.LONG
@@ -568,7 +572,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         boolean armDeployed = robot.armState() == BioBuzzRobot.ArmState.DEPLOYED;
 
         // ---------------- Drive + aim ----------------
-        double scale = gamepad1.left_bumper ? SLOW_DRIVE_SCALE : 1.0;
+        double scale = 1.0;                                     // LB is the unjam now (no slow drive)
         if (armDeployed) {
             scale = Math.min(scale, ARM_DEPLOYED_DRIVE_SCALE);
         }
@@ -704,7 +708,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         }
         double intakePower = gamepad1.right_trigger - gamepad1.left_trigger;
         boolean pocketEnded = false;
-        if (gamepad1.b) {
+        if (gamepad1.left_bumper) {                           // 13 Dec (team): LB = unjam (was B)
             feeder.reset();
             robot.setIndexerPower(-INDEXER_UNJAM_POWER);
         } else {
@@ -723,7 +727,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
                     burstStarted = volleyOn;
                 }
                 if (feedEvent.startsWith("JAM")) {
-                    setStatus("Windmill " + feedEvent + " - hold B to unjam");
+                    setStatus("Windmill " + feedEvent + " - hold LB to unjam");
                     gamepad1.rumbleBlips(1);
                 }
             }
@@ -733,9 +737,9 @@ public class BioBuzzPinpointTeleOp extends OpMode {
             intakePower = Math.max(intakePower, 0) + FEED_INTAKE_BOOST;
         }
         robot.setIntake(intakePower);
-        if (gamepad1.b != lastUnjam) {
-            diag.event(gamepad1.b ? "UNJAM_PRESS" : "UNJAM_RELEASE", "indexer ticks " + indexerTicks);
-            lastUnjam = gamepad1.b;
+        if (gamepad1.left_bumper != lastUnjam) {
+            diag.event(gamepad1.left_bumper ? "UNJAM_PRESS" : "UNJAM_RELEASE", "indexer ticks " + indexerTicks);
+            lastUnjam = gamepad1.left_bumper;
         }
 
         // ---------------- Launched balls ----------------
@@ -761,7 +765,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         }
 
         // ---------------- Volley state ----------------
-        volley.update(t, firePressed, gamepad1.b, feeder.shots(), ball, feeder.jammed());
+        volley.update(t, firePressed, gamepad1.left_bumper, feeder.shots(), ball, feeder.jammed());
         if (volley.event() != null) {
             diag.event(volley.active() ? "VOLLEY_START" : "VOLLEY_STOP", volley.event()
                     + String.format(" mode=%s dist=%.1f(%s) aim_err=%.1f", mode, distance, distSource, aimError));
@@ -795,7 +799,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
             setStatus("20 s left - PARK in the LOADING ZONE");
             diag.event("ENDGAME_WARNING", "20 s left");
         }
-        diag.sample(robot, gamepad1, cam, feeding ? "FEEDING" : (gamepad1.b ? "UNJAM" : volley.active() ? "VOLLEY" : ""));
+        diag.sample(robot, gamepad1, cam, feeding ? "FEEDING" : (gamepad1.left_bumper ? "UNJAM" : volley.active() ? "VOLLEY" : ""));
         if (t - lastTelemetryT >= PpConstants.TELEMETRY_PERIOD_SEC) {
             lastTelemetryT = t;
             showTelemetry(mode, place, distance, distSource, baseSpeed, launcherTarget, flywheel, ready, settled, aimError,
@@ -949,7 +953,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
             telemetry.addData("SHOT SPOT", "%s, distance now from %s - save it again (Back)", spotWarning,
                     distSource);
         }
-        telemetry.addData("Windmill", gamepad1.b ? "UNJAM" : String.format("%s  pockets %d%s  volley balls %d",
+        telemetry.addData("Windmill", gamepad1.left_bumper ? "UNJAM" : String.format("%s  pockets %d%s  volley balls %d",
                 feeder.stateName(), feeder.shots(), feeder.jams() > 0 ? "  jams " + feeder.jams() : "", volley.balls()));
         int waiting = shotResults.waiting(matchTimer.seconds());
         telemetry.addData("Balls", "%d out, results %d (IN %d)%s", shotResults.balls(), shotResults.labelled(),
