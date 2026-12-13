@@ -5,6 +5,8 @@ import static org.firstinspires.ftc.teamcode.biobuzz.BioBuzzConstants.*;
 import com.pedropathing.api.Paths;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.paths.Path;
+import com.pedropathing.paths.interpolator.Interpolator;
+import com.pedropathing.paths.interpolator.PiecewiseInterpolator;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.util.ElapsedTime;
@@ -35,7 +37,8 @@ import java.util.List;
  *   3. STRETCH  (INIT Circle/B, off by default = the proven plan) GARDEN VOLLEY: at most 1.5 s at the GARDEN corner
  *               (AutoPlanner.stretchWiggleEndSec), back to the spot, fire the GARDEN POLLEN (only if the camera sees the
  *               CELL in front still UP), cut at the park start. Too late at the corner: the default plan goes on.
- *   4. PARK     in LOADING ZONE slot A (corner end) or B (middle end), intake 2 in off the wall: LEAVE 3 + PARK 5
+ *   4. PARK     in LOADING ZONE slot A (corner end) or B (middle end), launcher 2 in off the wall, intake toward the HIVE
+ *               (TeleOp's field-centric start; the turn is on the way to the lane, AutoPlanner.park): LEAVE 3 + PARK 5
  *
  * PARK ALWAYS WINS: every step is cut short at the park start (the INIT "park by" time, earlier when the drive to the
  * slot is long). Blocked for 1 s (e.g. by our partner): before the park the step is dropped and the robot parks;
@@ -389,7 +392,7 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
                 return false;
             }
             Pose target = leg.to.forAlliance(alliance());
-            follower.follow(path(target, leg.speed));
+            follower.follow(path(target, leg));
             ElapsedTime legTimer = new ElapsedTime(), still = new ElapsedTime();
             Pose mark = here();
             double timeout = AutoPlanner.legSec(redHere(), leg) * 2 + 2;
@@ -425,7 +428,7 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
                     // Pedro took the fault's first (bad) reading and may count the path as done: the leg starts again
                     // from where the robot is, and the blocked timer too (the stop was ours)
                     refollow = false;
-                    follower.follow(path(target, leg.speed));
+                    follower.follow(path(target, leg));
                     mark = here();
                     still.reset();
                     loopTick();
@@ -485,7 +488,7 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
                 if (!waitPoseOk()) {
                     return;
                 }
-                follower.follow(path(leg.to.forAlliance(alliance()), leg.speed));
+                follower.follow(path(leg.to.forAlliance(alliance()), leg));
                 ElapsedTime move = new ElapsedTime();
                 step = leg.label;
                 while (opModeIsActive() && now() < endSec && move.seconds() < GARDEN_WIGGLE_MOVE_SEC
@@ -787,9 +790,9 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
     /**
      * The pose is gone (Pedro stopped): no GARDEN, no park. Still at the start with the pre-loads untried (S1): the
      * fallback shot. Otherwise make LEAVE (team test plan: not touching a wall at 0:00) and stand still. Our routes only
-     * come near a wall with the intake (start, shot spot, GARDEN corner, park slot), so backing up clears it: from the
-     * start to FALLBACK_LEAVE_IN, elsewhere until the intake is CLEAR_WALL_IN off the wall in front of it (last trusted
-     * pose).
+     * come near a wall with the intake (start, shot spot, GARDEN corner), so backing up clears it: from the start to
+     * FALLBACK_LEAVE_IN, elsewhere until the intake is CLEAR_WALL_IN off the wall in front of it (last trusted pose). At
+     * the park slot the launcher is 2 in off the wall and the intake faces the HIVE: nothing in front, no back-up.
      */
     private void afterPoseLost() {
         robot.setIndexerPower(0);
@@ -1137,12 +1140,30 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
         return clock.seconds() - matchStart;
     }
 
-    private Path path(Pose target, double speed) {
+    /**
+     * A straight Pedro path to {@code target} at the leg's speed. The heading turns the short way, over the leg's turn
+     * window (AutoPlanner.Leg.turnWindow, measured on this path from where the robot is): constant before it, constant
+     * after it. A window of the whole path is Pedro's plain linear().
+     */
+    private Path path(Pose target, AutoPlanner.Leg leg) {
         com.pedropathing.math.Pose from = follower.pose();
         com.pedropathing.math.Pose to = pedro(target);
-        return Paths.line(from, to)
-                .linear(from.heading(), to.heading())                       // turns the short way
-                .with(Constants.foresightConfig.maxPathSpeed.at(speed));     // a FRACTION of top speed
+        double[] w = leg.turnWindow(Math.hypot(to.x() - from.x(), to.y() - from.y()));
+        Path line = Paths.line(from, to);
+        if (w[0] > 0 || w[1] < 1) {
+            PiecewiseInterpolator heading = Interpolator.piecewise();
+            if (w[0] > 0) {
+                heading.until(w[0], Interpolator.constant(from.heading()));
+            }
+            heading.until(w[1], Interpolator.linear(from.heading(), to.heading()));
+            if (w[1] < 1) {
+                heading.until(1, Interpolator.constant(to.heading()));
+            }
+            line = line.heading(heading);
+        } else {
+            line = line.linear(from.heading(), to.heading());                // turns the short way
+        }
+        return line.with(Constants.foresightConfig.maxPathSpeed.at(leg.speed));   // a FRACTION of top speed
     }
 
     /** Field frame (AutoField / FieldMap) to Pedro (origin in a corner, same axes). */

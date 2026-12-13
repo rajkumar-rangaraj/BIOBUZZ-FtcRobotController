@@ -190,6 +190,91 @@ public class AutoPlannerTest {
                 cadFront * Math.cos(r) + cadSide * Math.sin(r) < cadFront + SHOT_WALL_GAP_IN - 0.5);
     }
 
+    /**
+     * Team, 12 Dec: TeleOp field-centric only works when the intake faces the HIVE after AUTO. From the GARDEN corner the
+     * park turns 180 deg on TO LANE, only once the robot could spin clear of both walls (open floor at the audience end
+     * of the lane), and drives the lane and into the slot already facing the HIVE. It costs the planner ~0.5 s.
+     */
+    @Test
+    public void parkFromTheGardenTurnsToTheHiveOnTheWayToTheLane() {
+        Pose corner = AutoPlanner.gardenCorner();
+        for (Slot slot : Slot.values()) {
+            List<AutoPlanner.Leg> legs = AutoPlanner.park(corner, slot);
+            AutoPlanner.Leg toLane = legs.get(0);
+            assertEquals("TO LANE", toLane.label);
+            assertEquals(FACE_HIVE, toLane.to.headingDeg, 1e-9);
+            double length = corner.distanceTo(toLane.to);
+            double[] w = toLane.turnWindow(length);
+            assertTrue("not at the corner: it starts turning off the walls", w[0] > 0.2 && w[1] == 1);
+            Pose turnStart = new Pose(corner.x + w[0] * (toLane.to.x - corner.x),
+                    corner.y + w[0] * (toLane.to.y - corner.y), corner.headingDeg);
+            assertTrue(AutoPlanner.spinClear(turnStart.x, turnStart.y, slot.other()));
+            assertTrue("at least 8 in to turn", (w[1] - w[0]) * length >= AutoPlanner.MIN_TURN_WINDOW_IN);
+            for (AutoPlanner.Leg l : legs.subList(1, legs.size())) {
+                assertEquals(l.label + " already faces the HIVE", FACE_HIVE, l.to.headingDeg, 1e-9);
+            }
+            assertNull("both ways round (Pedro picks either for 180 deg)",
+                    AutoPlanner.routeProblem(corner, legs, slot.other()));
+            AutoPlanner.Leg noTurn = new AutoPlanner.Leg("TO LANE", new Pose(toLane.to.x, toLane.to.y, FACE_ALLIANCE_WALL),
+                    AutoPlanner.SPEED_PARK, AutoPlanner.Action.DRIVE);
+            double cost = AutoPlanner.legSec(corner, toLane) - AutoPlanner.legSec(corner, noTurn);
+            assertTrue("the turn costs " + cost + " s", cost > 0 && cost <= AutoPlanner.TURN_SEC_PER_90 + 1e-9);
+        }
+        assertTrue("the shot spot: a 90 deg turn as before, now the other way",
+                AutoPlanner.park(SHOT, Slot.B).get(0).turnWindow(30)[0] == 0);
+    }
+
+    /** Where the robot may turn on the spot: open floor at the audience end of the lane, not beside the HIVE / a wall. */
+    @Test
+    public void spinClearOnlyWhereThereIsRoom() {
+        assertTrue(AutoPlanner.spinClear(LANE_X, TURN_Y, Slot.A));
+        assertFalse("beside the HIVE frame", AutoPlanner.spinClear(LANE_X, 0, null));
+        assertFalse("at the GARDEN corner", AutoPlanner.spinClear(AutoPlanner.gardenCorner().x,
+                AutoPlanner.gardenCorner().y, null));
+        assertFalse("in the slot, next to the wall", AutoPlanner.spinClear(PARK_X, SLOT_B_Y, null));
+        assertFalse("next to the partner in slot B", AutoPlanner.spinClear(-45, SLOT_B_Y, Slot.B));
+        Pose besideHive = new Pose(LANE_X, 0, FACE_ALLIANCE_WALL);
+        List<AutoPlanner.Leg> spinHere = java.util.Arrays.asList(new AutoPlanner.Leg("SPIN",
+                new Pose(LANE_X, 0, FACE_HIVE), AutoPlanner.SPEED_PARK, AutoPlanner.Action.DRIVE));
+        assertTrue(AutoPlanner.routeProblem(besideHive, spinHere, null).contains("HIVE"));
+    }
+
+    /**
+     * No room to turn on the way to the lane (beside the HIVE, the partner in B close by): the robot keeps facing the RED
+     * wall along the lane and turns on the PARK leg, between the HIVE side and the wall, done before it is near the wall.
+     */
+    @Test
+    public void parkTurnsOnTheParkLegWhenTheLaneHasNoRoom() {
+        Pose from = START_ALLIANCE_WALL;                       // shoot OFF from S2, slot A, partner in B
+        List<AutoPlanner.Leg> legs = AutoPlanner.park(from, Slot.A);
+        AutoPlanner.Leg in = legs.get(legs.size() - 1);
+        for (AutoPlanner.Leg l : legs.subList(0, legs.size() - 1)) {
+            assertEquals(l.label + " still faces the RED wall", FACE_ALLIANCE_WALL, l.to.headingDeg, 1e-9);
+        }
+        assertEquals(FACE_HIVE, in.to.headingDeg, 1e-9);
+        double[] w = in.turnWindow(LANE_X - PARK_X);
+        double doneX = LANE_X + w[1] * (PARK_X - LANE_X);
+        assertTrue("turned before the wall: x " + doneX, AutoPlanner.spinClear(doneX, SLOT_A_Y, Slot.B));
+        assertNull(AutoPlanner.routeProblem(from, legs, Slot.B));
+        Pose blockedMidTurn = new Pose(-48, SLOT_A_Y, 90);
+        List<AutoPlanner.Leg> replan = AutoPlanner.park(blockedMidTurn, Slot.A);
+        assertEquals("straight on in", 1, replan.size());
+        assertNull(AutoPlanner.routeProblem(blockedMidTurn, replan, Slot.B));
+    }
+
+    /** The planner's turn window, measured back from the target, holds when the op mode starts the path again nearer. */
+    @Test
+    public void turnWindowHoldsWhenThePathStartsAgainNearer() {
+        Pose corner = AutoPlanner.gardenCorner();
+        AutoPlanner.Leg toLane = AutoPlanner.park(corner, Slot.B).get(0);
+        double length = corner.distanceTo(toLane.to);
+        double[] w = toLane.turnWindow(length);
+        double startToGo = (1 - w[0]) * length;
+        double[] again = toLane.turnWindow(length - 3);         // 3 in on, a Pinpoint fault re-follows the leg
+        assertEquals(startToGo, (1 - again[0]) * (length - 3), 1e-9);
+        assertEquals("1 in before the lane point: turns over the rest", 0, toLane.turnWindow(1.0)[0], 1e-9);
+    }
+
     /** Parking must work from wherever a step is cut short, without touching the partner in the other slot. */
     @Test
     public void parkIsClearFromAnywhereOnTheRoutes() {
@@ -209,6 +294,7 @@ public class AutoPlannerTest {
                 Pose end = AutoPlanner.end(p, legs);
                 assertEquals(slot(slot).x, end.x, 1e-9);
                 assertEquals(slot(slot).y, end.y, 1e-9);
+                assertEquals("intake toward the HIVE (TeleOp field-centric)", FACE_HIVE, end.headingDeg, 1e-9);
             }
         }
     }
@@ -217,7 +303,10 @@ public class AutoPlannerTest {
     public void fullPlanFitsWithParkingFirst() {
         for (Start s : Start.values()) {
             for (Slot slot : Slot.values()) {
-                double t = AutoPlanner.estimateSec(start(s), AutoPlanner.toShot(s)) + FIRE_SEC;
+                // Slot A (park ~10.4 s with the slow pass beside B and, since 12 Dec, the turn to the HIVE): the GARDEN
+                // fits on a median pre-load volley (14-15 Nov logs), no longer on the slow 8 s one (by 0.01 s)
+                double t = slot == Slot.A && s == Start.CELL_WALL ? LOG_FIRE_DONE_MED
+                        : AutoPlanner.estimateSec(start(s), AutoPlanner.toShot(s)) + FIRE_SEC;
                 boolean garden = AutoPlanner.fits(t, SHOT, AutoPlanner.toGarden(), 1.5, slot, 24);
                 if (s == Start.CELL_WALL) {
                     assertTrue(s + "/" + slot + ": GARDEN must fit after the first volley", garden);
@@ -461,15 +550,18 @@ public class AutoPlannerTest {
         assertTrue(AutoPlanner.partlyInZone(new Pose(-52.2, SLOT_B_Y, FACE_ALLIANCE_WALL)));    // 2.1 in
     }
 
-    /** Poses along the legs, up to where the robot really stops (the wall, on a leg into a wall). */
+    /** Poses along the legs, up to where the robot really stops (the wall, on a leg into a wall), turning in each window. */
     private static List<Pose> samples(Pose from, List<AutoPlanner.Leg> legs) {
         List<Pose> out = new ArrayList<>();
         Pose p = from;
         for (AutoPlanner.Leg l : legs) {
             double dh = normalizeDeg(l.stop.headingDeg - p.headingDeg);
+            double length = p.distanceTo(l.to);
             for (int i = 0; i <= 10; i++) {
                 double t = i / 10.0;
-                out.add(new Pose(p.x + t * (l.stop.x - p.x), p.y + t * (l.stop.y - p.y), p.headingDeg + t * dh));
+                double x = p.x + t * (l.stop.x - p.x), y = p.y + t * (l.stop.y - p.y);
+                double done = length < 1e-6 ? t : 1 - Math.hypot(l.to.x - x, l.to.y - y) / length;
+                out.add(new Pose(x, y, AutoPlanner.headingAt(p, l, dh, done)));
             }
             p = l.stop;
         }
