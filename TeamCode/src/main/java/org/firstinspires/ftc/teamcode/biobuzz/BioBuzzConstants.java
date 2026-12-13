@@ -42,10 +42,10 @@ public final class BioBuzzConstants {
     public static final boolean PINPOINT_SWINGARM_PODS = false;                   // false = 4-Bar pods
     // Measured 2026-10-30 (track 410, wheelbase 270): forward pod 245 mm from the left wheels, strafe pod 310 mm behind
     // the front axle. Robot test: forward 12 in -> forward pod +11.94, left 12 in -> strafe pod +11.83 (both normal).
-    public static final double PINPOINT_X_POD_LEFT_MM = -40;                     // forward pod, + = left of centre
-    public static final double PINPOINT_Y_POD_FORWARD_MM = -175;                 // strafe pod, + = forward of centre
+    public static final double PINPOINT_X_POD_LEFT_MM = -114.4;                  // forward pod, + = left of centre
+    public static final double PINPOINT_Y_POD_FORWARD_MM = -143.4;                 // strafe pod, + = forward of centre
     public static final boolean PINPOINT_X_REVERSED = false;                     // push forward -> X +
-    public static final boolean PINPOINT_Y_REVERSED = false;                     // slide left -> Y +
+    public static final boolean PINPOINT_Y_REVERSED = true;                      // slide left -> Y +
     public static final double PINPOINT_MAX_HEADING_ERROR_DEG = 15;             // AUTO drops the Pinpoint if its heading drifts from the IMU
 
     // ---------------- Control Hub IMU mounting ----------------
