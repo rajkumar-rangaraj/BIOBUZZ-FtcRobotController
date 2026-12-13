@@ -17,6 +17,8 @@ public final class PpConstants {
     public static final double CAMERA_BACK_IN = 8.0;
     /** Camera lens left of the robot centre line. */
     public static final double CAMERA_LEFT_IN = 0.0;
+    /** L3 / R3 held this long = corner position reset (13 Dec, team: 2 s so a click can't do it by accident). */
+    public static final double CORNER_RESET_HOLD_SEC = 2.0;
 
     // ---------------- Our two CELL openings, alliance frame (CALIBRATE) ----------------
     // From the Pedro AUTO logs (pose + camera, 13-14 Nov, RED and BLUE mirrored): the CELL in front of the audience-wall
