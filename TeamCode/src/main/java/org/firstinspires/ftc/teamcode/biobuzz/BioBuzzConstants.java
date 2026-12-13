@@ -119,8 +119,11 @@ public final class BioBuzzConstants {
     // under the table there; 1450 at ~40 in went IN 8 of 10). 48 in and up: not enough labelled shots at auto speed
     // yet (10 Nov: 1450 at 48-52 in went IN 5, SHORT 4 of 14). TeleOp only: the Pedro AUTO fires at AUTO_LAUNCH_VELOCITY.
     // 14 Nov: 30-40 in 1440 -> 1400 (team: 1440 went long at the usual spot); 44 in and up unchanged.
-    public static final double[] AUTO_SPEED_DIST_IN = {30, 36, 40, 44, 48, 52, 56, 60, 64};
-    public static final double[] AUTO_SPEED_TPS = {1400, 1400, 1400, 1465, 1525, 1555, 1585, 1610, 1640};
+    // 12 Dec: Shot Table session (team, Pinpoint distances 25.9 / 36.5 / 38.8 / 46.5 in scored at 1390 / 1420 / 1450 /
+    // 1500; linear fit 5.315 x distance + 1243.7, R^2 0.93) -> the whole table from that line (team: today's data is
+    // accurate, use it for the far ones too; no shots past 46.5 in yet). TeleOp only: AUTO keeps AUTO_LAUNCH_VELOCITY.
+    public static final double[] AUTO_SPEED_DIST_IN = {26, 30, 36, 40, 44, 48, 52, 56, 60, 64};
+    public static final double[] AUTO_SPEED_TPS = {1385, 1405, 1435, 1455, 1480, 1500, 1520, 1540, 1565, 1585};
     public static final double AUTO_SPEED_KEEP_SEC = 3.0;                        // keep the auto speed after the CELL is lost
     public static final double AUTO_SPEED_HYSTERESIS = 10;                       // t/s: camera jitter can't move the target
     // Two of our CELLs in view (6 Nov logs: REAR at 31 in and AUDIENCE at 66 in, both ~1 deg) made the "best" CELL flip

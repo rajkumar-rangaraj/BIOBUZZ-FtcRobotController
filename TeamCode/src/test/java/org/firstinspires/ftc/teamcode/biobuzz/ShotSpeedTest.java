@@ -33,11 +33,12 @@ public class ShotSpeedTest {
     }
 
     @Test
-    public void standardTableMatchesTheDriversOneWheelShots() {
+    public void standardTableMatchesTheShotTableSession() {
         ShotSpeed s = ShotSpeed.standard();
-        assertEquals(1400, s.tableSpeed(33), 1e-9);             // 14 Nov: 1440 went long at the usual spot (team)
-        assertEquals(1400, s.tableSpeed(40), 1e-9);
-        assertEquals(1590, s.tableSpeed(57), 10);               // 1585 at 57 in
+        assertEquals(1420, s.tableSpeed(36.5), 20);             // 12 Dec Shot Table: 1420 at 36.5 in (fit residual -18)
+        assertEquals(1450, s.tableSpeed(38.8), 10);             // 1450 at 38.8 in
+        assertEquals(1500, s.tableSpeed(46.5), 10);             // 1500 at 46.5 in
+        assertEquals(1390, s.tableSpeed(25.9), 10);             // 1390 at 25.9 in
         double prev = 0;
         for (int d = 20; d <= 80; d++) {                         // never goes down with distance
             assertTrue(s.tableSpeed(d) >= prev);
