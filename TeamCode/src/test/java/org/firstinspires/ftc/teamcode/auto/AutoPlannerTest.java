@@ -392,6 +392,34 @@ public class AutoPlannerTest {
         assertTrue("unchecked plain parks are rare: " + unchecked + " of " + all, unchecked * 50 < all);
     }
 
+    /**
+     * GPT review 12 Dec: from (-37, -21.25) at -65 deg (inside the HIVE margin) the plain park's TO LANE overlapped the
+     * HIVE; a short BACK OFF at the current heading first, then a checked park.
+     */
+    @Test
+    public void tightStartBacksOffBeforeTheCheckedPark() {
+        for (Pose p : new Pose[]{new Pose(-37, -21.25, -65), new Pose(-36.9, 0, -105), new Pose(-37.1, -28.25, -15)}) {
+            for (Slot s : Slot.values()) {
+                List<AutoPlanner.Leg> legs = AutoPlanner.park(p, s);
+                Pose end = AutoPlanner.end(p, legs);
+                assertEquals(slot(s).x, end.x, 1e-9);
+                assertEquals(slot(s).y, end.y, 1e-9);
+                if (legs.get(0).label.equals(AutoPlanner.BACK_OFF)) {
+                    AutoPlanner.Leg back = legs.get(0);
+                    assertTrue("short", p.distanceTo(back.to) <= 6.0 + 1e-9);
+                    assertEquals("at the current heading", p.headingDeg, back.to.headingDeg, 1e-9);
+                    assertNull(AutoPlanner.footprintProblem(back.to, s.other()));
+                    assertNull(s + " from " + p, AutoPlanner.routeProblem(back.to, legs.subList(1, legs.size()),
+                            s.other()));
+                }
+            }
+        }
+        List<AutoPlanner.Leg> probe = AutoPlanner.park(new Pose(-37, -21.25, -65), Slot.B);
+        assertEquals(AutoPlanner.BACK_OFF, probe.get(0).label);
+        Pose corner = AutoPlanner.gardenCorner();
+        assertFalse("normal parks unchanged", AutoPlanner.park(corner, Slot.B).get(0).label.equals(AutoPlanner.BACK_OFF));
+    }
+
     /** Parking must work from wherever a step is cut short, without touching the partner in the other slot. */
     @Test
     public void parkIsClearFromAnywhereOnTheRoutes() {

@@ -36,4 +36,16 @@ public class ImuUnwrapTest {
         assertEquals(130, u.update(-50), 1e-9);                 // flipped back
         assertEquals(125, u.update(-55), 1e-9);                 // a real 5 deg turn
     }
+
+    /** GPT review 12 Dec: a NaN (or infinite) read used to make the heading NaN for good. */
+    @Test
+    public void aBadReadIsSkipped() {
+        ImuUnwrap u = new ImuUnwrap(0);
+        u.update(0);
+        assertEquals(10, u.update(10), 1e-9);
+        assertEquals(10, u.update(Double.NaN), 1e-9);
+        assertEquals(20, u.update(20), 1e-9);
+        assertEquals(20, u.update(Double.POSITIVE_INFINITY), 1e-9);
+        assertEquals(30, u.update(30), 1e-9);
+    }
 }

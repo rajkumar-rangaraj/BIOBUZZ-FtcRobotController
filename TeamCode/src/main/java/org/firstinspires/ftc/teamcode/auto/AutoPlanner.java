@@ -280,7 +280,8 @@ public final class AutoPlanner {
      * HIVE (no room to spin there), the turn is on the PARK leg, between the HIVE side and the wall, before the zone.
      * The route is checked with {@link #routeProblem} (review 12 Dec): if the plain one fails, first TURN OUT toward the
      * lane, turning only where it could spin; else a turn on the spot here (TURN_HERE) if it could spin here; else the
-     * park keeping the heading (no turn). If none passes (e.g. the pose itself overlaps the HIVE margin), or the pose has
+     * park keeping the heading (no turn); else (the pose itself in a tight place, e.g. the HIVE margin) a short BACK OFF
+     * at the current heading to where one of those passes. If none passes, or the pose has
      * a corner a little past a wall (pose error), the plain park, unchecked: the proven behaviour, never a hold.
      */
     public static List<Leg> park(Pose from, Slot slot) {
@@ -290,6 +291,51 @@ public final class AutoPlanner {
                 || routeProblem(from, legs, slot.other()) == null) {
             // clear; or the pose itself has a corner a little past a wall (pose error), so nothing could be checked from
             // it and the plain park is the best guess
+            return legs;
+        }
+        List<Leg> checked = checkedPark(from, slot);
+        if (checked != null) {
+            return checked;
+        }
+        // review 12 Dec: e.g. the pose itself inside the HIVE margin: a short BACK OFF at the current heading first
+        // (robot back / left / right / forward, 3 then 6 in), to where a checked park exists
+        Slot partner = slot.other();
+        String startKind = startProblem == null ? null : problemKind(startProblem);
+        double h = Math.toRadians(from.headingDeg);
+        double[][] dirs = {{-Math.cos(h), -Math.sin(h)}, {-Math.sin(h), Math.cos(h)}, {Math.sin(h), -Math.cos(h)},
+                {Math.cos(h), Math.sin(h)}};
+        for (double d : RETREAT_IN) {
+            for (double[] u : dirs) {
+                Pose q = new Pose(from.x + d * u[0], from.y + d * u[1], from.headingDeg);
+                if (footprintProblem(q, partner) != null || !retreatClear(from, q, partner, startKind)) {
+                    continue;
+                }
+                List<Leg> after = checkedPark(q, slot);
+                if (after != null) {
+                    List<Leg> out = new ArrayList<>();
+                    out.add(new Leg(BACK_OFF, q, SPEED_PARK, Action.DRIVE));
+                    out.addAll(after);
+                    return out;
+                }
+            }
+        }
+        // nothing passes the check: the plain park (the proven behaviour before it; the op mode logs
+        // "PARK (no checked route)")
+        return legs;
+    }
+
+    /** A short move at the current heading out of a tight place before the park (see {@link #park}). */
+    public static final String BACK_OFF = "BACK OFF";
+    static final double[] RETREAT_IN = {3.0, 6.0};
+
+    /**
+     * The park from {@code from} that passes {@link #routeProblem}: the plain one; else TURN OUT toward the lane,
+     * turning only where it could spin; else a turn on the spot (TURN_HERE) if it could spin here; else the park keeping
+     * the heading (the op mode logs "PARK without the turn (no room)"). Null when none passes.
+     */
+    private static List<Leg> checkedPark(Pose from, Slot slot) {
+        List<Leg> legs = parkLegs(from, slot, Double.NaN);
+        if (routeProblem(from, legs, slot.other()) == null) {
             return legs;
         }
         // spinClear here proves only a turn on the spot, not one spread over a drive toward a wall (review 12 Dec)
@@ -311,10 +357,30 @@ public final class AutoPlanner {
                 return here;
             }
         }
-        // no room to turn: park keeping the heading (the op mode logs "PARK without the turn (no room)"); nothing passes
-        // the check: the plain park (the proven behaviour before the check; the op mode logs "PARK (no checked route)")
         List<Leg> keep = parkLegs(from, slot, from.headingDeg);
-        return routeProblem(from, keep, slot.other()) == null ? keep : legs;
+        return routeProblem(from, keep, slot.other()) == null ? keep : null;
+    }
+
+    /**
+     * The straight BACK OFF from {@code from} to {@code to} (same heading) meets nothing but what the start pose already
+     * overlaps ({@code startKind}, e.g. the HIVE margin it is moving out of); the end pose is checked by the caller.
+     */
+    private static boolean retreatClear(Pose from, Pose to, Slot partner, String startKind) {
+        for (int i = 1; i <= 6; i++) {
+            double t = i / 6.0;
+            String p = footprintProblem(new Pose(from.x + t * (to.x - from.x), from.y + t * (to.y - from.y),
+                    from.headingDeg), partner);
+            if (p != null && !problemKind(p).equals(startKind)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The kind of a footprint problem (its text before " at "), e.g. "hits the HIVE frame". */
+    private static String problemKind(String problem) {
+        int at = problem.indexOf(" at ");
+        return at < 0 ? problem : problem.substring(0, at);
     }
 
     /** A leg that only turns, on the spot (the op mode holds the spot and turns: no Pedro path of length 0). */

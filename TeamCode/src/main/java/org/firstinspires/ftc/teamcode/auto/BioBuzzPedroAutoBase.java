@@ -360,7 +360,8 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
             List<AutoPlanner.Leg> legs = AutoPlanner.park(from, slot);
             if (!loggedUnchecked) {
                 String problem = AutoPlanner.routeProblem(from, legs, slot.other());
-                if (problem != null) {                          // no route passed the check: the plain park, as before it
+                if (problem != null && !legs.get(0).label.equals(AutoPlanner.BACK_OFF)) {   // BACK OFF: out of the
+                    // tight start, then a checked park. Else no route passed the check: the plain park, as before it
                     log.row(now(), "EVENT", "PARK (no checked route) from " + from + ": " + problem);
                     loggedUnchecked = true;
                 }

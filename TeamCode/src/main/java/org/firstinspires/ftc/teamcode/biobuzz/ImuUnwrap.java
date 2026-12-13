@@ -17,6 +17,9 @@ public final class ImuUnwrap {
 
     /** One IMU reading (degrees, CCW +, may be flipped); returns the flip-safe heading. */
     public double update(double rawDeg) {
+        if (Double.isNaN(rawDeg) || Double.isInfinite(rawDeg)) {
+            return heading;                                     // a bad read: skip it (the next good one is compared
+        }                                                       // with the last good one)
         if (!Double.isNaN(prevRaw)) {
             double step = MecanumMath.normalizeDegrees(rawDeg - prevRaw);
             if (Math.abs(step) > 90) {
