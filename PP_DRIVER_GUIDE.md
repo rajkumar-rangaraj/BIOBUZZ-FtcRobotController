@@ -62,10 +62,10 @@ Then press **START**.
 | **Right stick** | Turn. **Always wins** over the auto aim. |
 | **LB (hold)** | Slow, careful driving |
 | **Right trigger / Left trigger** | Intake IN / OUT |
-| **RB – HOLD** 🔥 | **FIRE:** while you hold it, it turns to the CELL and fires (every ball, non-stop when aimed). **Let go = it stops at once.** (12 Dec night; `PP_FIRE_ON_HOLD = false` = the old tap-once volley.) |
-| **X (hold)** | Aim only, no firing |
+| **RB – HOLD** 🔥 | **FIRE only:** while you hold it, it fires (every ball, when aimed). It does **not** turn the robot: hold **X** to aim. With the flywheel off (Y), RB spins it up first. **Let go = it stops at once.** (12 Dec night; `PP_FIRE_ON_HOLD = false` = the old tap-once volley, `PP_RB_AIMS = true` = RB aims too.) |
+| **X (hold)** | **Aim:** turns to the CELL (and drives to the SHOT SPOT if one is saved). No firing, and it does **not** spin the flywheel (Y does). |
 | **B (hold)** | Unjam the windmill, and stop firing (let go of RB, then hold it again) |
-| **Y** | Pre-spin on/off. Normally leave it ON; the flywheel is ready when you get there. |
+| **Y** | **Flywheel on/off** (12 Dec night, like Shot Table). **ON at the start**: it runs at the shot speed all the time, so it is ready when you fire. Off: it stops (RB still spins it up and fires once it is ready). The screen shows `Flywheel ON (Y)` / `off (Y)`. |
 | **A** | Flower arm out / in |
 | **D-pad UP / DOWN** | Far / near shot speed (only if the auto speed is wrong) |
 | **Options (tap)** | "The intake points away from me **now**". Use it after a big crash if driving feels wrong. |
@@ -80,7 +80,7 @@ Then press **START**.
 ### How to shoot
 1. Drive to your shooting spot (**30–50 in from the CELL**).
 2. **Stop moving.**
-3. **HOLD RB** until the robot is empty.
+3. **Hold X** to aim (the robot turns to the CELL), and **hold RB** to fire until the robot is empty. Keep the flywheel ON (Y).
 4. The controller buzzes when firing starts, and buzzes twice when the robot is empty: **let go of RB**. Letting go earlier stops at once.
 5. Drive away and get more balls.
 

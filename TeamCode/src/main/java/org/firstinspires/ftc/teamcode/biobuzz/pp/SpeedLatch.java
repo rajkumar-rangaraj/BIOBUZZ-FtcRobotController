@@ -32,7 +32,7 @@ public class SpeedLatch {
         return pocketMoving || (volleyOn && noDistance);
     }
 
-    /** The flywheel runs: aiming / volley, a pocket still turning (a cancel stops it after that pocket), or pre-spin. */
+    /** The flywheel runs: firing (RB), a pocket still turning (a cancel stops it after that pocket), or Y on. */
     public static boolean spin(boolean aiming, boolean pocketMoving, boolean prespin) {
         return aiming || pocketMoving || prespin;
     }

@@ -59,7 +59,8 @@ import java.util.List;
  *                         non-stop at the Tune feed power, stopping only while the aim gate holds; it stops at once
  *                         when the volley ends (RB let go)
  *   X / Square   (hold)   aim only (no firing); also the camera's shot speed again (clears a D-pad preset)
- *   Y / Triangle          auto pre-spin on / off (on: the flywheel runs at the shot speed while near our CELL)
+ *   Y / Triangle          FLYWHEEL on / off (12 Dec night; like Shot Table; ON at start): on = it runs at the shot
+ *                         speed all the time. Off: RB still spins it up and fires once it is ready. X never spins it
  *   A / Cross             flower arm DEPLOY / STOW
  *   B / Circle   (hold)   unjam (windmill backwards) and stop the volley
  *   D-pad up / down       MANUAL shot speed FAR / NEAR;  right / left: trim +/- 10
@@ -68,7 +69,7 @@ import java.util.List;
  *   Options               tap = the intake points AWAY from you now (sets the heading); hold 1 s = field-centric on/off
  *
  * INIT: B = RED, A = BLUE; D-pad LEFT / RIGHT = where the robot starts (AUTO's pose, CELL wall, ALLIANCE wall, or
- * "camera": the first CELL sighting places it, intake pointing AWAY from you); Y = auto pre-spin; X = aim gate;
+ * "camera": the first CELL sighting places it, intake pointing AWAY from you); Y = flywheel on/off; X = aim gate;
  * LB = field-centric; Back = diagnostics log; Options = the intake points away from you now. KEEP THE ROBOT STILL
  * (the Pinpoint calibrates its gyro).
  */
@@ -115,7 +116,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
     private WindmillFeeder feeder = ShotFeeder.standard();
     private final AimGate cameraGate = AimGate.standard();     // CAMERA_ONLY mode: exactly BioBuzz TeleOp's gate
     private boolean aimGateOn = AIM_GATE_ENABLED;
-    private boolean autoPrespin = true;
+    private boolean flywheelOn = true;                          // Y: the flywheel runs (manual, as Shot Table)
     private double launcherPreset = LAUNCHER_NEAR_VELOCITY;
     private String presetName = "NEAR";
     private double launcherTrim = 0;
@@ -210,7 +211,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
             aimGateOn = !aimGateOn;
         }
         if (gamepad1.yWasPressed()) {
-            autoPrespin = !autoPrespin;
+            flywheelOn = !flywheelOn;
         }
         if (gamepad1.leftBumperWasPressed()) {
             BioBuzzMatchState.fieldCentric = !BioBuzzMatchState.fieldCentric;
@@ -242,7 +243,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         telemetry.addData("Pinpoint", pinpoint == null ? "NOT CONFIGURED - camera-only TeleOp"
                 : !pinpoint.ok() ? "calibrating: keep the robot STILL"
                 : pinpointRecalibrations == 0 ? "ok" : "was drifting: recalibrated " + pinpointRecalibrations + " x");
-        telemetry.addData("Auto pre-spin", "%s   (Y)", autoPrespin ? "ON" : "off");
+        telemetry.addData("Flywheel", "%s   (Y)", flywheelOn ? "ON" : "off (RB spins it up)");
         telemetry.addData("Aim gate", "%s   (X)", aimGateOn ? "ON" : "OFF - balls go when the flywheel is ready");
         telemetry.addData("Drive", "%s   (LB)", BioBuzzMatchState.fieldCentric ? "FIELD-CENTRIC" : "robot-centric");
         telemetry.addData("Camera", vision == null ? "NOT FOUND: " + visionError : "ok");
@@ -292,10 +293,10 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         BioBuzzMatchState.clearAutoHeading();
         BioBuzzMatchState.clearAutoPose();
         diag.event("CONFIG", String.format("alliance=%s start=%s start_heading=%.1f pose_known=%s camera=%s pinpoint=%s"
-                        + " pinpoint_recal=%d auto_prespin=%s aim_gate=%s field_centric=%s aim_trim=%.1f feed_power=%.2f"
+                        + " pinpoint_recal=%d flywheel_on=%s aim_gate=%s field_centric=%s aim_trim=%.1f feed_power=%.2f"
                         + " feed_pause=%.2f spot=%s cam_back=%.1f cell_a=(%.1f,%.1f) cell_b=(%.1f,%.1f) battery=%.2f",
                 alliance, start, h, pose.positionKnown() || pose.pending(), vision == null ? "MISSING " + visionError : "ok",
-                pinpoint == null ? "MISSING" : pinpoint.status(), pinpointRecalibrations, autoPrespin, aimGateOn,
+                pinpoint == null ? "MISSING" : pinpoint.status(), pinpointRecalibrations, flywheelOn, aimGateOn,
                 BioBuzzMatchState.fieldCentric, settings.aimTrimDeg, settings.feedPower, settings.feedPauseSec,
                 spot.has() ? String.format("%.1fin@%.0f/%s/%s", spot.rangeIn, spot.speed,
                         spot.cell, spot.source) : "none", PpConstants.CAMERA_BACK_IN, PpConstants.CELL_A_X,
@@ -463,8 +464,8 @@ public class BioBuzzPinpointTeleOp extends OpMode {
 
         // ---------------- Buttons: speed presets, trim, labels ----------------
         if (gamepad1.yWasPressed()) {
-            autoPrespin = !autoPrespin;
-            diag.event("PRESPIN", autoPrespin ? "auto ON" : "auto OFF");
+            flywheelOn = !flywheelOn;
+            diag.event("FLYWHEEL", flywheelOn ? "ON" : "OFF");
         }
         if (gamepad1.left_bumper) {
             ShotResults.Result r = gamepad1.dpadUpWasPressed() ? ShotResults.Result.IN
@@ -532,8 +533,8 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         // the FINAL target (trim included) is held while a pocket turns
         double launcherTarget = speedLatch.update(holdSpeed,
                 Range.clip(baseSpeed + launcherTrim, 0, LAUNCHER_MAX_VELOCITY));
-        boolean nearCell = cam != null || (aim != null && aim.distanceIn <= PpConstants.PRESPIN_MAX_DIST_IN);
-        boolean spin = SpeedLatch.spin(shooting, feeder.feeding(), autoPrespin && nearCell);
+        // 12 Dec night (team): Y = flywheel on/off; RB firing (or a pocket still turning) spins it too; X alone doesn't
+        boolean spin = SpeedLatch.spin(volleyOn, feeder.feeding(), flywheelOn);
         robot.setLauncherVelocity(spin ? launcherTarget : 0);
         boolean ready = robot.updateLauncherReady();
         double flywheel = robot.launcherVelocity();
@@ -935,9 +936,9 @@ public class BioBuzzPinpointTeleOp extends OpMode {
                 : shotSpeed.source() == ShotSpeed.Source.PRESET ? presetName : "AUTO";
         telemetry.addData("Shot speed", "%s %.0f %+.0f = %.0f t/s   (D-pad: UP far, DOWN near, RIGHT/LEFT trim)",
                 speedName, base, launcherTrim, target);
-        telemetry.addData("Launcher", "%s  actual %.0f t/s%s   pre-spin %s", !robot.isLauncherOn() ? "OFF"
+        telemetry.addData("Launcher", "%s  actual %.0f t/s%s   flywheel %s", !robot.isLauncherOn() ? "OFF"
                 : ready ? (settled ? "READY" : "READY, settling") : "spinning up", flywheel,
-                autoPrespin ? "" : " (Y: off)", autoPrespin ? "auto" : "off");
+                flywheelOn ? "" : " (Y: off)", flywheelOn ? "ON (Y)" : "off (Y)");
         if (holdWhy != null && volley.active()) {
             telemetry.addData("BALL HELD", "%s  (goes anyway after %.1f s)", holdWhy, PpConstants.FIRE_GIVEWAY_SEC);
         }
