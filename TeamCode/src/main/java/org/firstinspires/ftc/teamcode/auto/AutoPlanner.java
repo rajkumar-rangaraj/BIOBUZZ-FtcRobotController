@@ -142,7 +142,7 @@ public final class AutoPlanner {
         return Arrays.asList(
                 new Leg("GARDEN TURN", GARDEN_TURN, SPEED_TRANSIT, Action.DRIVE),
                 leg("GARDEN LINE-UP", GARDEN_SWEEP_START_X, GARDEN_LANE_Y, FACE_ALLIANCE_WALL, SPEED_TRANSIT),
-                new Leg("GARDEN APPROACH", new Pose(GARDEN_SWEEP_SLOW_X, GARDEN_LANE_Y, FACE_ALLIANCE_WALL),
+                new Leg("GARDEN APPROACH", new Pose(GARDEN_SWEEP_SLOW_X, GARDEN_WALL_LANE_Y, FACE_ALLIANCE_WALL),
                         SPEED_SWEEP_APPROACH, Action.INTAKE),
                 new Leg("GARDEN SWEEP", new Pose(GARDEN_SWEEP_END_X, GARDEN_SWEEP_LANE_Y, FACE_ALLIANCE_WALL),
                         gardenCorner(), SPEED_SWEEP, Action.INTAKE));

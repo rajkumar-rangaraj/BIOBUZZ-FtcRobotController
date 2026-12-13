@@ -65,6 +65,9 @@ public class AutoPlannerTest {
         assertEquals("team, 12 Dec: the sweep ends with the robot's side on the audience wall",
                 -WALL_IN, end.y - HALF_WIDTH_IN, 1e-9);
         assertTrue("and aims past it", GARDEN_SWEEP_LANE_Y < GARDEN_WALL_LANE_Y);
+        Pose approach = AutoPlanner.toGarden().get(2).to;
+        assertEquals("on the wall before the first POLLEN (review 12 Dec)", GARDEN_WALL_LANE_Y, approach.y, 1e-9);
+        assertTrue("intake 5 in short of the first POLLEN", approach.x - HALF_LENGTH_IN > GARDEN_BALL_X[GARDEN_BALL_X.length - 1]);
     }
 
     @Test

@@ -154,9 +154,9 @@ public final class AutoField {
     public static final double GARDEN_SIDE_GAP_IN = 1.5;
     public static final double GARDEN_LANE_Y = -WALL_IN + HALF_WIDTH_IN + GARDEN_SIDE_GAP_IN;
     /**
-     * Team, 12 Dec: 1.5 in off the audience wall the intake missed the POLLEN. The fast LINE-UP / APPROACH stay on
-     * GARDEN_LANE_Y; the slow sweep slides onto the wall and the corner moves ride it. Robot side touching the wall
-     * (the corner stop, WIGGLE OUT: reachable, so they finish at once) ...
+     * Team, 12 Dec: 1.5 in off the audience wall the intake missed the POLLEN. The fast LINE-UP stays on GARDEN_LANE_Y;
+     * the APPROACH ends on the wall 5 in before the first POLLEN, the sweep and the corner moves ride it. Robot side
+     * touching the wall (APPROACH, the corner stop, WIGGLE OUT: reachable, so they finish at once) ...
      */
     public static final double GARDEN_WALL_LANE_Y = -WALL_IN + HALF_WIDTH_IN;
     /** ... and the SWEEP / WIGGLE IN aim this far into the wall, so the wall holds the robot's side against it. */
