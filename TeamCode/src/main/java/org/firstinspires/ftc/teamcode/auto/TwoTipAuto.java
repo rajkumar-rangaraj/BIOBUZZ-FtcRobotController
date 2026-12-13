@@ -25,7 +25,7 @@ public class TwoTipAuto extends OpMode {
     private final Pose flowerToShootPath4Start = poseFactory.of(46.3911, 136.5297, 90);
     private final Pose flowerToShootPath4 = poseFactory.of(58.0538, 113.821, 90);
     private final Pose shootToParkPath5Start = poseFactory.of(58.0538, 113.821, 90);
-    private final Pose shootToParkPath5 = poseFactory.of(10.0818, 119.0257, 90);
+    private final Pose shootToParkPath5 = poseFactory.of(10.0818, 119.0257, 0);
 
     public void init() {
         shootToGardenPath1();
