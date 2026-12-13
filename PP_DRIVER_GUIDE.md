@@ -1,6 +1,6 @@
 # BioBuzz TeleOp PP – Driver Guide
 
-The new TeleOp. It knows where the robot is on the field, so it **aims by itself** and **fires all your balls with one tap**.
+The new TeleOp. It knows where the robot is on the field, so it **aims by itself** and **fires all your balls while you hold RB**.
 
 If anything feels wrong, switch back to the old **BioBuzz TeleOp**. Nothing in it has changed.
 
@@ -62,9 +62,9 @@ Then press **START**.
 | **Right stick** | Turn. **Always wins** over the auto aim. |
 | **LB (hold)** | Slow, careful driving |
 | **Right trigger / Left trigger** | Intake IN / OUT |
-| **RB – TAP once** 🔥 | **VOLLEY:** turns to the CELL and fires **every ball**. Tap again to stop. |
+| **RB – HOLD** 🔥 | **FIRE:** while you hold it, it turns to the CELL and fires (every ball, non-stop when aimed). **Let go = it stops at once.** (12 Dec night; `PP_FIRE_ON_HOLD = false` = the old tap-once volley.) |
 | **X (hold)** | Aim only, no firing |
-| **B (hold)** | Unjam the windmill, and stop the volley |
+| **B (hold)** | Unjam the windmill, and stop firing (let go of RB, then hold it again) |
 | **Y** | Pre-spin on/off. Normally leave it ON; the flywheel is ready when you get there. |
 | **A** | Flower arm out / in |
 | **D-pad UP / DOWN** | Far / near shot speed (only if the auto speed is wrong) |
@@ -75,18 +75,18 @@ Then press **START**.
 - **PINPOINT + tags:** the robot uses **its own position (Pinpoint)** for the distance and the aim. The camera only **corrects** the position when it sees a CELL. The **Target** line says `… in (pose)`.
 - **No trusted position** (Pinpoint failed or jumped, or not placed yet): it uses the **camera**, like the old TeleOp. The **Target** line says `… in (camera (fallback))`. It never aims or fires at a CELL it has seen **DOWN**.
 - **Pinpoint and camera disagree** by more than 6 in (the robot was pushed): it uses the **camera** until they agree within 3 in for 3 camera frames. If the camera loses the CELL for more than 0.5 s meanwhile, balls are held for at most 2 s more (then it uses the Pinpoint again); a D-pad UP/DOWN speed fires anyway. The check is skipped while the robot moves or turns fast. *After the final review (not reviewed):* the camera is compared with the Pinpoint alone (no camera correction), and after the 2 s the automatic SHOT SPOT drive stays stopped until the camera agrees for 3 frames, or you drive by hand / let go of X. The **Target** line says `(camera (pose/camera disagree))`.
-- The speed (trim included) doesn't change while a ball is being fed; between balls it may, and the next ball waits for the flywheel. Tapping RB to stop mid-ball lets that ball finish at its speed, then the flywheel stops. *(Continuous fire: the speed is held while the windmill turns; it may change only while the aim gate pauses it, and the windmill does not wait for the flywheel after that pause.)*
+- The speed (trim included) doesn't change while a ball is being fed; between balls it may, and the next ball waits for the flywheel. Letting go of RB stops the windmill at once. *(Continuous fire: the speed is held while the windmill turns; it may change only while the aim gate pauses it, and the windmill does not wait for the flywheel after that pause.)*
 
 ### How to shoot
 1. Drive to your shooting spot (**30–50 in from the CELL**).
 2. **Stop moving.**
-3. **TAP RB once. Don't hold it.**
-4. Wait. The controller buzzes when the volley starts, and buzzes twice when the robot is empty.
+3. **HOLD RB** until the robot is empty.
+4. The controller buzzes when firing starts, and buzzes twice when the robot is empty: **let go of RB**. Letting go earlier stops at once.
 5. Drive away and get more balls.
 
-**Don't press RB again for each ball.** One tap fires them all. Pressing again **stops** the volley.
+**Keep holding RB:** it fires every ball while held, each when aimed. After a stop while you still hold it (empty, B, jam), let go and hold it again.
 
-**12 Dec (coach): continuous fire + drive.** Both TeleOps (PP volley, and BioBuzz TeleOp with RB held): once the flywheel is ready the windmill **turns non-stop** (no stop at every pocket, no wait between balls). It stops only while the robot is **not aimed** (the aim gate) and goes on when aimed; a stuck windmill backs off by itself and goes on. The volley / RB release stops the windmill **at once** (not at the next pocket). Driving: **moving + turning together now both happen** (turning no longer slows the drive; at full stick the turn is cut, never below half). To go back to the old behaviour: `CONTINUOUS_FIRE = false` / `DRIVE_TRANSLATION_FIRST = false` in BioBuzzConstants.
+**12 Dec (coach): continuous fire + drive.** Both TeleOps (PP and BioBuzz TeleOp, RB held): once the flywheel is ready the windmill **turns non-stop** (no stop at every pocket, no wait between balls). It stops only while the robot is **not aimed** (the aim gate) and goes on when aimed; a stuck windmill backs off by itself and goes on. The volley / RB release stops the windmill **at once** (not at the next pocket). Driving: **moving + turning together now both happen** (turning no longer slows the drive; at full stick the turn is cut, never below half). To go back to the old behaviour: `CONTINUOUS_FIRE = false` / `DRIVE_TRANSLATION_FIRST = false` in BioBuzzConstants.
 
 ---
 
@@ -113,7 +113,7 @@ Then press **START**.
 | Problem | Fix |
 |---|---|
 | Robot aims at the wrong place | Tap **Options** with the intake pointing away from you, then show the camera our CELL |
-| Balls stuck | Hold **B**, then tap **RB** again |
+| Balls stuck | Hold **B**, then let go of RB and hold **RB** again |
 | Nothing fires | Look at the screen line **BALL HELD** and do what it says |
 | Still bad | **Switch to the old BioBuzz TeleOp** |
 
@@ -127,7 +127,7 @@ Tick each one:
 - [ ] **Start: CAMERA.** Show the camera our CELL. The screen changes to **PINPOINT + tags**.
 - [ ] **Hold X** while the CELL is **behind you** (camera can't see it). The robot turns to it by itself.
 - [ ] **Hold X**, and someone **pushes** the robot. It turns back.
-- [ ] **3 balls, tap RB once.** All 3 go, and it buzzes twice at the end.
+- [ ] **3 balls, hold RB.** All 3 go, and it buzzes twice at the end. Let go mid-volley: it stops at once.
 - [ ] **Distance check:** at your shooting spots, the **Target** distance `(pose)` should match a tape measure from the camera to the CELL (within ~2 in). If not, tell the programmers (camera / CELL positions in PpConstants).
 - [ ] **Save the SHOT SPOT again (Back)** with this TeleOp: a spot saved before (camera distance) can be a few inches off the Pinpoint distance.
 - [ ] **Shoot 40 balls with the old TeleOp and 40 with the new one**, from the same spots. A helper writes down IN / SHORT / LONG / SIDE for each ball.

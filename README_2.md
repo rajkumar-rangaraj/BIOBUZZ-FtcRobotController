@@ -421,7 +421,7 @@ Why (logs 7–14 Nov): drivers released and pressed FIRE again before almost eve
 - Keep the robot still in INIT (the Pinpoint calibrates its gyro).
 
 **Driving:**
-- **RB = VOLLEY (tap, don't hold).** One tap turns onto the CELL (and drives to the SHOT SPOT if one is saved) and fires every ball. Each ball waits until the robot is aimed and the flywheel has settled (no overshoot after the last ball). After 2 s a held ball goes anyway only if the aim is within 5° (by the Pinpoint and, when it sees the CELL, by the camera) and you aren't turning; a SHOT SPOT that can't be reached is given up instead. It stops by itself when the robot is empty (5 pockets without a ball) or jams. Tap RB again, or B, to stop it.
+- **RB = VOLLEY (12 Dec night: HOLD RB to fire, let go = stop at once; `PP_FIRE_ON_HOLD = false` = the tap described here).** One tap turns onto the CELL (and drives to the SHOT SPOT if one is saved) and fires every ball. Each ball waits until the robot is aimed and the flywheel has settled (no overshoot after the last ball). After 2 s a held ball goes anyway only if the aim is within 5° (by the Pinpoint and, when it sees the CELL, by the camera) and you aren't turning; a SHOT SPOT that can't be reached is given up instead. It stops by itself when the robot is empty (5 pockets without a ball) or jams. Tap RB again, or B, to stop it.
 - **X (hold)** = aim only. **Y** = auto pre-spin on/off (on: the flywheel runs at the shot speed whenever the robot is within 80 in of our CELL, so it is ready on arrival).
 - **Right stick always wins** over the auto aim (the ball waits while you turn).
 - **Options tap** = the intake points away from you now (fixes the heading after a hard hit). Hold 1 s = field-centric on/off.

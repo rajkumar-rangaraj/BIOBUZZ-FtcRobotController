@@ -41,8 +41,9 @@ import java.util.List;
  *     the position is corrected. The flywheel table (ShotSpeed) is exactly as in BioBuzz TeleOp; its distance comes
  *     from the pose (the camera's floor distance computed from the pose) and from the camera only when the pose isn't
  *     trusted (PpConstants.DISTANCE_FROM_POSE).
- *   - RB = VOLLEY: one tap fires every ball (no holding, no re-pressing). Tap RB again, or B, to stop. It stops by
- *     itself when the windmill turns VOLLEY_EMPTY_POCKETS pockets with nothing in them, or on a jam.
+ *   - RB = VOLLEY. PP_FIRE_ON_HOLD (12 Dec night, default): HOLD RB to fire, let go to stop at once (as BioBuzz
+ *     TeleOp). Else one tap fires every ball, tap again to stop. B also stops it. It stops by itself when the windmill
+ *     turns VOLLEY_EMPTY_POCKETS pockets with nothing in them, or on a jam (held: let go, then press again).
  *   - Each ball waits until the robot is aimed (Pinpoint heading, and the camera when it sees the CELL) and the
  *     flywheel has settled (no overshoot after the last ball). A ball held 2 s goes anyway.
  *   - The aim holds against a push (the heading lock runs every loop on the Pinpoint heading).
@@ -53,9 +54,10 @@ import java.util.List;
  *   Right stick X         turn - always wins over the auto aim
  *   Left bumper  (hold)   precision drive
  *   Right trigger / Left  intake IN / OUT
- *   Right bumper (TAP)    VOLLEY on / off. CONTINUOUS_FIRE (12 Dec): once the flywheel is ready the windmill turns
+ *   Right bumper (HOLD)   VOLLEY while held (PP_FIRE_ON_HOLD; false: TAP on / off). CONTINUOUS_FIRE (12 Dec): once the
+ *                         flywheel is ready the windmill turns
  *                         non-stop at the Tune feed power, stopping only while the aim gate holds; it stops at once
- *                         when the volley ends
+ *                         when the volley ends (RB let go)
  *   X / Square   (hold)   aim only (no firing); also the camera's shot speed again (clears a D-pad preset)
  *   Y / Triangle          auto pre-spin on / off (on: the flywheel runs at the shot speed while near our CELL)
  *   A / Cross             flower arm DEPLOY / STOW
@@ -492,8 +494,11 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         lastAimX = aimX;
 
         // ---------------- Volley + shot speed ----------------
-        boolean firePressed = gamepad1.rightBumperWasPressed();
-        boolean volleyOn = volley.active();
+        // FIRE: RB held (PP_FIRE_ON_HOLD, as BioBuzz TeleOp) or tapped. Held: let go = the volley (and the windmill)
+        // stops in this very loop, not one loop later at volley.update
+        boolean fireHeld = gamepad1.right_bumper;
+        boolean firePressed = volley.holdToFire() ? fireHeld : gamepad1.rightBumperWasPressed();
+        boolean volleyOn = volley.active() && !(volley.holdToFire() && !fireHeld);
         boolean aiming = volleyOn || aimX;
         // Held while a pocket turns (from the speed commanded when it started); between pockets a new speed goes
         // through and the next pocket waits for the flywheel to be ready and settled at it
@@ -912,7 +917,8 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         String modeText = mode == Mode.POSE ? "PINPOINT + tags"
                 : mode == Mode.HEADING_ONLY ? "camera aim (position not known yet - point the camera at our CELL)"
                 : "CAMERA ONLY (no Pinpoint)";
-        telemetry.addData("Aim", "%s   %s", modeText, volley.active() ? "** VOLLEY **" : "RB = volley");
+        telemetry.addData("Aim", "%s   %s", modeText, volley.active() ? "** VOLLEY **"
+                : volley.holdToFire() ? "hold RB = fire" : "RB = volley");
         if (pose.positionKnown()) {
             telemetry.addData("Robot", "x %.0f  y %.0f  hdg %.0f   fixes %d, last %.1f in off", pose.x(), pose.y(),
                     pose.headingDeg(), fixes + snaps, lastResidual);

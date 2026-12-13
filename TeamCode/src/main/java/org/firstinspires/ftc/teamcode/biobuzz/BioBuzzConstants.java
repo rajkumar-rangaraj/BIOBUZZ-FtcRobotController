@@ -188,6 +188,10 @@ public final class BioBuzzConstants {
     // on. false = the old pocket-by-pocket ShotFeeder. AUTO and Shot Table always use ShotFeeder.
     public static final boolean CONTINUOUS_FIRE = true;
     public static final double CONTINUOUS_FIRE_STALL_SEC = 0.3;
+    // 12 Dec night coach: BioBuzz TeleOp PP fires while RB is HELD (as BioBuzz TeleOp): RB held = the volley (turn to
+    // the CELL, aim gate, DOWN veto, range hold, continuous windmill), released = it stops at once. After a stop while
+    // RB is still held (B, empty, jam) let go and press again. false = tap RB once to fire every ball, tap again to stop.
+    public static final boolean PP_FIRE_ON_HOLD = true;
 
     // ---------------- Intake ----------------
     public static final double FEED_INTAKE_BOOST = 0.5;
