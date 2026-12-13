@@ -15,10 +15,10 @@ public class TwoTipAuto extends OpMode {
     private final Pose start = poseFactory.of(56, 8, 270);
     private final Pose shootToGardenPath1 = poseFactory.of(9.4709, 7.6507, 270);
     private final Pose shootToGardenPath1Control1 = poseFactory.of(11.0858, 41.8848, 0);
-    private final Pose gardemToShootPath2Start = poseFactory.of(9.4709, 7.6507, 270);
-    private final Pose gardemToShootPath2 = poseFactory.of(59.603, 131.7557, 90);
-    private final Pose gardemToShootPath2Control1 = poseFactory.of(27.9307, 127.7304, 0);
-    private final Pose gardemToShootPath2Control2 = poseFactory.of(57.973, 97.2922, 0);
+    private final Pose gardenToShootPath2Start = poseFactory.of(9.4709, 7.6507, 270);
+    private final Pose gardenToShootPath2 = poseFactory.of(59.603, 131.7557, 90);
+    private final Pose gardenToShootPath2Control1 = poseFactory.of(27.9307, 127.7304, 0);
+    private final Pose gardenToShootPath2Control2 = poseFactory.of(57.973, 97.2922, 0);
     private final Pose shootToFlowerPath3Start = poseFactory.of(59.603, 131.7557, 90);
     private final Pose shootToFlowerPath3 = poseFactory.of(46.3911, 136.5297, 90);
     private final Pose shootToFlowerPath3Control1 = poseFactory.of(48.8323, 117.7928, 0);
@@ -43,7 +43,7 @@ public class TwoTipAuto extends OpMode {
     }
 
     public Path gardenToShootPath2() {
-        return Paths.curve(gardemToShootPath2Start, gardemToShootPath2Control1, gardemToShootPath2Control2, gardemToShootPath2).linear(gardemToShootPath2Start, gardemToShootPath2);
+        return Paths.curve(gardenToShootPath2Start, gardenToShootPath2Control1, gardenToShootPath2Control2, gardenToShootPath2).linear(gardenToShootPath2Start, gardenToShootPath2);
     }
 
     public Path shootToFlowerPath3() {
