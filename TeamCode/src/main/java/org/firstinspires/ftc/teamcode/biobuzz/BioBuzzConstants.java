@@ -184,12 +184,17 @@ public final class BioBuzzConstants {
     public static final boolean SHOT_SKIP_EMPTY_PAUSE = true;
     public static final double SHOT_EMPTY_WAIT_SEC = 0.10;
     // 12 Dec coach (team tested): both TeleOps (BioBuzz TeleOp RB held, PP volley) turn the windmill CONTINUOUSLY at
-    // the Tune feed power while firing (ContinuousFire): no stop on every pocket, no flywheel wait between balls, no
-    // feed pause / empty-pocket wait. The flywheel must be ready once before the first ball of a burst; the aim gate
-    // still pauses the windmill. A stall (no progress for CONTINUOUS_FIRE_STALL_SEC) backs off SHOT_UNJAM_SEC and goes
+    // CONTINUOUS_FIRE_POWER while firing (ContinuousFire): no stop on every pocket, no flywheel wait between balls, no
+    // feed pause / empty-pocket wait. The flywheel must be ready once before the first ball of a burst, and the aim gate
+    // ok then (12 Dec night: no pauses after that). A stall (no progress for CONTINUOUS_FIRE_STALL_SEC) backs off
+    // SHOT_UNJAM_SEC and goes
     // on. false = the old pocket-by-pocket ShotFeeder. AUTO and Shot Table always use ShotFeeder.
     public static final boolean CONTINUOUS_FIRE = true;
-    public static final double CONTINUOUS_FIRE_STALL_SEC = 0.3;
+    // 12 Dec night (team: "way too fast and stops at times"): the windmill turns at this power (not Tune's feed power,
+    // which AUTO / Tune / Shot Table keep), and only the START of a burst waits for the aim gate. At the lower power a
+    // stall is declared after 0.4 s (was 0.3).
+    public static final double CONTINUOUS_FIRE_POWER = 0.30;
+    public static final double CONTINUOUS_FIRE_STALL_SEC = 0.4;
     // 12 Dec night coach: BioBuzz TeleOp PP fires while RB is HELD (as BioBuzz TeleOp): RB held = the volley (turn to
     // the CELL, aim gate, DOWN veto, range hold, continuous windmill), released = it stops at once. After a stop while
     // RB is still held (B, empty, jam) let go and press again. false = tap RB once to fire every ball, tap again to stop.

@@ -1,11 +1,13 @@
 package org.firstinspires.ftc.teamcode.biobuzz;
 
 /**
- * TeleOp FIRE with the windmill turning continuously at the feed power (BioBuzzConstants.CONTINUOUS_FIRE, coach
- * 12 Dec): no stop on every pocket, no flywheel wait between balls, no pause after a pocket.
+ * TeleOp FIRE with the windmill turning continuously (BioBuzzConstants.CONTINUOUS_FIRE, coach 12 Dec) at
+ * CONTINUOUS_FIRE_POWER (12 Dec night, team: the Tune feed power was way too fast): no stop on every pocket, no
+ * flywheel wait between balls, no pause after a pocket.
  * <ul>
- *   <li>The flywheel must be ready (and the gate ok) once, before the first ball of a burst.</li>
- *   <li>The gate (aim gate) not ok: the windmill stops (PAUSED) and goes on as soon as it is ok again.</li>
+ *   <li>The flywheel must be ready and the gate (aim gate) ok once, before the first ball of a burst.</li>
+ *   <li>Once the windmill has started in a burst the gate no longer stops it (12 Dec night, team: it stopped at times
+ *       when the camera dropped the CELL for a moment).</li>
  *   <li>No progress for {@code stallSec} while powered: back off for {@code unjamSec} (at most a quarter pocket), then
  *       go on. It never gives up: FIRE released (or B) stops it.</li>
  *   <li>FIRE released: the windmill stops at once, wherever it is (no finishing to the pocket boundary).</li>
@@ -49,9 +51,9 @@ public class ContinuousFire implements WindmillFeeder {
         this.stallSec = stallSec;
     }
 
-    /** Feed power as saved by "BioBuzz Tune", the rest from constants. */
+    /** CONTINUOUS_FIRE_POWER (not Tune's feed power: AUTO / Tune keep that), the rest from constants. */
     public static ContinuousFire fromSettings(TeleOpSettings s) {
-        return new ContinuousFire(BioBuzzConstants.INDEXER_TICKS_PER_POCKET, s.feedPower,
+        return new ContinuousFire(BioBuzzConstants.INDEXER_TICKS_PER_POCKET, BioBuzzConstants.CONTINUOUS_FIRE_POWER,
                 BioBuzzConstants.INDEXER_UNJAM_POWER, BioBuzzConstants.SHOT_UNJAM_SEC,
                 BioBuzzConstants.CONTINUOUS_FIRE_STALL_SEC);
     }
@@ -78,24 +80,12 @@ public class ContinuousFire implements WindmillFeeder {
             note("START (flywheel ready)");
             startMoving(t, indexerTicks);
         }
-        if (state == State.UNJAM && gateOk) {
+        if (state == State.UNJAM) {
             if (t - unjamStart < unjamSec
                     && unjamStartTicks - indexerTicks < ShotFeeder.UNJAM_MAX_POCKETS * pocketTicks) {
                 power = -unjamPower;
                 return power;
             }
-            startMoving(t, indexerTicks);
-        }
-        if (!gateOk) {                                          // also ends an automatic back-off (review 12 Dec)
-            if (state != State.PAUSED) {
-                note("PAUSE (aim gate)");
-            }
-            state = State.PAUSED;
-            power = 0;
-            return power;
-        }
-        if (state == State.PAUSED) {
-            note("RESUME (aim gate ok)");
             startMoving(t, indexerTicks);
         }
         if (indexerTicks - progressTicks >= STALL_MIN_TICKS) {

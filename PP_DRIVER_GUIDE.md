@@ -75,7 +75,7 @@ Then press **START**.
 - **PINPOINT + tags:** the robot uses **its own position (Pinpoint)** for the distance and the aim. The camera only **corrects** the position when it sees a CELL. The **Target** line says `… in (pose)`.
 - **No trusted position** (Pinpoint failed or jumped, or not placed yet): it uses the **camera**, like the old TeleOp. The **Target** line says `… in (camera (fallback))`. It never aims or fires at a CELL it has seen **DOWN**.
 - **Pinpoint and camera disagree** by more than 6 in (the robot was pushed): it uses the **camera** until they agree within 3 in for 3 camera frames. If the camera loses the CELL for more than 0.5 s meanwhile, balls are held for at most 2 s more (then it uses the Pinpoint again); a D-pad UP/DOWN speed fires anyway. The check is skipped while the robot moves or turns fast. *After the final review (not reviewed):* the camera is compared with the Pinpoint alone (no camera correction), and after the 2 s the automatic SHOT SPOT drive stays stopped until the camera agrees for 3 frames, or you drive by hand / let go of X. The **Target** line says `(camera (pose/camera disagree))`.
-- The speed (trim included) doesn't change while a ball is being fed; between balls it may, and the next ball waits for the flywheel. Letting go of RB stops the windmill at once. *(Continuous fire: the speed is held while the windmill turns; it may change only while the aim gate pauses it, and the windmill does not wait for the flywheel after that pause.)*
+- The speed (trim included) doesn't change while a ball is being fed; between balls it may, and the next ball waits for the flywheel. Letting go of RB stops the windmill at once. *(Continuous fire: the speed is held while the windmill turns.)*
 
 ### How to shoot
 1. Drive to your shooting spot (**30–50 in from the CELL**).
@@ -86,7 +86,7 @@ Then press **START**.
 
 **Keep holding RB:** it fires every ball while held, each when aimed. After a stop while you still hold it (empty, B, jam), let go and hold it again.
 
-**12 Dec (coach): continuous fire + drive.** Both TeleOps (PP and BioBuzz TeleOp, RB held): once the flywheel is ready the windmill **turns non-stop** (no stop at every pocket, no wait between balls). It stops only while the robot is **not aimed** (the aim gate) and goes on when aimed; a stuck windmill backs off by itself and goes on. The volley / RB release stops the windmill **at once** (not at the next pocket). Driving: **moving + turning together now both happen** (turning no longer slows the drive; at full stick the turn is cut, never below half). To go back to the old behaviour: `CONTINUOUS_FIRE = false` / `DRIVE_TRANSLATION_FIRST = false` in BioBuzzConstants.
+**12 Dec (coach): continuous fire + drive.** Both TeleOps (PP and BioBuzz TeleOp, RB held): once the flywheel is ready the windmill **turns non-stop** (no stop at every pocket, no wait between balls). **12 Dec night (team: too fast, stopped at times):** it turns at `CONTINUOUS_FIRE_POWER` 0.30 (not the Tune feed power), and the aim gate only holds the **start** of a burst: once it turns it no longer stops when the camera loses the CELL for a moment. A stuck windmill (0.4 s) backs off by itself and goes on. The volley / RB release stops the windmill **at once** (not at the next pocket). Driving: **moving + turning together now both happen** (turning no longer slows the drive; at full stick the turn is cut, never below half). To go back to the old behaviour: `CONTINUOUS_FIRE = false` / `DRIVE_TRANSLATION_FIRST = false` in BioBuzzConstants.
 
 ---
 

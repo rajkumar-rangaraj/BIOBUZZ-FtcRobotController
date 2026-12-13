@@ -35,17 +35,29 @@ public class ContinuousFireTest {
         assertEquals(200, f.targetTicks(), 0);
     }
 
+    /** 12 Dec night (team: "stops at times"): the aim gate only holds the START of a burst. */
     @Test
-    public void theAimGatePausesAndResumes() {
-        f.update(0, 0, true, true, true);
-        f.update(DT, 20, true, true, true);
-        assertEquals(0, f.update(2 * DT, 40, true, false, true), 0);
-        assertEquals(ContinuousFire.State.PAUSED, f.state());
-        for (int i = 3; i < 30; i++) {                          // a long pause is no stall
-            assertEquals(0, f.update(i * DT, 40, true, false, true), 0);
+    public void theAimGateOnlyHoldsTheStartOfABurst() {
+        assertEquals("not aimed yet: no start", 0, f.update(0, 0, true, false, true), 0);
+        assertEquals(ContinuousFire.State.WAIT_READY, f.state());
+        assertEquals(0.4, f.update(DT, 0, true, true, true), 0);
+        int ticks = 0;
+        for (int i = 2; i < 30; i++) {                          // the camera drops the CELL now and then: no stop
+            ticks += 20;
+            assertEquals(0.4, f.update(i * DT, ticks, true, i % 4 != 0, true), 0);
         }
-        assertEquals(0.4, f.update(30 * DT, 40, false, true, true), 0);   // no flywheel wait after the pause
         assertEquals(ContinuousFire.State.FEEDING, f.state());
+        f.update(30 * DT, ticks, true, true, false);            // released: the next burst waits for the gate again
+        assertEquals(0, f.update(31 * DT, ticks, true, false, true), 0);
+    }
+
+    @Test
+    public void usesItsOwnPowerNotTunesFeedPower() {
+        TeleOpSettings s = new TeleOpSettings();
+        s.feedPower = 0.45;
+        ContinuousFire c = ContinuousFire.fromSettings(s);
+        c.update(0, 0, true, true, true);
+        assertEquals(BioBuzzConstants.CONTINUOUS_FIRE_POWER, c.update(DT, 10, true, true, true), 0);
     }
 
     @Test
@@ -62,13 +74,12 @@ public class ContinuousFireTest {
     }
 
     @Test
-    public void losingTheAimEndsAnAutomaticBackOff() {
+    public void losingTheAimMidBurstDoesNotStopTheBackOff() {
         f.update(0, 0, true, true, true);
         f.update(0.2, 1, true, true, true);
         assertEquals(-0.35, f.update(0.31, 2, true, true, true), 0);   // stalled: backing off
-        assertEquals(0, f.update(0.35, 0, true, false, true), 0);      // aim lost: stop, no reversing
-        assertEquals(ContinuousFire.State.PAUSED, f.state());
-        assertEquals(0.4, f.update(0.5, 0, true, true, true), 0);      // aimed again: forward
+        assertEquals(-0.35, f.update(0.35, 0, true, false, true), 0);  // aim lost: the back-off goes on
+        assertEquals(0.4, f.update(0.6, -5, true, false, true), 0);    // then forward again, still not aimed
     }
 
     @Test
