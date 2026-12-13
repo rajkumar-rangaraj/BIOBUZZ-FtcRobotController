@@ -27,7 +27,9 @@ import com.qualcomm.robotcore.util.Range;
  *                         unless the driver chose one with the D-pad. A ball goes when aimed, not turning and at the
  *                         distance; a held ball goes anyway 1.5 s after the hold starts (AimGate). The speed follows
  *                         the distance until the first ball of the burst goes, then stays until FIRE is let go, and
- *                         the robot stops driving to the spot (it stays where the speed fits)
+ *                         the robot stops driving to the spot (it stays where the speed fits). CONTINUOUS_FIRE (12 Dec):
+ *                         after the flywheel is ready once, the windmill turns non-stop at the Tune feed power while
+ *                         RB is held, stopping only while the aim gate holds; it stops at once when RB is let go
  *   X / Square   (hold)   HIVE auto-aim without firing (the same turn and SHOT SPOT drive as FIRE). Also switches the
  *                         shot speed back to AUTO (clears a D-pad preset and the trim)
  *   Back / Share          save the SHOT SPOT here: camera distance + current shot speed (needs HIVE tags in view)
@@ -81,7 +83,7 @@ public class BioBuzzTeleOp extends OpMode {
     private final ElapsedTime matchTimer = new ElapsedTime();
     private final ElapsedTime statusTimer = new ElapsedTime();
     private BioBuzzDiag diag = new BioBuzzDiag("teleop", false);
-    private ShotFeeder feeder = ShotFeeder.standard();
+    private WindmillFeeder feeder = ShotFeeder.standard();
     private final BallCounter ballCounter = BallCounter.forTuning();      // launched balls (flywheel dips), diagnostics
     private final GrabTracker grabs = GrabTracker.standard();             // how the flywheel took each ball (GRAB event)
     private double lastFeedingT = -1e9;
@@ -110,7 +112,8 @@ public class BioBuzzTeleOp extends OpMode {
     public void init() {
         robot = new BioBuzzRobot(hardwareMap);
         settings = TeleOpSettings.load();
-        feeder = ShotFeeder.fromSettings(settings).skipEmptyPockets(SHOT_SKIP_EMPTY_PAUSE, settings.feedEmptyWaitSec);
+        feeder = CONTINUOUS_FIRE ? ContinuousFire.fromSettings(settings)
+                : ShotFeeder.fromSettings(settings).skipEmptyPockets(SHOT_SKIP_EMPTY_PAUSE, settings.feedEmptyWaitSec);
         pinpoint = Pinpoint.tryCreate(hardwareMap);
         if (pinpoint != null) {
             pinpoint.reset();                                   // robot still at INIT (AUTO start position to teach AUTO)
@@ -456,15 +459,16 @@ public class BioBuzzTeleOp extends OpMode {
                     ? String.format("%s %d tags bearing %.1f", aimTarget.cell, aimTarget.tagCount, aimTarget.bearingDeg) : "");
         }
         lastAimHadTarget = aim && aimTarget != null;
-        robot.drive(forward, strafe, turn, 1.0);
+        robot.driveTeleOp(forward, strafe, turn, 1.0);
 
-        // ---------------- Intake + windmill (one ball per shot, see ShotFeeder) ----------------
+        // ---------------- Intake + windmill (ContinuousFire, or one ball per shot: ShotFeeder) ----------------
         // Aim gate (AimGate): with our CELL in view the next ball waits for a good, steady aim and, while X or FIRE
         // drives to a saved spot, for the right distance. Every hold gives way after AIM_GATE_GIVEWAY_SEC; X in INIT
         // turns it off.
         boolean aimOk = aimGate.update(matchTimer.seconds(), fire, ready, aimTarget != null,
                 aimTarget != null ? aimTarget.bearingDeg : 0, turn, spotHold);
-        boolean aimHold = fire && ready && !aimOk;
+        // continuous fire: the flywheel dips between balls, the gate still stops the windmill
+        boolean aimHold = fire && (ready || CONTINUOUS_FIRE) && !aimOk;
         if (aimHold != lastAimHold) {
             diag.event(aimHold ? "AIM_HOLD" : "AIM_HOLD_END", aimGate.state() + " "
                     + (aimTarget != null ? String.format("bearing %.1f floor %.1f", aimTarget.bearingDeg, floorIn) : "no target"));
@@ -484,12 +488,14 @@ public class BioBuzzTeleOp extends OpMode {
         lastGiveWay = giveWay;
         double intakePower = gamepad1.right_trigger - gamepad1.left_trigger;
         int indexerTicks = robot.indexerTicks();                // once per loop: the feeder and the grab log share it
+        boolean pocketEnded = false;
         if (gamepad1.b) {
             feeder.reset();
             robot.setIndexerPower(-INDEXER_UNJAM_POWER);
         } else {
             robot.setIndexerPower(feeder.update(matchTimer.seconds(), indexerTicks, ready, aimOk, fire));
             String feedEvent = feeder.event();
+            pocketEnded = feedEvent != null && feedEvent.startsWith("SHOT");
             if (feedEvent != null) {
                 diag.event("FEED", feedEvent + String.format(" | launcher %.0f t/s", robot.launcherVelocity()));
                 if (feedEvent.startsWith("SHOT")) {
@@ -532,7 +538,8 @@ public class BioBuzzTeleOp extends OpMode {
         robot.lastLauncherAmps = launcherAmps;
         double flywheelTarget = robot.isLauncherOn() ? robot.launcherTarget() : 0;
         grabs.sample(now, flywheel, flywheelTarget, indexerTicks, feeder.targetTicks(), feeding, launcherAmps);
-        if (ballCounter.update(now, feeding, flywheelTarget, flywheel)) {
+        // a passed pocket ends the counter's pocket (continuous fire turns through many: up to 2 balls each)
+        if (ballCounter.update(now, feeding && !pocketEnded, flywheelTarget, flywheel)) {
             HiveVision.Target seen = now - lastSeenTargetT <= 1.0 ? lastSeenTarget : null;
             double ballFloorIn = seen == null ? Double.NaN : seen.horizontalIn();
             double table = Double.isNaN(ballFloorIn) ? Double.NaN : shotSpeed.tableSpeed(ballFloorIn);
@@ -618,7 +625,7 @@ public class BioBuzzTeleOp extends OpMode {
         } else if (!aimGate.enabled()) {
             telemetry.addData("Aim gate", "OFF (X in INIT)");
         }
-        telemetry.addData("Windmill", gamepad1.b ? "UNJAM" : String.format("%s  shots %d%s", feeder.state(), feeder.shots(),
+        telemetry.addData("Windmill", gamepad1.b ? "UNJAM" : String.format("%s  shots %d%s", feeder.stateName(), feeder.shots(),
                 feeder.jams() > 0 ? "  jams " + feeder.jams() : ""));
         int waiting = shotResults.waiting(matchTimer.seconds());
         telemetry.addData("Balls", "%d out, results %d (IN %d, short %d, long %d, side %d)%s", shotResults.balls(),

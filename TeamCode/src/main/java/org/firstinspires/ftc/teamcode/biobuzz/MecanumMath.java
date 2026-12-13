@@ -33,6 +33,43 @@ public final class MecanumMath {
         return p;
     }
 
+    /**
+     * TeleOp mixing (DRIVE_TRANSLATION_FIRST): driving comes first and the turn is added on top. Only when a wheel would
+     * go past 1 is the turn cut, never below {@code minTurnFraction} of what was asked; if a wheel is still past 1 all
+     * of it is scaled down together. A translation alone past 1 (full diagonal) is scaled down by itself first.
+     * Wheel powers {LF, RF, LB, RB}, then multiplied by scale.
+     */
+    public static double[] wheelPowersTranslationFirst(double forward, double strafeRight, double turnCw, double scale,
+                                                       double minTurnFraction) {
+        double[] tr = {forward + strafeRight, forward - strafeRight, forward - strafeRight, forward + strafeRight};
+        double[] sign = {1, -1, 1, -1};
+        double trMax = 1.0;
+        for (double v : tr) {
+            trMax = Math.max(trMax, Math.abs(v));
+        }
+        double k = 1.0;                                         // fraction of the turn that fits on every wheel
+        for (int i = 0; i < 4; i++) {
+            tr[i] /= trMax;
+            double c = sign[i] * turnCw;
+            if (c > 0) {
+                k = Math.min(k, (1 - tr[i]) / c);
+            } else if (c < 0) {
+                k = Math.min(k, (1 + tr[i]) / -c);
+            }
+        }
+        k = Math.max(k, Math.max(0, Math.min(1, minTurnFraction)));
+        double[] p = new double[4];
+        double max = 1.0;
+        for (int i = 0; i < 4; i++) {
+            p[i] = tr[i] + sign[i] * turnCw * k;
+            max = Math.max(max, Math.abs(p[i]));
+        }
+        for (int i = 0; i < 4; i++) {
+            p[i] = p[i] / max * scale;
+        }
+        return p;
+    }
+
     /** Robot travel implied by the wheel values {LF, RF, LB, RB} (ticks, inches or speeds). */
     public static double forward(double[] w) {
         return (w[LF] + w[RF] + w[LB] + w[RB]) / 4.0;

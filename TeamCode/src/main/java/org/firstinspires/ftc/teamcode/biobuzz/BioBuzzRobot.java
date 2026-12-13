@@ -123,6 +123,21 @@ public class BioBuzzRobot {
         rightBack.setPower(p[MecanumMath.RB]);
     }
 
+    /** TeleOp driving: translation first, turn on top (DRIVE_TRANSLATION_FIRST; false = {@link #drive}). */
+    public void driveTeleOp(double forward, double strafeRight, double turnCw, double scale) {
+        if (!BioBuzzConstants.DRIVE_TRANSLATION_FIRST) {
+            drive(forward, strafeRight, turnCw, scale);
+            return;
+        }
+        double[] p = MecanumMath.wheelPowersTranslationFirst(forward, strafeRight, turnCw, scale,
+                BioBuzzConstants.DRIVE_MIN_TURN_FRACTION);
+        System.arraycopy(p, 0, lastDrivePower, 0, 4);
+        leftFront.setPower(p[MecanumMath.LF]);
+        rightFront.setPower(p[MecanumMath.RF]);
+        leftBack.setPower(p[MecanumMath.LB]);
+        rightBack.setPower(p[MecanumMath.RB]);
+    }
+
     public void stopDrive() {
         drive(0, 0, 0, 0);
     }

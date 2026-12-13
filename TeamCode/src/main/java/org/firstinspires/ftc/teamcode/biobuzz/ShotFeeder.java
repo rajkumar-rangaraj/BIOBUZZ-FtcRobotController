@@ -18,7 +18,7 @@ package org.firstinspires.ftc.teamcode.biobuzz;
  * such a hold stops the windmill there (the flywheel may stop too); the next FIRE finishes that pocket first.
  * No FTC SDK dependency, so it is unit-tested on the laptop.
  */
-public class ShotFeeder {
+public class ShotFeeder implements WindmillFeeder {
 
     public enum State { IDLE, WAIT_READY, FEEDING, UNJAM, JAMMED }
 
@@ -360,6 +360,14 @@ public class ShotFeeder {
 
     public boolean feeding() {
         return state == State.FEEDING;
+    }
+
+    public boolean jammed() {
+        return state == State.JAMMED;
+    }
+
+    public String stateName() {
+        return state.toString();
     }
 
     /** Event text from the last update (null if nothing happened). */

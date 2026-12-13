@@ -71,6 +71,12 @@ public final class BioBuzzConstants {
     public static final double STRAFE_MULTIPLIER = 1.10;                         // CALIBRATE (strafe 48 in)
     public static final double SLOW_DRIVE_SCALE = 0.35;
     public static final double ARM_DEPLOYED_DRIVE_SCALE = 0.30;
+    // 12 Dec coach: in both TeleOps turning stole power from driving (the old mix scaled all wheels together, so full
+    // stick + full turn drove at half speed). Now driving comes first, the turn on top; only past full power is the turn
+    // cut, never below DRIVE_MIN_TURN_FRACTION of the stick (MecanumMath.wheelPowersTranslationFirst). false = old mix.
+    // AUTO always uses the old mix.
+    public static final boolean DRIVE_TRANSLATION_FIRST = true;
+    public static final double DRIVE_MIN_TURN_FRACTION = 0.5;
     // Field-centric TeleOp driving (FieldHeading): stick up = away from the drivers whichever way the robot faces. OFF by
     // default since 10 Nov night (the drivers prefer robot-centric); LB / L1 in TeleOp INIT or holding Options 1 s in
     // the match turns it on (kept until the robot app restarts). Heading from the Pinpoint, the IMU when the Pinpoint
@@ -173,6 +179,13 @@ public final class BioBuzzConstants {
     // 1.6 %; 0.15 s = 3 %, none.
     public static final boolean SHOT_SKIP_EMPTY_PAUSE = true;
     public static final double SHOT_EMPTY_WAIT_SEC = 0.10;
+    // 12 Dec coach (team tested): both TeleOps (BioBuzz TeleOp RB held, PP volley) turn the windmill CONTINUOUSLY at
+    // the Tune feed power while firing (ContinuousFire): no stop on every pocket, no flywheel wait between balls, no
+    // feed pause / empty-pocket wait. The flywheel must be ready once before the first ball of a burst; the aim gate
+    // still pauses the windmill. A stall (no progress for CONTINUOUS_FIRE_STALL_SEC) backs off SHOT_UNJAM_SEC and goes
+    // on. false = the old pocket-by-pocket ShotFeeder. AUTO and Shot Table always use ShotFeeder.
+    public static final boolean CONTINUOUS_FIRE = true;
+    public static final double CONTINUOUS_FIRE_STALL_SEC = 0.3;
 
     // ---------------- Intake ----------------
     public static final double FEED_INTAKE_BOOST = 0.5;

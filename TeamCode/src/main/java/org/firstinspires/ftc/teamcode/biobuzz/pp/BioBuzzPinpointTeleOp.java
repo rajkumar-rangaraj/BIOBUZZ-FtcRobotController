@@ -14,6 +14,7 @@ import org.firstinspires.ftc.teamcode.biobuzz.BallCounter;
 import org.firstinspires.ftc.teamcode.biobuzz.BioBuzzDiag;
 import org.firstinspires.ftc.teamcode.biobuzz.BioBuzzMatchState;
 import org.firstinspires.ftc.teamcode.biobuzz.BioBuzzRobot;
+import org.firstinspires.ftc.teamcode.biobuzz.ContinuousFire;
 import org.firstinspires.ftc.teamcode.biobuzz.FieldHeading;
 import org.firstinspires.ftc.teamcode.biobuzz.GrabTracker;
 import org.firstinspires.ftc.teamcode.biobuzz.HiveVision;
@@ -26,6 +27,7 @@ import org.firstinspires.ftc.teamcode.biobuzz.ShotResults;
 import org.firstinspires.ftc.teamcode.biobuzz.ShotSpeed;
 import org.firstinspires.ftc.teamcode.biobuzz.TapHold;
 import org.firstinspires.ftc.teamcode.biobuzz.TeleOpSettings;
+import org.firstinspires.ftc.teamcode.biobuzz.WindmillFeeder;
 
 import java.util.List;
 
@@ -51,7 +53,9 @@ import java.util.List;
  *   Right stick X         turn - always wins over the auto aim
  *   Left bumper  (hold)   precision drive
  *   Right trigger / Left  intake IN / OUT
- *   Right bumper (TAP)    VOLLEY on / off
+ *   Right bumper (TAP)    VOLLEY on / off. CONTINUOUS_FIRE (12 Dec): once the flywheel is ready the windmill turns
+ *                         non-stop at the Tune feed power, stopping only while the aim gate holds; it stops at once
+ *                         when the volley ends
  *   X / Square   (hold)   aim only (no firing); also the camera's shot speed again (clears a D-pad preset)
  *   Y / Triangle          auto pre-spin on / off (on: the flywheel runs at the shot speed while near our CELL)
  *   A / Cross             flower arm DEPLOY / STOW
@@ -106,7 +110,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
     private final TapHold optionsButton = new TapHold(FIELD_CENTRIC_HOLD_SEC);
 
     private final ShotSpeed shotSpeed = ShotSpeed.standard();
-    private ShotFeeder feeder = ShotFeeder.standard();
+    private WindmillFeeder feeder = ShotFeeder.standard();
     private final AimGate cameraGate = AimGate.standard();     // CAMERA_ONLY mode: exactly BioBuzz TeleOp's gate
     private boolean aimGateOn = AIM_GATE_ENABLED;
     private boolean autoPrespin = true;
@@ -161,7 +165,8 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         }
         settings = TeleOpSettings.load();
         spot = settings.ppSpot();
-        feeder = ShotFeeder.fromSettings(settings).skipEmptyPockets(SHOT_SKIP_EMPTY_PAUSE, settings.feedEmptyWaitSec);
+        feeder = CONTINUOUS_FIRE ? ContinuousFire.fromSettings(settings)
+                : ShotFeeder.fromSettings(settings).skipEmptyPockets(SHOT_SKIP_EMPTY_PAUSE, settings.feedEmptyWaitSec);
         autoPose = BioBuzzMatchState.autoPose();
         start = autoPose != null ? Start.AUTO : Start.CAMERA;
         pinpoint = Pinpoint.tryCreate(hardwareMap);
@@ -610,7 +615,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         }
         robot.lastDriveHeadingDeg = driveHeading;
         robot.lastFieldDrive = BioBuzzMatchState.fieldCentric && !aiming;
-        robot.drive(forward, strafe, turn, 1.0);
+        robot.driveTeleOp(forward, strafe, turn, 1.0);
 
         // ---------------- Spot save ----------------
         if (gamepad1.backWasPressed()) {
@@ -690,12 +695,17 @@ public class BioBuzzPinpointTeleOp extends OpMode {
             holdWhy = "shot speed switching to the new CELL";
         }
         double intakePower = gamepad1.right_trigger - gamepad1.left_trigger;
+        boolean pocketEnded = false;
         if (gamepad1.b) {
             feeder.reset();
             robot.setIndexerPower(-INDEXER_UNJAM_POWER);
         } else {
-            robot.setIndexerPower(feeder.update(t, indexerTicks, ready, aimOk && settled && !speedMismatch, volleyOn));
+            // continuous fire: ready + settled only before the first ball; the aim gates pause it
+            robot.setIndexerPower(CONTINUOUS_FIRE
+                    ? feeder.update(t, indexerTicks, ready && settled, aimOk && !speedMismatch, volleyOn)
+                    : feeder.update(t, indexerTicks, ready, aimOk && settled && !speedMismatch, volleyOn));
             String feedEvent = feeder.event();
+            pocketEnded = feedEvent != null && feedEvent.startsWith("SHOT");
             if (feedEvent != null) {
                 diag.event("FEED", feedEvent + String.format(" | launcher %.0f t/s target %.0f settled %s", flywheel,
                         launcherTarget, settled));
@@ -731,7 +741,8 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         double amps = watchGrab ? robot.launcherCurrentAmps() : Double.NaN;
         double flywheelTarget = robot.isLauncherOn() ? robot.launcherTarget() : 0;
         grabs.sample(t, flywheel, flywheelTarget, indexerTicks, feeder.targetTicks(), feeding, amps);
-        boolean ball = ballCounter.update(t, feeding, flywheelTarget, flywheel);
+        // a passed pocket ends the counter's pocket (continuous fire turns through many: up to 2 balls each)
+        boolean ball = ballCounter.update(t, feeding && !pocketEnded, flywheelTarget, flywheel);
         if (ball) {
             logBall(t, distance, distSource, launcherTarget, baseSpeed, aimError, turnRate, mode, cam);
         }
@@ -742,7 +753,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         }
 
         // ---------------- Volley state ----------------
-        volley.update(t, firePressed, gamepad1.b, feeder.shots(), ball, feeder.state() == ShotFeeder.State.JAMMED);
+        volley.update(t, firePressed, gamepad1.b, feeder.shots(), ball, feeder.jammed());
         if (volley.event() != null) {
             diag.event(volley.active() ? "VOLLEY_START" : "VOLLEY_STOP", volley.event()
                     + String.format(" mode=%s dist=%.1f(%s) aim_err=%.1f", mode, distance, distSource, aimError));
@@ -930,7 +941,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
                     distSource);
         }
         telemetry.addData("Windmill", gamepad1.b ? "UNJAM" : String.format("%s  pockets %d%s  volley balls %d",
-                feeder.state(), feeder.shots(), feeder.jams() > 0 ? "  jams " + feeder.jams() : "", volley.balls()));
+                feeder.stateName(), feeder.shots(), feeder.jams() > 0 ? "  jams " + feeder.jams() : "", volley.balls()));
         int waiting = shotResults.waiting(matchTimer.seconds());
         telemetry.addData("Balls", "%d out, results %d (IN %d)%s", shotResults.balls(), shotResults.labelled(),
                 shotResults.count(ShotResults.Result.IN), waiting > 0 ? "  " + waiting + " waiting: LB + D-pad" : "");

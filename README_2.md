@@ -351,6 +351,8 @@ The spot and the last alliance are saved in `/sdcard/biobuzz_teleop.txt`, so the
   - They come from `tools/shot_model.py`: upward CELL lips 53.5 / 65.1 in from the field CAD, 74° exit 9 in above the tiles, drag and topspin included.
   - The ball-speed factor (0.85–0.93) is still a guess, so start at NEAR and trim with the D-pad (15 t/s per press then; 10 since 10 Nov).
 - **FIRE waits** until the flywheel has held within ±30 t/s of the target for 0.1 s.
+  - **12 Dec (coach), `CONTINUOUS_FIRE`:** only before the first ball of a burst. While RB is held the windmill then turns non-stop at the Tune feed power (no stop per pocket, no wait for the flywheel, no feed pause); it stops only while the aim gate holds, backs off by itself when stuck, and stops at once when RB is let go. B still unjams. `CONTINUOUS_FIRE = false` = the old pocket-by-pocket feed.
+  - **12 Dec, `DRIVE_TRANSLATION_FIRST`:** turning no longer slows driving (both TeleOps): the turn is added on top of the drive and cut (never below half) only when a wheel would pass full power.
   - The old rule (at least target − 100) was much looser.
   - The ball would score within about ±4.7 % of the right speed.
   - If the speed can't settle for 1 s but stays between 60 t/s below and 30 t/s above the target, FIRE goes anyway. The screen then shows `READY (speed not settled)` and the log records `READY_FALLBACK`. Too fast never fires (e.g. just after FAR → NEAR).
