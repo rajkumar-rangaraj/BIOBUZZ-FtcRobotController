@@ -237,7 +237,7 @@ public final class BioBuzzConstants {
     // CELL in front 32.8-36.4 in on 14 Nov). 13 Nov: 1450 (the NEAR preset then) from there went slightly LONG (team) ->
     // 1440; 14 Nov evening: 1440 still sent a few balls long (team), and TeleOp's 1400 is good from the same distance
     // (its SHOT SPOT: 32.8 in) -> 1400. CALIBRATE at the shot spot in LAUNCHER_TRIM_STEP steps.
-    public static final double AUTO_LAUNCH_VELOCITY = 1400;
+    public static final double AUTO_LAUNCH_VELOCITY = 1420;                     // 12 Dec Shot Table: 1420 at 36.5 in (was 1400)
     public static final int AUTO_FEED_POCKETS = 12;                              // up to 3 full turns (not every pocket launches)
     public static final double AUTO_FIRE_SETTLE_SEC = 0.5;                       // still robot before firing: balls settle
     public static final double AUTO_FEED_POWER = 0.3;                            // ContinuousFeeder power (not used by AUTO now)
