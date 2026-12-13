@@ -278,16 +278,18 @@ public final class AutoPlanner {
      * up to 180 deg: on TO LANE, once the robot is clear of the walls (from the GARDEN / the shot spot that is the open
      * floor at the audience end of the lane: no partner, the HIVE frame 13+ in away). Where the lane point is beside the
      * HIVE (no room to spin there), the turn is on the PARK leg, between the HIVE side and the wall, before the zone.
-     * Every route returned passes {@link #routeProblem} (review 12 Dec): if the plain one doesn't, first TURN OUT toward
-     * the lane, turning only where it could spin; else a turn on the spot here (TURN_HERE) if it could spin here; else the
-     * park keeping the heading (no turn); else no legs at all (the op mode holds). Only from a pose that is itself
-     * impossible (pose error past a wall) the plain park is returned unchecked.
+     * The route is checked with {@link #routeProblem} (review 12 Dec): if the plain one fails, first TURN OUT toward the
+     * lane, turning only where it could spin; else a turn on the spot here (TURN_HERE) if it could spin here; else the
+     * park keeping the heading (no turn). If none passes (e.g. the pose itself overlaps the HIVE margin), or the pose has
+     * a corner a little past a wall (pose error), the plain park, unchecked: the proven behaviour, never a hold.
      */
     public static List<Leg> park(Pose from, Slot slot) {
         List<Leg> legs = parkLegs(from, slot, Double.NaN);
-        if (footprintProblem(from, slot.other()) != null || routeProblem(from, legs, slot.other()) == null) {
-            // clear; or the pose itself is impossible (a corner a little past a wall: pose error), so nothing could be
-            // checked from it and the plain park is the best guess
+        String startProblem = footprintProblem(from, slot.other());
+        if ((startProblem != null && startProblem.startsWith("outside the field"))
+                || routeProblem(from, legs, slot.other()) == null) {
+            // clear; or the pose itself has a corner a little past a wall (pose error), so nothing could be checked from
+            // it and the plain park is the best guess
             return legs;
         }
         // spinClear here proves only a turn on the spot, not one spread over a drive toward a wall (review 12 Dec)
@@ -309,10 +311,10 @@ public final class AutoPlanner {
                 return here;
             }
         }
-        // no room to turn: park keeping the heading (the op mode logs "PARK without the turn (no room)"); nothing clear
-        // at all: no legs (the op mode holds where it is), never a path the check rejected
+        // no room to turn: park keeping the heading (the op mode logs "PARK without the turn (no room)"); nothing passes
+        // the check: the plain park (the proven behaviour before the check; the op mode logs "PARK (no checked route)")
         List<Leg> keep = parkLegs(from, slot, from.headingDeg);
-        return routeProblem(from, keep, slot.other()) == null ? keep : new ArrayList<Leg>();
+        return routeProblem(from, keep, slot.other()) == null ? keep : legs;
     }
 
     /** A leg that only turns, on the spot (the op mode holds the spot and turns: no Pedro path of length 0). */

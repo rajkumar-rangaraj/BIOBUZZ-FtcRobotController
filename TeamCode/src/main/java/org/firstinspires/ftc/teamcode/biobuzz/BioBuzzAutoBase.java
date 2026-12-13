@@ -35,7 +35,8 @@ public abstract class BioBuzzAutoBase extends LinearOpMode implements DriveIO, A
     private String step = "INIT";
     private Pinpoint pinpoint;
     private final OdometryAccumulator odo = new OdometryAccumulator();
-    private double lastWheelF, lastWheelS, pinpointHeading0, imuHeading0;
+    private double lastWheelF, lastWheelS, pinpointHeading0;
+    private ImuUnwrap imu = new ImuUnwrap(0);
     private boolean pinpointWasOk = false;
     private boolean pinpointDisabled = false;
 
@@ -156,10 +157,14 @@ public abstract class BioBuzzAutoBase extends LinearOpMode implements DriveIO, A
         return odo.strafeRightInches();
     }
 
-    /** Control Hub IMU, zeroed at START (no resetYaw: it applied late and gave -30 deg on 31 Oct). */
+    /**
+     * Flip-safe heading since START (CCW +): the Pinpoint's while it is trusted (it doesn't flip), else the hub IMU's,
+     * unwrapped (ImuUnwrap: this robot's IMU yaw flips by 180 near +-90, which the 0 -> 130 -> 0 turns cross). Both are
+     * read once per loop (updateOdometry).
+     */
     @Override
     public double headingDeg() {
-        return MecanumMath.normalizeDegrees(robot.headingDeg() - imuHeading0);
+        return pinpointWasOk ? MecanumMath.normalizeDegrees(pinpoint.headingDeg() - pinpointHeading0) : imu.heading();
     }
 
     @Override
@@ -169,7 +174,9 @@ public abstract class BioBuzzAutoBase extends LinearOpMode implements DriveIO, A
 
     /** Called right after START: zero the robot-relative odometry on the current readings. */
     private void startOdometry() {
-        imuHeading0 = robot.headingDeg();
+        // hub IMU zeroed here (no resetYaw: it applied late and gave -30 deg on 31 Oct), unwrapped from now on
+        imu = new ImuUnwrap(0);
+        imu.update(robot.headingDeg());
         lastWheelF = robot.forwardInches();
         lastWheelS = robot.strafeRightInches();
         if (pinpoint != null) {
@@ -182,12 +189,13 @@ public abstract class BioBuzzAutoBase extends LinearOpMode implements DriveIO, A
     /** Pinpoint when it reports READY, otherwise the wheel encoders - switches per loop, never loses the distance. */
     private void updateOdometry() {
         double wf = robot.forwardInches(), ws = robot.strafeRightInches();
+        double imuHeading = imu.update(robot.headingDeg());
         if (pinpoint != null) {
             pinpoint.update();
         }
         boolean ok = pinpoint != null && !pinpointDisabled && pinpoint.ok();
         if (ok) {
-            double drift = MecanumMath.normalizeDegrees(pinpoint.headingDeg() - pinpointHeading0 - headingDeg());
+            double drift = MecanumMath.normalizeDegrees(pinpoint.headingDeg() - pinpointHeading0 - imuHeading);
             if (Math.abs(drift) > PINPOINT_MAX_HEADING_ERROR_DEG) {    // bad Pinpoint gyro (moved during INIT): stop trusting it
                 pinpointDisabled = true;
                 ok = false;

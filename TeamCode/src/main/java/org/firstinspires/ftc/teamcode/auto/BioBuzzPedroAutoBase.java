@@ -354,27 +354,16 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
     private void park() {
         step = "PARK";
         log.row(now(), "EVENT", String.format("PARK %s from %s (deadline was %.1f s)", slot, redHere(), parkStart()));
-        boolean loggedNoTurn = false, loggedNoPath = false;
+        boolean loggedNoTurn = false, loggedUnchecked = false;
         while (opModeIsActive() && now() < AutoPlanner.MATCH_SEC) {
             Pose from = redHere();
             List<AutoPlanner.Leg> legs = AutoPlanner.park(from, slot);
-            if (legs.isEmpty()) {                               // no route passes the footprint check: never drive one
-                if (!loggedNoPath) {
-                    log.row(now(), "EVENT", "PARK: no clear route from " + from + ": holding, trying again");
-                    loggedNoPath = true;
+            if (!loggedUnchecked) {
+                String problem = AutoPlanner.routeProblem(from, legs, slot.other());
+                if (problem != null) {                          // no route passed the check: the plain park, as before it
+                    log.row(now(), "EVENT", "PARK (no checked route) from " + from + ": " + problem);
+                    loggedUnchecked = true;
                 }
-                step = "PARK: no clear route";
-                follower.hold(follower.pose());
-                ElapsedTime wait = new ElapsedTime();
-                while (opModeIsActive() && wait.seconds() < BLOCKED_WAIT_SEC && pedroDrives) {
-                    holdTick();
-                    loopTick();
-                }
-                if (poseLostOnce) {
-                    afterPoseLost();
-                    return;
-                }
-                continue;
             }
             Pose end = AutoPlanner.end(from, legs);
             if (Math.abs(AutoField.normalizeDeg(end.headingDeg - AutoField.FACE_HIVE)) > 2 && !loggedNoTurn) {

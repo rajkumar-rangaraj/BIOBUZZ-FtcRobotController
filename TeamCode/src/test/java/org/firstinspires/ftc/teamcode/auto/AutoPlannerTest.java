@@ -343,8 +343,9 @@ public class AutoPlannerTest {
     }
 
     /**
-     * Review 12 Dec: park() never returns a route the footprint check rejects. No TURN OUT: a turn on the spot where it
-     * could spin; no room for that either: the park keeping the heading; nothing clear: no legs (the op mode holds).
+     * Review 12 Dec: park() falls back step by step, each fallback only when it passes the footprint check. No TURN OUT:
+     * a turn on the spot where it could spin; no room for that either: the park keeping the heading; nothing passes:
+     * the plain park (the proven behaviour; a hold could wait out AUTO), logged by the op mode.
      */
     @Test
     public void parkNeverReturnsARejectedRoute() {
@@ -358,19 +359,37 @@ public class AutoPlannerTest {
         List<AutoPlanner.Leg> keep = AutoPlanner.park(noRoom, Slot.A);
         assertEquals("PARK without the turn", -90, AutoPlanner.end(noRoom, keep).headingDeg, 1e-9);
         assertNull(AutoPlanner.routeProblem(noRoom, keep, Slot.B));
-        assertTrue("nothing clear: no legs", AutoPlanner.park(new Pose(-58.5, -1.5, -75), Slot.A).isEmpty());
+        for (Pose p : new Pose[]{new Pose(-58.5, -1.5, -75), new Pose(-37.1, -28.25, -15)}) {
+            for (Slot s : Slot.values()) {
+                List<AutoPlanner.Leg> plain = AutoPlanner.park(p, s);
+                assertFalse("nothing passes: the plain park, never a hold (" + p + ")", plain.isEmpty());
+                Pose end = AutoPlanner.end(p, plain);
+                assertEquals(slot(s).x, end.x, 1e-9);
+                assertEquals(FACE_HIVE, end.headingDeg, 1e-9);
+            }
+        }
+        int unchecked = 0, all = 0;
         for (Slot s : Slot.values()) {
             for (double x = -61.5; x <= -10; x += 4.5) {
                 for (double y = -61.5; y <= 61.5; y += 4.5) {
                     for (double h = -150; h <= 180; h += 30) {
                         Pose p = new Pose(x, y, h);
                         if (AutoPlanner.footprintProblem(p, s.other()) == null) {
-                            assertNull(s + " from " + p, AutoPlanner.routeProblem(p, AutoPlanner.park(p, s), s.other()));
+                            all++;
+                            List<AutoPlanner.Leg> legs = AutoPlanner.park(p, s);
+                            assertFalse(legs.isEmpty());
+                            if (AutoPlanner.routeProblem(p, legs, s.other()) != null) {
+                                unchecked++;
+                                assertFalse("a fallback is only returned when it passes",
+                                        legs.get(0).label.equals("TURN OUT")
+                                                || legs.get(0).label.equals(AutoPlanner.TURN_HERE));
+                            }
                         }
                     }
                 }
             }
         }
+        assertTrue("unchecked plain parks are rare: " + unchecked + " of " + all, unchecked * 50 < all);
     }
 
     /** Parking must work from wherever a step is cut short, without touching the partner in the other slot. */
