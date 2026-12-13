@@ -120,6 +120,7 @@ public abstract class BioBuzzAutoBase extends LinearOpMode implements DriveIO, A
                 spot.hasShootPose() ? String.format("pose=fwd %.1f left %.1f hdg %.1f", spot.shootFwdIn, spot.shootLeftIn,
                         spot.shootHeadingDeg) : "pose=none", String.format("aim_trim=%.1f", spot.aimTrimDeg));
         matchStart = clock.seconds();
+        robot.stowArm();                                        // 13 Dec: hold the flower arm up (unpowered, it fell)
         startOdometry();
         try {
             AutoRoute.run(this, this, startDelaySec, shoot);

@@ -235,6 +235,7 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
                 String.format("feed_power=%.2f", settings.feedPower), String.format("feed_pause=%.2f", settings.feedPauseSec),
                 "other_cell=" + (otherCell == null ? "none" : otherCell.cell));
         matchStart = clock.seconds();
+        robot.stowArm();                                        // 13 Dec: hold the flower arm up (unpowered, it fell)
         startForwardIn = robot.forwardInches();
         // TeleOp field-centric start: the robot's heading relative to its drivers. The RED frame's heading is exactly
         // that (RED drivers look along +X; BLUE poses are mirrored into it). The start pose holds for the no-Pedro
