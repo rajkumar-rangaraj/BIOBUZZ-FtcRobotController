@@ -142,10 +142,11 @@ public final class AutoPlanner {
         return Arrays.asList(
                 new Leg("GARDEN TURN", GARDEN_TURN, SPEED_TRANSIT, Action.DRIVE),
                 leg("GARDEN LINE-UP", GARDEN_SWEEP_START_X, GARDEN_LANE_Y, FACE_ALLIANCE_WALL, SPEED_TRANSIT),
-                // Side touching the wall: a plain stop normally, but a pose 1-2 in off can put it just past the wall, so
-                // the wall may also end it (a separate stop Pose = an into-the-wall leg; review 12 Dec: else BLOCKED)
+                // Aims GARDEN_EXTRA_WALL_IN into the audience wall (12 Dec night: still ~2 in off it): the wall may end it
+                // (into-the-wall leg: AGAINST THE WALL, no BLOCKED). No settle time in the estimate: the wall is beside
+                // the robot, not ahead (legSec)
                 new Leg("GARDEN APPROACH", new Pose(GARDEN_SWEEP_SLOW_X, GARDEN_WALL_LANE_Y, FACE_ALLIANCE_WALL),
-                        new Pose(GARDEN_SWEEP_SLOW_X, GARDEN_WALL_LANE_Y, FACE_ALLIANCE_WALL),
+                        new Pose(GARDEN_SWEEP_SLOW_X, GARDEN_TOUCH_LANE_Y, FACE_ALLIANCE_WALL),
                         SPEED_SWEEP_APPROACH, Action.INTAKE),
                 new Leg("GARDEN SWEEP", new Pose(GARDEN_SWEEP_END_X, GARDEN_SWEEP_LANE_Y, FACE_ALLIANCE_WALL),
                         gardenCorner(), SPEED_SWEEP, Action.INTAKE));
@@ -153,7 +154,7 @@ public final class AutoPlanner {
 
     /** Intake bumper against the RED wall at the GARDEN corner, side against the audience wall. */
     public static Pose gardenCorner() {
-        return new Pose(GARDEN_CORNER_X, GARDEN_WALL_LANE_Y, FACE_ALLIANCE_WALL);
+        return new Pose(GARDEN_CORNER_X, GARDEN_TOUCH_LANE_Y, FACE_ALLIANCE_WALL);
     }
 
     /**
@@ -166,7 +167,7 @@ public final class AutoPlanner {
     public static List<Leg> gardenWiggle(Pose at) {
         double outX = Math.min(Math.max(at.x, GARDEN_SWEEP_END_X) + GARDEN_WIGGLE_IN, GARDEN_SWEEP_SLOW_X);
         return Arrays.asList(
-                new Leg("GARDEN WIGGLE OUT", new Pose(outX, GARDEN_WALL_LANE_Y, FACE_ALLIANCE_WALL), SPEED_WIGGLE,
+                new Leg("GARDEN WIGGLE OUT", new Pose(outX, GARDEN_TOUCH_LANE_Y, FACE_ALLIANCE_WALL), SPEED_WIGGLE,
                         Action.INTAKE),
                 new Leg("GARDEN WIGGLE IN", new Pose(GARDEN_SWEEP_END_X, GARDEN_SWEEP_LANE_Y, FACE_ALLIANCE_WALL),
                         gardenCorner(), SPEED_WIGGLE, Action.INTAKE));
@@ -317,15 +318,31 @@ public final class AutoPlanner {
     public static boolean stoppedByPollen(Pose at, Leg leg) {
         boolean cornerLeg = leg.intoWall() && leg.action == Action.INTAKE && leg.stop.distanceTo(gardenCorner()) < 0.01;
         return cornerLeg && at.x - HALF_LENGTH_IN <= POLLEN_LINE_FRONT_X
-                && Math.abs(at.y - GARDEN_WALL_LANE_Y) <= POLLEN_POSE_ERROR_IN + 1.0
+                && Math.abs(at.y - GARDEN_TOUCH_LANE_Y) <= POLLEN_POSE_ERROR_IN + 1.0
                 && Math.abs(normalizeDeg(at.headingDeg - FACE_ALLIANCE_WALL)) <= 20;
     }
 
     public static double legSec(Pose from, Leg leg) {
         double drive = from.distanceTo(leg.stop) / (leg.speed * TOP_SPEED_IN_PER_SEC * SPEED_EFFICIENCY);
         double turn = Math.abs(normalizeDeg(leg.to.headingDeg - from.headingDeg)) / 90 * TURN_SEC_PER_90;
-        return drive + turn / 2 + LEG_OVERHEAD_SEC
-                + (leg.intoWall() && leg.to.distanceTo(leg.stop) > 0.01 ? WALL_SETTLE_SEC : 0);   // aimed past a wall
+        return drive + turn / 2 + LEG_OVERHEAD_SEC + (aimedPastAWallAhead(from, leg) ? WALL_SETTLE_SEC : 0);
+    }
+
+    /**
+     * Aimed past a wall AHEAD of the robot (it stops there and waits WALL_SETTLE_SEC): the aim lies beyond the stop along
+     * the way it drives. The APPROACH aims into the audience wall beside it (12 Dec night): no settle.
+     */
+    static boolean aimedPastAWallAhead(Pose from, Leg leg) {
+        if (!leg.intoWall()) {
+            return false;
+        }
+        double len = from.distanceTo(leg.stop);
+        if (len < 1e-6) {
+            return leg.to.distanceTo(leg.stop) > 0.01;
+        }
+        double ahead = ((leg.to.x - leg.stop.x) * (leg.stop.x - from.x) + (leg.to.y - leg.stop.y) * (leg.stop.y - from.y))
+                / len;
+        return ahead > 0.5;
     }
 
     public static double estimateSec(Pose from, List<Leg> legs) {

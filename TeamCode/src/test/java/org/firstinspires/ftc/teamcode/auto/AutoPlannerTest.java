@@ -66,7 +66,11 @@ public class AutoPlannerTest {
                 -WALL_IN, end.y - HALF_WIDTH_IN, 1e-9);
         assertTrue("and aims past it", GARDEN_SWEEP_LANE_Y < GARDEN_WALL_LANE_Y);
         Pose approach = AutoPlanner.toGarden().get(2).to;
-        assertEquals("on the wall before the first POLLEN (review 12 Dec)", GARDEN_WALL_LANE_Y, approach.y, 1e-9);
+        assertEquals("aims into the wall before the first POLLEN (12 Dec night: 2 in more)", GARDEN_WALL_LANE_Y, approach.y,
+                1e-9);
+        assertEquals(GARDEN_TOUCH_LANE_Y - GARDEN_EXTRA_WALL_IN, approach.y, 1e-9);
+        assertEquals("stops with its side on the wall", -WALL_IN, AutoPlanner.toGarden().get(2).stop.y - HALF_WIDTH_IN,
+                1e-9);
         assertTrue("intake 5 in short of the first POLLEN", approach.x - HALF_LENGTH_IN > GARDEN_BALL_X[GARDEN_BALL_X.length - 1]);
     }
 
@@ -117,7 +121,7 @@ public class AutoPlannerTest {
         assertEquals(GARDEN_SWEEP_SLOW_X, AutoPlanner.gardenWiggle(farBack).get(0).to.x, 1e-9);
         Pose slightlyOffTheLane = new Pose(corner.x + 1, corner.y + 0.7, corner.headingDeg + 4);
         Pose out = AutoPlanner.gardenWiggle(slightlyOffTheLane).get(0).to;
-        assertEquals("back on the wall lane", GARDEN_WALL_LANE_Y, out.y, 1e-9);
+        assertEquals("back on the touching lane (reachable: WIGGLE OUT ends at once)", GARDEN_TOUCH_LANE_Y, out.y, 1e-9);
         assertEquals("square to the wall", FACE_ALLIANCE_WALL, out.headingDeg, 1e-9);
     }
 
@@ -135,9 +139,12 @@ public class AutoPlannerTest {
             if (garden.get(i).label.equals("GARDEN APPROACH")) {
                 AutoPlanner.Leg approach = garden.get(i);
                 assertTrue("the APPROACH may also be ended by the audience wall", approach.intoWall());
-                assertEquals("but aims exactly at its stop", 0, approach.to.distanceTo(approach.stop), 1e-9);
-                assertEquals("so no wall settle time in the estimate",
-                        AutoPlanner.LEG_OVERHEAD_SEC, AutoPlanner.legSec(approach.stop, approach), 1e-9);
+                assertEquals("aims GARDEN_EXTRA_WALL_IN into the audience wall", GARDEN_EXTRA_WALL_IN,
+                        approach.stop.y - approach.to.y, 1e-9);
+                Pose lineUp = garden.get(i - 1).to;
+                AutoPlanner.Leg plain = new AutoPlanner.Leg("PLAIN", approach.stop, approach.speed, approach.action);
+                assertEquals("the wall is beside it, not ahead: no wall settle time in the estimate",
+                        AutoPlanner.legSec(lineUp, plain), AutoPlanner.legSec(lineUp, approach), 1e-9);
                 continue;
             }
             assertTrue(garden.get(i).label + " is a plain leg", !garden.get(i).intoWall());
@@ -199,7 +206,7 @@ public class AutoPlannerTest {
         List<AutoPlanner.Leg> garden = AutoPlanner.toGarden();
         AutoPlanner.Leg sweep = garden.get(garden.size() - 1);
         double firstPollenX = GARDEN_BALL_X[GARDEN_BALL_X.length - 1];
-        Pose atFirst = new Pose(firstPollenX + AutoPlanner.POLLEN_RADIUS_IN + HALF_LENGTH_IN, GARDEN_WALL_LANE_Y,
+        Pose atFirst = new Pose(firstPollenX + AutoPlanner.POLLEN_RADIUS_IN + HALF_LENGTH_IN, GARDEN_TOUCH_LANE_Y,
                 FACE_ALLIANCE_WALL);                            // intake touching the first POLLEN
         assertFalse("too far from the corner for AT THE WALL", AutoPlanner.atWall(atFirst, sweep));
         assertTrue(AutoPlanner.stoppedByPollen(atFirst, sweep));

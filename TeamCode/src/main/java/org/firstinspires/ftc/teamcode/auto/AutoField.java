@@ -156,10 +156,16 @@ public final class AutoField {
     /**
      * Team, 12 Dec: 1.5 in off the audience wall the intake missed the POLLEN. The fast LINE-UP stays on GARDEN_LANE_Y;
      * the APPROACH ends on the wall 5 in before the first POLLEN, the sweep and the corner moves ride it. Robot side
-     * touching the wall (APPROACH, the corner stop, WIGGLE OUT: reachable, so they finish at once) ...
+     * touching the wall (where the wall stops it: the corner stop, the APPROACH stop, WIGGLE OUT, reachable) ...
      */
-    public static final double GARDEN_WALL_LANE_Y = -WALL_IN + HALF_WIDTH_IN;
-    /** ... and the SWEEP / WIGGLE IN aim this far into the wall, so the wall holds the robot's side against it. */
+    public static final double GARDEN_TOUCH_LANE_Y = -WALL_IN + HALF_WIDTH_IN;
+    /**
+     * ... and 12 Dec night (team: still ~2 in off the wall during the sweep, pose error) the APPROACH aims this much
+     * further into the audience wall (its stop stays GARDEN_TOUCH_LANE_Y: the wall may end it, no BLOCKED) ...
+     */
+    public static final double GARDEN_EXTRA_WALL_IN = 2.0;
+    public static final double GARDEN_WALL_LANE_Y = GARDEN_TOUCH_LANE_Y - GARDEN_EXTRA_WALL_IN;
+    /** ... and the SWEEP / WIGGLE IN aim this far beyond that, so the wall holds the robot's side against it. */
     public static final double GARDEN_WALL_PUSH_IN = 1.0;
     public static final double GARDEN_SWEEP_LANE_Y = GARDEN_WALL_LANE_Y - GARDEN_WALL_PUSH_IN;
     public static final double GARDEN_SWEEP_START_X = -36.0;
