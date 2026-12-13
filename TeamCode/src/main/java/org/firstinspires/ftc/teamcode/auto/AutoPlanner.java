@@ -419,6 +419,30 @@ public final class AutoPlanner {
         return leg.intoWall() && at.distanceTo(leg.stop) <= WALL_CONTACT_BAND_IN;
     }
 
+    /** POLLEN radius: their centres are this far off the audience wall (CAD), touching it. */
+    public static final double POLLEN_RADIUS_IN = WALL_IN + GARDEN_BALL_Y;
+    /** Pose error allowed for "stopped by the POLLEN line" (the robot is often 1-2 in off where it thinks it is). */
+    public static final double POLLEN_POSE_ERROR_IN = 2.0;
+    /**
+     * The intake front at or past this x (RED frame) on the GARDEN wall lane = touching the POLLEN line: the first
+     * POLLEN's near edge, plus the pose error.
+     */
+    public static final double POLLEN_LINE_FRONT_X = GARDEN_BALL_X[GARDEN_BALL_X.length - 1] + POLLEN_RADIUS_IN
+            + POLLEN_POSE_ERROR_IN;
+
+    /**
+     * Team, 12 Dec night: since the sweep rides the audience wall, the intake drives straight into the POLLEN line, and a
+     * stop there (POLLEN pushed against the corner, ~11 in from it) was BLOCKED -> park without the corner dwell. On a
+     * leg into the GARDEN corner (SWEEP, WIGGLE IN), stopped with the intake front within the POLLEN line, on the wall
+     * lane and square to the RED wall = the GARDEN is reached (as AT THE WALL). Stopped before the line = still BLOCKED.
+     */
+    public static boolean stoppedByPollen(Pose at, Leg leg) {
+        boolean cornerLeg = leg.intoWall() && leg.action == Action.INTAKE && leg.stop.distanceTo(gardenCorner()) < 0.01;
+        return cornerLeg && at.x - HALF_LENGTH_IN <= POLLEN_LINE_FRONT_X
+                && Math.abs(at.y - GARDEN_WALL_LANE_Y) <= POLLEN_POSE_ERROR_IN + 1.0
+                && Math.abs(normalizeDeg(at.headingDeg - FACE_ALLIANCE_WALL)) <= 20;
+    }
+
     public static double legSec(Pose from, Leg leg) {
         double drive = from.distanceTo(leg.stop) / (leg.speed * TOP_SPEED_IN_PER_SEC * SPEED_EFFICIENCY);
         double turn = Math.abs(normalizeDeg(leg.to.headingDeg - from.headingDeg)) / 90 * TURN_SEC_PER_90;

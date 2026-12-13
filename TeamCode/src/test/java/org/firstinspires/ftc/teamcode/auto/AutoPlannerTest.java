@@ -275,6 +275,36 @@ public class AutoPlannerTest {
         assertEquals("1 in before the lane point: turns over the rest", 0, toLane.turnWindow(1.0)[0], 1e-9);
     }
 
+    /**
+     * 12 Dec night: riding the wall, the intake drives into the POLLEN line. Stopped there on the SWEEP (or WIGGLE IN) =
+     * the GARDEN is reached (corner dwell, backing off from where it stopped); stopped well before it = BLOCKED.
+     */
+    @Test
+    public void stopAtThePollenLineCountsAsTheGarden() {
+        List<AutoPlanner.Leg> garden = AutoPlanner.toGarden();
+        AutoPlanner.Leg sweep = garden.get(garden.size() - 1);
+        double firstPollenX = GARDEN_BALL_X[GARDEN_BALL_X.length - 1];
+        Pose atFirst = new Pose(firstPollenX + AutoPlanner.POLLEN_RADIUS_IN + HALF_LENGTH_IN, GARDEN_WALL_LANE_Y,
+                FACE_ALLIANCE_WALL);                            // intake touching the first POLLEN
+        assertFalse("too far from the corner for AT THE WALL", AutoPlanner.atWall(atFirst, sweep));
+        assertTrue(AutoPlanner.stoppedByPollen(atFirst, sweep));
+        assertTrue("2 in pose error", AutoPlanner.stoppedByPollen(
+                new Pose(atFirst.x + 2, atFirst.y + 1.5, atFirst.headingDeg + 5), sweep));
+        assertTrue("further in, too", AutoPlanner.stoppedByPollen(new Pose(atFirst.x - 6, atFirst.y, 180), sweep));
+        assertTrue("WIGGLE IN as well", AutoPlanner.stoppedByPollen(atFirst,
+                AutoPlanner.gardenWiggle(atFirst).get(1)));
+        assertEquals("the wiggle backs off from where it stopped", atFirst.x + GARDEN_WIGGLE_IN,
+                AutoPlanner.gardenWiggle(atFirst).get(0).to.x, 1e-9);
+        Pose before = new Pose(atFirst.x + 10, atFirst.y, FACE_ALLIANCE_WALL);
+        assertFalse("10 in before the line: BLOCKED", AutoPlanner.stoppedByPollen(before, sweep) || AutoPlanner.atWall(before,
+                sweep));
+        assertFalse("at the sweep start (APPROACH stop): BLOCKED",
+                AutoPlanner.stoppedByPollen(garden.get(garden.size() - 2).stop, sweep));
+        assertFalse("off the wall lane", AutoPlanner.stoppedByPollen(new Pose(atFirst.x, atFirst.y + 6, 180), sweep));
+        assertFalse("only the legs into the corner", AutoPlanner.stoppedByPollen(atFirst, garden.get(garden.size() - 2)));
+        assertFalse(AutoPlanner.stoppedByPollen(atFirst, AutoPlanner.park(atFirst, Slot.B).get(0)));
+    }
+
     /** Parking must work from wherever a step is cut short, without touching the partner in the other slot. */
     @Test
     public void parkIsClearFromAnywhereOnTheRoutes() {

@@ -443,12 +443,17 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
                     mark = p;
                     still.reset();
                 } else if (leg.intoWall() && legTimer.seconds() > 0.5 && still.seconds() > AutoPlanner.WALL_SETTLE_SEC
-                        && AutoPlanner.atWall(redHere(), leg)) {
-                    log.row(now(), "EVENT", "AGAINST THE WALL on " + leg.label + " at " + p);
+                        && (AutoPlanner.atWall(redHere(), leg) || AutoPlanner.stoppedByPollen(redHere(), leg))) {
+                    log.row(now(), "EVENT", (AutoPlanner.atWall(redHere(), leg) ? "AGAINST THE WALL on "
+                            : "STOPPED BY POLLEN on ") + leg.label + " at " + p);
                     break;                                      // aimed past the wall: the wall (or a POLLEN) stopped it
                 } else if ((legTimer.seconds() > 0.5 && still.seconds() > BLOCKED_SEC) || legTimer.seconds() > timeout) {
                     if (AutoPlanner.atWall(redHere(), leg)) {
                         log.row(now(), "EVENT", "LEG TIME UP against the wall on " + leg.label + " at " + p);
+                        break;
+                    }
+                    if (AutoPlanner.stoppedByPollen(redHere(), leg)) {
+                        log.row(now(), "EVENT", "STOPPED BY POLLEN (time up) on " + leg.label + " at " + p);
                         break;
                     }
                     log.row(now(), "EVENT", "BLOCKED on " + leg.label + " at " + p);
