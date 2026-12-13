@@ -62,7 +62,16 @@ public class ShotSpeed {
     }
 
     public static ShotSpeed standard() {
-        return new ShotSpeed(BioBuzzConstants.AUTO_SPEED_DIST_IN, BioBuzzConstants.AUTO_SPEED_TPS,
+        return standard(0);
+    }
+
+    /** The standard table with every speed raised by {@code offsetTps} (TeleOp PP: PP_TABLE_OFFSET_TPS). */
+    public static ShotSpeed standard(double offsetTps) {
+        double[] tps = BioBuzzConstants.AUTO_SPEED_TPS.clone();
+        for (int i = 0; i < tps.length; i++) {
+            tps[i] += offsetTps;
+        }
+        return new ShotSpeed(BioBuzzConstants.AUTO_SPEED_DIST_IN, tps,
                 BioBuzzConstants.AUTO_SPEED_KEEP_SEC, BioBuzzConstants.AUTO_SPEED_HYSTERESIS,
                 BioBuzzConstants.AUTO_SPEED_SWITCH_SEC);
     }

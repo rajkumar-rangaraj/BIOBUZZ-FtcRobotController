@@ -112,7 +112,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
     private FieldHeading fieldHeading;
     private final TapHold optionsButton = new TapHold(FIELD_CENTRIC_HOLD_SEC);
 
-    private final ShotSpeed shotSpeed = ShotSpeed.standard();
+    private final ShotSpeed shotSpeed = ShotSpeed.standard(PP_TABLE_OFFSET_TPS);
     private WindmillFeeder feeder = ShotFeeder.standard();
     private final AimGate cameraGate = AimGate.standard();     // CAMERA_ONLY mode: exactly BioBuzz TeleOp's gate
     private boolean aimGateOn = AIM_GATE_ENABLED;

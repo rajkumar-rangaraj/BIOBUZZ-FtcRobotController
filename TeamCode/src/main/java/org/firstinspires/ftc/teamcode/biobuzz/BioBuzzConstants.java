@@ -88,6 +88,8 @@ public final class BioBuzzConstants {
     public static final boolean PP_LB_LABELS = false;
     // 13 Dec (team): TeleOp PP's RB (hold) only turns the windmill: no flywheel spin-up, no ready / aim wait (false = old).
     public static final boolean PP_RB_WINDMILL_ONLY = true;
+    // 13 Dec (team): TeleOp PP's shot table speeds +5 t/s (BioBuzz TeleOp and AUTO use the plain table / 1420).
+    public static final double PP_TABLE_OFFSET_TPS = 5;
     public static final double AUTO_HEADING_HANDOFF_SEC = 60;                    // TeleOp INIT takes AUTO's heading if this fresh
     // 12 Dec BLUE tests (team): after AUTO, field-centric drove the robot exactly backwards (stick up came toward the
     // drivers, left went right) when AUTO parked with the intake toward our wall; it works when the intake faces the
