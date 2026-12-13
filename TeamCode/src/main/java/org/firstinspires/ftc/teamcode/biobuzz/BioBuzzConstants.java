@@ -193,7 +193,7 @@ public final class BioBuzzConstants {
     // ok then (12 Dec night: no pauses after that). A stall (no progress for CONTINUOUS_FIRE_STALL_SEC) backs off
     // SHOT_UNJAM_SEC and goes
     // on. false = the old pocket-by-pocket ShotFeeder. AUTO and Shot Table always use ShotFeeder.
-    public static final boolean CONTINUOUS_FIRE = true;
+    public static final boolean CONTINUOUS_FIRE = false;                         // 13 Dec (team): back to the pocket feeder
     // 12 Dec night (team: "way too fast and stops at times"): the windmill turns at this power (not Tune's feed power,
     // which AUTO / Tune / Shot Table keep), and only the START of a burst waits for the aim gate. At the lower power a
     // stall is declared after 0.4 s (was 0.3).
