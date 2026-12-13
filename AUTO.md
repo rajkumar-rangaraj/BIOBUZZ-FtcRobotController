@@ -119,7 +119,7 @@ What changed (only with ○ on; the default plan drives exactly as before):
 ## Things to check on the field (first practice)
 
 1. **Robot size:** measure from the robot centre to the intake bumper, and from the centre to the side. Set `HALF_LENGTH_IN` / `HALF_WIDTH_IN` in `auto/AutoField.java` (now 9 / 9).
-2. **Shot spot:** from S1, do the 4 pre-loads score? AUTO fires at one speed, `AUTO_LAUNCH_VELOCITY` in `biobuzz/BioBuzzConstants.java`: 1400 t/s (13 Nov: 1450 went slightly long → 1440; 14 Nov: 1440 still sent a few balls long, and TeleOp's 1400 is good from the same distance). If shots land short or long, change it in 10 t/s steps (one D-pad trim step). The log's `CELL ... UP` line shows the camera floor distance (about 33–36 in).
+2. **Shot spot:** from S1, do the 4 pre-loads score? AUTO fires at one speed, `AUTO_LAUNCH_VELOCITY` in `biobuzz/BioBuzzConstants.java`: 1420 t/s (12 Dec Shot Table: 1420 at the 36.5 in start; was 1400. 13 Nov: 1450 went slightly long → 1440; 14 Nov: 1440 still sent a few balls long, and TeleOp's 1400 is good from the same distance). If shots land short or long, change it in 10 t/s steps (one D-pad trim step). The log's `CELL ... UP` line shows the camera floor distance (about 33–36 in).
 3. **GARDEN sweep:** does the intake catch the POLLEN against the wall? If it misses, change `GARDEN_SIDE_GAP_IN` (smaller = closer to the wall).
    - The sweep and every push at the corner aim `GARDEN_PUSH_IN` (2 in) past the wall.
    - The log line `GARDEN WIGGLE done: ... deepest x` shows how far the robot got. With the bumper on the wall it reads -61.5 (RED frame).
