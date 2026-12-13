@@ -82,6 +82,8 @@ public final class BioBuzzConstants {
     // the match turns it on (kept until the robot app restarts). Heading from the Pinpoint, the IMU when the Pinpoint
     // has none. Options tap = "the intake points away from me now".
     public static final boolean FIELD_CENTRIC_DEFAULT = false;
+    // 12 Dec night (team): TeleOp PP's RB only fires, X aims (false). true = RB turns to the CELL too, as before.
+    public static final boolean PP_RB_AIMS = false;
     public static final double AUTO_HEADING_HANDOFF_SEC = 60;                    // TeleOp INIT takes AUTO's heading if this fresh
     // 12 Dec BLUE tests (team): after AUTO, field-centric drove the robot exactly backwards (stick up came toward the
     // drivers, left went right) when AUTO parked with the intake toward our wall; it works when the intake faces the

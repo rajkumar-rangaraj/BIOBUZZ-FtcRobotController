@@ -499,20 +499,22 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         boolean fireHeld = gamepad1.right_bumper;
         boolean firePressed = volley.holdToFire() ? fireHeld : gamepad1.rightBumperWasPressed();
         boolean volleyOn = volley.active() && !(volley.holdToFire() && !fireHeld);
-        boolean aiming = volleyOn || aimX;
+        // 12 Dec night (team): RB only fires; X aims (turn, spot drive, robot-centric frame). PP_RB_AIMS = true: RB aims too.
+        boolean aiming = (PP_RB_AIMS && volleyOn) || aimX;
+        boolean shooting = volleyOn || aimX;                    // flywheel spin and the shot speed
         // Held while a pocket turns (from the speed commanded when it started); between pockets a new speed goes
         // through and the next pocket waits for the flywheel to be ready and settled at it
         boolean holdSpeed = SpeedLatch.hold(volleyOn, feeder.feeding(), Double.isNaN(distance));
         double autoSpeed = shotSpeed.update(t, Double.isNaN(distance) ? null : targetCell, distance, holdSpeed,
                 launcherPreset);
-        boolean spotSpeed = ShotSpot.useSavedSpeed(aiming, spot.isFor(targetCell), shotSpeed.manual(),
+        boolean spotSpeed = ShotSpot.useSavedSpeed(shooting, spot.isFor(targetCell), shotSpeed.manual(),
                 poseGate.spotGaveWay(), distance, spot.rangeIn, PpConstants.SPOT_SPEED_WINDOW_IN);
         if (spotSpeed != lastSpotSpeed) {
             diag.event("SPOT_SPEED", spotSpeed ? String.format("saved %.0f (table %.0f) at %.1f in", spot.speed,
                     autoSpeed, distance) : "table speed again");
             lastSpotSpeed = spotSpeed;
         }
-        spotWarning = aiming && spot.isFor(targetCell)
+        spotWarning = shooting && spot.isFor(targetCell)
                 ? ShotSpot.sourceWarning(spot.source, distFrom.kind()) : null;
         double baseSpeed = spotSpeed ? spot.speed : autoSpeed;
         // The speed follows one CELL and switches only after AUTO_SPEED_SWITCH_SEC: while it still follows another
@@ -531,7 +533,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         double launcherTarget = speedLatch.update(holdSpeed,
                 Range.clip(baseSpeed + launcherTrim, 0, LAUNCHER_MAX_VELOCITY));
         boolean nearCell = cam != null || (aim != null && aim.distanceIn <= PpConstants.PRESPIN_MAX_DIST_IN);
-        boolean spin = SpeedLatch.spin(aiming, feeder.feeding(), autoPrespin && nearCell);
+        boolean spin = SpeedLatch.spin(shooting, feeder.feeding(), autoPrespin && nearCell);
         robot.setLauncherVelocity(spin ? launcherTarget : 0);
         boolean ready = robot.updateLauncherReady();
         double flywheel = robot.launcherVelocity();
