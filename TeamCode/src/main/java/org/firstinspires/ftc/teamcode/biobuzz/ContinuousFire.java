@@ -78,7 +78,7 @@ public class ContinuousFire implements WindmillFeeder {
             note("START (flywheel ready)");
             startMoving(t, indexerTicks);
         }
-        if (state == State.UNJAM) {
+        if (state == State.UNJAM && gateOk) {
             if (t - unjamStart < unjamSec
                     && unjamStartTicks - indexerTicks < ShotFeeder.UNJAM_MAX_POCKETS * pocketTicks) {
                 power = -unjamPower;
@@ -86,7 +86,7 @@ public class ContinuousFire implements WindmillFeeder {
             }
             startMoving(t, indexerTicks);
         }
-        if (!gateOk) {
+        if (!gateOk) {                                          // also ends an automatic back-off (review 12 Dec)
             if (state != State.PAUSED) {
                 note("PAUSE (aim gate)");
             }

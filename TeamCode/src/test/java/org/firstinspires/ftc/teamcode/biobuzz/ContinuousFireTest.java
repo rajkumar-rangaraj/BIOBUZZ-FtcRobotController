@@ -62,6 +62,16 @@ public class ContinuousFireTest {
     }
 
     @Test
+    public void losingTheAimEndsAnAutomaticBackOff() {
+        f.update(0, 0, true, true, true);
+        f.update(0.2, 1, true, true, true);
+        assertEquals(-0.35, f.update(0.31, 2, true, true, true), 0);   // stalled: backing off
+        assertEquals(0, f.update(0.35, 0, true, false, true), 0);      // aim lost: stop, no reversing
+        assertEquals(ContinuousFire.State.PAUSED, f.state());
+        assertEquals(0.4, f.update(0.5, 0, true, true, true), 0);      // aimed again: forward
+    }
+
+    @Test
     public void releaseAndUnjamStopIt() {
         f.update(0, 0, true, true, true);
         f.update(DT, 50, true, true, true);
