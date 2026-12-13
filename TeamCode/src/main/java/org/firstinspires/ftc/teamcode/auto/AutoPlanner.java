@@ -142,7 +142,10 @@ public final class AutoPlanner {
         return Arrays.asList(
                 new Leg("GARDEN TURN", GARDEN_TURN, SPEED_TRANSIT, Action.DRIVE),
                 leg("GARDEN LINE-UP", GARDEN_SWEEP_START_X, GARDEN_LANE_Y, FACE_ALLIANCE_WALL, SPEED_TRANSIT),
+                // Side touching the wall: a plain stop normally, but a pose 1-2 in off can put it just past the wall, so
+                // the wall may also end it (a separate stop Pose = an into-the-wall leg; review 12 Dec: else BLOCKED)
                 new Leg("GARDEN APPROACH", new Pose(GARDEN_SWEEP_SLOW_X, GARDEN_WALL_LANE_Y, FACE_ALLIANCE_WALL),
+                        new Pose(GARDEN_SWEEP_SLOW_X, GARDEN_WALL_LANE_Y, FACE_ALLIANCE_WALL),
                         SPEED_SWEEP_APPROACH, Action.INTAKE),
                 new Leg("GARDEN SWEEP", new Pose(GARDEN_SWEEP_END_X, GARDEN_SWEEP_LANE_Y, FACE_ALLIANCE_WALL),
                         gardenCorner(), SPEED_SWEEP, Action.INTAKE));
@@ -297,7 +300,8 @@ public final class AutoPlanner {
     public static double legSec(Pose from, Leg leg) {
         double drive = from.distanceTo(leg.stop) / (leg.speed * TOP_SPEED_IN_PER_SEC * SPEED_EFFICIENCY);
         double turn = Math.abs(normalizeDeg(leg.to.headingDeg - from.headingDeg)) / 90 * TURN_SEC_PER_90;
-        return drive + turn / 2 + LEG_OVERHEAD_SEC + (leg.intoWall() ? WALL_SETTLE_SEC : 0);
+        return drive + turn / 2 + LEG_OVERHEAD_SEC
+                + (leg.intoWall() && leg.to.distanceTo(leg.stop) > 0.01 ? WALL_SETTLE_SEC : 0);   // aimed past a wall
     }
 
     public static double estimateSec(Pose from, List<Leg> legs) {
