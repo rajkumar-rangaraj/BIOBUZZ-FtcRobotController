@@ -93,6 +93,7 @@ public class BioBuzzShotTable extends OpMode {
     private double speed = LAUNCHER_NEAR_VELOCITY;
     private boolean readyRumbled = false;
     private boolean lastUnjam = false;
+    private double firedTarget = Double.NaN;                 // the flywheel target of the last pocket fired
 
     private final ShotTableRow row = new ShotTableRow();
     private final List<String> savedRows = new ArrayList<>();
@@ -286,14 +287,20 @@ public class BioBuzzShotTable extends OpMode {
             flywheelOn = !flywheelOn;
             diag.event("FLYWHEEL", flywheelOn ? "ON" : "OFF");
         }
+        // RB held or a pocket still turning: the speed is locked (the pocket's ball leaves at the speed it started with)
+        boolean speedLocked = gamepad1.right_bumper || feeder.feeding();
+        if (speedLocked) {
+            firedTarget = speed;
+        }
+        double ballTarget = Double.isNaN(firedTarget) ? speed : firedTarget;
         if (gamepad1.left_bumper) {
             ShotResults.Result r = ShotTableRow.labelFor(up, down, left, right);
             if (r != null) {
-                row.label(r, speed);
+                row.label(r, ballTarget);
                 gamepad1.rumble(150);
                 setStatus("Counted " + r);
                 diag.event("LABEL", String.format(Locale.US, "result=%s pose_in=%.1f camera_in=%.1f speed=%.0f"
-                                + " row_in=%d short=%d long=%d side=%d", r, poseDist, camDist, speed,
+                                + " row_in=%d short=%d long=%d side=%d", r, poseDist, camDist, ballTarget,
                         row.count(ShotResults.Result.IN), row.count(ShotResults.Result.SHORT),
                         row.count(ShotResults.Result.LONG), row.count(ShotResults.Result.SIDE)));
             }
@@ -306,7 +313,9 @@ public class BioBuzzShotTable extends OpMode {
         } else {
             double step = up ? SPEED_STEP_BIG : down ? -SPEED_STEP_BIG : right ? SPEED_STEP_SMALL
                     : left ? -SPEED_STEP_SMALL : 0;
-            if (step != 0) {
+            if (step != 0 && speedLocked) {
+                setStatus("Speed locked while firing (let go of RB, wait for the windmill)");
+            } else if (step != 0) {
                 speed = ShotTableRow.adjustSpeed(speed, step);
                 diag.event("SPEED", String.format(Locale.US, "%.0f", speed));
                 if (row.total() > 0) {
@@ -383,9 +392,9 @@ public class BioBuzzShotTable extends OpMode {
                 }
             }
             ballsTotal++;
-            row.ballLaunched(launchVel, speed);
+            row.ballLaunched(launchVel, ballTarget);
             diag.event("BALL", String.format(Locale.US, "ball=%d row_balls=%d launch_vel=%.0f target=%.0f pose_in=%.1f"
-                            + " camera_in=%.1f cell=%s tags=%d battery=%.2f", ballsTotal, row.balls(), launchVel, speed,
+                            + " camera_in=%.1f cell=%s tags=%d battery=%.2f", ballsTotal, row.balls(), launchVel, ballTarget,
                     poseDist, camDist, cellName, cam == null ? 0 : cam.tagCount, robot.battery.getVoltage()));
         }
 
@@ -494,8 +503,9 @@ public class BioBuzzShotTable extends OpMode {
         telemetry.addData("DIFF", "%s%s", Double.isNaN(ShotTableRow.diff(poseDist, camDist)) ? "-"
                 : String.format(Locale.US, "%.1f in", ShotTableRow.diff(poseDist, camDist)),
                 warn == null ? "   (ok: save only when DIFF <= 3 in)" : "   ** " + warn + " **");
-        telemetry.addData("SPEED", "%.0f target / %.0f actual   %s", speed, flywheel,
-                !robot.isLauncherOn() ? "OFF (Y)" : ready ? "READY" : "not ready");
+        telemetry.addData("SPEED", "%.0f target / %.0f actual   %s%s", speed, flywheel,
+                !robot.isLauncherOn() ? "OFF (Y)" : ready ? "READY" : "not ready",
+                gamepad1.right_bumper || feeder.feeding() ? "   (speed locked while firing)" : "");
         telemetry.addData("Table now", Double.isNaN(tableNow) ? "-" : String.format(Locale.US,
                 "%.0f (AUTO_SPEED table at the pinpoint distance)", tableNow));
         telemetry.addData("Battery", "%.1f V", robot.battery.getVoltage());
