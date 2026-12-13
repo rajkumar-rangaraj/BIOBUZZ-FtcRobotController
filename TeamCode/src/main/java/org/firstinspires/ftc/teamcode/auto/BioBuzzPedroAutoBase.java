@@ -48,7 +48,7 @@ import java.util.List;
  * pose lost before the robot left the start: FALLBACK on the wheel encoders and the camera. S1: back off to the shot
  * spot, camera aim, fire the pre-loads (G417 check), back off for LEAVE. S2: LEAVE only.
  *
- * INIT (gamepad 1): D-pad L/R = start, Square/X = slot A/B, Cross/A = shoot, Triangle/Y = GARDEN, Circle/B = GARDEN volley plan,
+ * INIT (gamepad 1): D-pad L/R = start, Square/X = slot A/B, shoot + GARDEN always on, Circle/B = GARDEN volley plan,
  *                   D-pad U/D = start delay, LB/RB = park-by time.
  * Log: /sdcard/BioBuzzLogs/pedroauto_*.csv
  */
@@ -1391,12 +1391,8 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
         if (gamepad1.xWasPressed()) {
             slot = slot.other();
         }
-        if (gamepad1.aWasPressed()) {
-            shoot = !shoot;
-        }
-        if (gamepad1.yWasPressed()) {
-            garden = !garden;
-        }
+        // 12 Dec (team): shooting and the GARDEN are always on (A / Y no longer switch them off - drivers press A/B
+        // for the alliance in TeleOp INIT); only Circle/B (GARDEN VOLLEY, off by default) stays an option.
         if (gamepad1.bWasPressed()) {
             stretch = !stretch;
         }
@@ -1442,8 +1438,8 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
         telemetry.addData("Start (D-pad L/R)", start.label);
         telemetry.addData("Park slot (Square/X)", slot.label);
         telemetry.addLine(">> Tell your partner: we park in slot " + slot + ", they take slot " + slot.other());
-        telemetry.addData("Shoot pre-loads (Cross/A)", shoot ? String.format("ON (%.0f t/s)", launchTps) : "OFF");
-        telemetry.addData("GARDEN POLLEN (Triangle/Y)", !garden ? "OFF" : shoot ? "ON" : "ON but needs shooting (G407)");
+        telemetry.addData("Shoot pre-loads", shoot ? String.format("ON (%.0f t/s)", launchTps) : "OFF");
+        telemetry.addData("GARDEN POLLEN", !garden ? "OFF" : shoot ? "ON" : "ON but needs shooting (G407)");
         telemetry.addData("Plan (Circle/B)", !stretch ? "DEFAULT: pre-loads, GARDEN (POLLEN kept for TeleOp), park"
                 : AutoPlanner.stretchAllowed(slot) ? "GARDEN VOLLEY: pre-loads, GARDEN, back + shoot the POLLEN, park"
                 : "GARDEN VOLLEY chosen, but slot A: runs the DEFAULT plan (slot B only)");
