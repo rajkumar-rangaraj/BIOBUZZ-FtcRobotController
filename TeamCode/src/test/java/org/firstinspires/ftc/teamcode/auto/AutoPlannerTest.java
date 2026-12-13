@@ -305,6 +305,32 @@ public class AutoPlannerTest {
         assertFalse(AutoPlanner.stoppedByPollen(atFirst, AutoPlanner.park(atFirst, Slot.B).get(0)));
     }
 
+    /**
+     * GPT review 12 Dec: a PARK leg resumed after a Pinpoint fault at x -57.5 still turned 60 deg spread the rest of the
+     * turn over the last inches to the wall (a corner at x -70.79). The op mode's re-follow check catches it and park()
+     * turns out toward the lane first, where the robot can spin, then drives straight in.
+     */
+    @Test
+    public void parkResumedMidTurnNearTheWallTurnsWhereThereIsRoom() {
+        Pose resumed = new Pose(-57.5, SLOT_A_Y, 60);
+        List<AutoPlanner.Leg> parkLeg = AutoPlanner.park(new Pose(LANE_X, SLOT_A_Y, FACE_ALLIANCE_WALL), Slot.A);
+        AutoPlanner.Leg in = parkLeg.get(parkLeg.size() - 1);
+        assertTrue("the plain resume hits the wall",
+                AutoPlanner.routeProblem(resumed, java.util.Collections.singletonList(in), Slot.B).contains("outside"));
+        List<AutoPlanner.Leg> legs = AutoPlanner.park(resumed, Slot.A);
+        assertEquals("TURN OUT", legs.get(0).label);
+        assertNull(AutoPlanner.routeProblem(resumed, legs, Slot.B));
+        Pose end = AutoPlanner.end(resumed, legs);
+        assertEquals(PARK_X, end.x, 1e-9);
+        assertEquals(FACE_HIVE, end.headingDeg, 1e-9);
+        for (Slot s : Slot.values()) {
+            for (double h : new double[]{30, 60, 90, 120, 150, -60, -120}) {
+                Pose p = new Pose(-57.5, slot(s).y, h);
+                assertNull(s + " from " + p, AutoPlanner.routeProblem(p, AutoPlanner.park(p, s), s.other()));
+            }
+        }
+    }
+
     /** Parking must work from wherever a step is cut short, without touching the partner in the other slot. */
     @Test
     public void parkIsClearFromAnywhereOnTheRoutes() {

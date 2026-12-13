@@ -278,8 +278,55 @@ public final class AutoPlanner {
      * up to 180 deg: on TO LANE, once the robot is clear of the walls (from the GARDEN / the shot spot that is the open
      * floor at the audience end of the lane: no partner, the HIVE frame 13+ in away). Where the lane point is beside the
      * HIVE (no room to spin there), the turn is on the PARK leg, between the HIVE side and the wall, before the zone.
+     * A big turn left where the robot can't spin (review 12 Dec: resumed mid-turn near the wall after a Pinpoint fault)
+     * and whose route is not clear: first TURN OUT toward the lane, turning only where it could spin, then park.
      */
     public static List<Leg> park(Pose from, Slot slot) {
+        List<Leg> legs = parkLegs(from, slot);
+        Leg first = legs.get(0);
+        double[] w = first.turnWindow(from.distanceTo(first.to));
+        if (Math.abs(normalizeDeg(first.to.headingDeg - from.headingDeg)) <= TURN_CHECK_MIN_DEG || w[0] > 0
+                || spinClear(from.x, from.y, slot.other()) || routeProblem(from, legs, slot.other()) == null) {
+            return legs;                                        // no big turn starting in a tight place, or it is clear
+        }
+        Leg out = turnOut(from, slot);
+        if (out == null) {
+            return legs;
+        }
+        List<Leg> withRoom = new ArrayList<>();
+        withRoom.add(out);
+        withRoom.addAll(parkLegs(out.to, slot));
+        return withRoom;
+    }
+
+    /** A turn up to this big may start in a tight place without the footprint check in {@link #park}. */
+    public static final double TURN_CHECK_MIN_DEG = 25.0;
+
+    /**
+     * From {@code from} straight toward the lane, keeping its heading until the robot could spin (spinClear), then turning
+     * to FACE_HIVE over MIN_TURN_WINDOW_IN + 0.5 in. Null when there is no such room before the lane.
+     */
+    static Leg turnOut(Pose from, Slot slot) {
+        Pose target = AutoField.slot(slot);
+        boolean onTheWayIn = from.x < LANE_X - 0.5 && Math.abs(from.y - target.y) <= FINAL_APPROACH_HALF_Y_IN;
+        double ly = onTheWayIn ? target.y : Math.max(TURN_Y, Math.min(-TURN_Y, from.y));
+        double length = Math.hypot(LANE_X - from.x, ly - from.y);
+        for (double d = 0; d <= length; d += 0.25) {
+            double x = from.x + d / length * (LANE_X - from.x), y = from.y + d / length * (ly - from.y);
+            if (spinClear(x, y, slot.other())) {
+                double end = Math.min(length, d + MIN_TURN_WINDOW_IN + 0.5);
+                Pose room = new Pose(from.x + end / length * (LANE_X - from.x), from.y + end / length * (ly - from.y),
+                        FACE_HIVE);
+                if (!spinClear(room.x, room.y, slot.other())) {
+                    return null;
+                }
+                return new Leg("TURN OUT", room, room, SPEED_PARK, Action.DRIVE, end - d, 0);
+            }
+        }
+        return null;
+    }
+
+    private static List<Leg> parkLegs(Pose from, Slot slot) {
         Pose target = AutoField.slot(slot);
         Slot partner = slot.other();
         List<Leg> legs = new ArrayList<>();

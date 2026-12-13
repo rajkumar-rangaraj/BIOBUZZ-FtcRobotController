@@ -160,6 +160,7 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
     private double pinpointBadSince = Double.NaN;               // match time the Pinpoint stopped being READY
     private Pose lastGoodRed;                                   // last trusted pose, RED frame
     private boolean leftStart = false;                          // at least FALLBACK_LEAVE_IN from the start (LEAVE)
+    private boolean parkReplan = false;                         // a park leg was stopped to plan again (not blocked)
     private double startForwardIn;                              // wheel encoders at START (fallback back-offs)
     private final List<Double> aimHeights = new ArrayList<>();  // the CELL in front: its height on each frame of the last aim
     private final List<Double> aimFloors = new ArrayList<>();   // ... and its floor distance (log only)
@@ -370,6 +371,10 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
                 afterPoseLost();
                 return;
             }
+            if (parkReplan) {                                   // not blocked: plan again from here at once
+                parkReplan = false;
+                continue;
+            }
             if (AutoPlanner.partlyInZone(redHere())) {         // blocked but PARK already counts: stay, don't back out
                 step = "PARKED (blocked) " + slot;
                 log.row(now(), "EVENT", "blocked inside the LOADING ZONE: holding at " + here());
@@ -428,6 +433,16 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
                     // Pedro took the fault's first (bad) reading and may count the path as done: the leg starts again
                     // from where the robot is, and the blocked timer too (the stop was ours)
                     refollow = false;
+                    String problem = parking ? AutoPlanner.routeProblem(redHere(), java.util.Collections.singletonList(leg),
+                            slot.other()) : null;
+                    if (problem != null) {
+                        // e.g. stopped mid-turn near the wall: the rest of the turn on the last inches would sweep a
+                        // corner into it. park() plans again from here (turning where there is room first).
+                        log.row(now(), "EVENT", "PARK RE-PLAN after the Pinpoint fault: " + problem);
+                        halt();
+                        parkReplan = true;
+                        return false;
+                    }
                     follower.follow(path(target, leg));
                     mark = here();
                     still.reset();
