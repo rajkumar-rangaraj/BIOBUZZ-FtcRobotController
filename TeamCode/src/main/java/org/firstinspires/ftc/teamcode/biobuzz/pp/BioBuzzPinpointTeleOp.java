@@ -258,10 +258,11 @@ public class BioBuzzPinpointTeleOp extends OpMode {
         double h;
         switch (start) {
             case AUTO:
-                pose.setPose(autoPose[0], autoPose[1], autoPose[2]);
+                // Options in INIT ("the intake points away from me now") wins over AUTO's heading, as a tap in the match
+                h = headingSetInInit ? 0 : autoPose[2];
+                pose.setPose(autoPose[0], autoPose[1], h);
                 tagFix.poseFromStart();
-                h = autoPose[2];
-                driveFlipDeg = AUTO_HANDOFF_DRIVE_FLIP_DEG;
+                driveFlipDeg = headingSetInInit ? 0 : AUTO_HANDOFF_DRIVE_FLIP_DEG;
                 break;
             case CELL_WALL:
                 pose.setPose(AutoField.START_CELL_WALL.x, AutoField.START_CELL_WALL.y, AutoField.START_CELL_WALL.headingDeg);
