@@ -289,7 +289,7 @@ public class BioBuzzShotTable extends OpMode {
         }
         // RB held or a pocket still turning: the speed is locked (the pocket's ball leaves at the speed it started with)
         boolean speedLocked = gamepad1.right_bumper || feeder.feeding();
-        if (speedLocked) {
+        if (feeder.feeding()) {                                 // only a pocket that really turns sets the shot speed
             firedTarget = speed;
         }
         double ballTarget = Double.isNaN(firedTarget) ? speed : firedTarget;
