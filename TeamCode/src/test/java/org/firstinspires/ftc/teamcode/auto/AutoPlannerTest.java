@@ -342,6 +342,37 @@ public class AutoPlannerTest {
         assertEquals("TURN OUT", AutoPlanner.park(spinClearButNotWhileDriving, Slot.A).get(0).label);
     }
 
+    /**
+     * Review 12 Dec: park() never returns a route the footprint check rejects. No TURN OUT: a turn on the spot where it
+     * could spin; no room for that either: the park keeping the heading; nothing clear: no legs (the op mode holds).
+     */
+    @Test
+    public void parkNeverReturnsARejectedRoute() {
+        Pose turnHere = new Pose(-42.0, -25.5, -120);
+        List<AutoPlanner.Leg> here = AutoPlanner.park(turnHere, Slot.A);
+        assertEquals(AutoPlanner.TURN_HERE, here.get(0).label);
+        assertEquals(turnHere.x, here.get(0).to.x, 1e-9);
+        assertEquals(turnHere.y, here.get(0).to.y, 1e-9);
+        assertNull(AutoPlanner.routeProblem(turnHere, here, Slot.B));
+        Pose noRoom = new Pose(-61.5, -1.5, -90);
+        List<AutoPlanner.Leg> keep = AutoPlanner.park(noRoom, Slot.A);
+        assertEquals("PARK without the turn", -90, AutoPlanner.end(noRoom, keep).headingDeg, 1e-9);
+        assertNull(AutoPlanner.routeProblem(noRoom, keep, Slot.B));
+        assertTrue("nothing clear: no legs", AutoPlanner.park(new Pose(-58.5, -1.5, -75), Slot.A).isEmpty());
+        for (Slot s : Slot.values()) {
+            for (double x = -61.5; x <= -10; x += 4.5) {
+                for (double y = -61.5; y <= 61.5; y += 4.5) {
+                    for (double h = -150; h <= 180; h += 30) {
+                        Pose p = new Pose(x, y, h);
+                        if (AutoPlanner.footprintProblem(p, s.other()) == null) {
+                            assertNull(s + " from " + p, AutoPlanner.routeProblem(p, AutoPlanner.park(p, s), s.other()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /** Parking must work from wherever a step is cut short, without touching the partner in the other slot. */
     @Test
     public void parkIsClearFromAnywhereOnTheRoutes() {

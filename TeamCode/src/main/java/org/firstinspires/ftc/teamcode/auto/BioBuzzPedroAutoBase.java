@@ -354,10 +354,36 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
     private void park() {
         step = "PARK";
         log.row(now(), "EVENT", String.format("PARK %s from %s (deadline was %.1f s)", slot, redHere(), parkStart()));
+        boolean loggedNoTurn = false, loggedNoPath = false;
         while (opModeIsActive() && now() < AutoPlanner.MATCH_SEC) {
-            if (drive(AutoPlanner.park(redHere(), slot), true)) {
+            Pose from = redHere();
+            List<AutoPlanner.Leg> legs = AutoPlanner.park(from, slot);
+            if (legs.isEmpty()) {                               // no route passes the footprint check: never drive one
+                if (!loggedNoPath) {
+                    log.row(now(), "EVENT", "PARK: no clear route from " + from + ": holding, trying again");
+                    loggedNoPath = true;
+                }
+                step = "PARK: no clear route";
+                follower.hold(follower.pose());
+                ElapsedTime wait = new ElapsedTime();
+                while (opModeIsActive() && wait.seconds() < BLOCKED_WAIT_SEC && pedroDrives) {
+                    holdTick();
+                    loopTick();
+                }
+                if (poseLostOnce) {
+                    afterPoseLost();
+                    return;
+                }
+                continue;
+            }
+            Pose end = AutoPlanner.end(from, legs);
+            if (Math.abs(AutoField.normalizeDeg(end.headingDeg - AutoField.FACE_HIVE)) > 2 && !loggedNoTurn) {
+                log.row(now(), "EVENT", "PARK without the turn (no room) from " + from);
+                loggedNoTurn = true;
+            }
+            if (drive(legs, true)) {
                 step = "PARKED " + slot;
-                follower.hold(pedro(AutoField.slot(slot).forAlliance(alliance())));
+                follower.hold(pedro(end.forAlliance(alliance())));
                 return;
             }
             if (poseLostOnce) {
@@ -396,8 +422,10 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
             if (!waitPoseOk()) {                                // never start a path from a bad pose
                 return false;
             }
-            Pose target = leg.to.forAlliance(alliance());
-            follower.follow(path(target, leg));
+            boolean turnHere = AutoPlanner.TURN_HERE.equals(leg.label);   // on the spot: hold here, new heading
+            Pose target = turnHere ? new Pose(here().x, here().y, leg.to.forAlliance(alliance()).headingDeg)
+                    : leg.to.forAlliance(alliance());
+            startLeg(target, leg, turnHere);
             ElapsedTime legTimer = new ElapsedTime(), still = new ElapsedTime();
             Pose mark = here();
             double timeout = AutoPlanner.legSec(redHere(), leg) * 2 + 2;
@@ -443,13 +471,15 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
                         parkReplan = true;
                         return false;
                     }
-                    follower.follow(path(target, leg));
+                    startLeg(target, leg, turnHere);
                     mark = here();
                     still.reset();
                     loopTick();
                     continue;
                 }
-                if (legTimer.seconds() > 0.2 && !follower.isBusy()) {
+                if (legTimer.seconds() > 0.2 && (turnHere
+                        ? Math.abs(AutoField.normalizeDeg(here().headingDeg - target.headingDeg)) < 2.0
+                        : !follower.isBusy())) {
                     break;
                 }
                 Pose p = here();
@@ -1158,6 +1188,15 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
 
     private double now() {
         return clock.seconds() - matchStart;
+    }
+
+    /** Starts a leg: a Pedro path, or for a turn on the spot (AutoPlanner.TURN_HERE) a hold at the new heading. */
+    private void startLeg(Pose target, AutoPlanner.Leg leg, boolean turnHere) {
+        if (turnHere) {
+            follower.hold(pedro(target));
+        } else {
+            follower.follow(path(target, leg));
+        }
     }
 
     /**
