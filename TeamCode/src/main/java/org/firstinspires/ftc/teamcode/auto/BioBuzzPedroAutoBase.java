@@ -5,8 +5,6 @@ import static org.firstinspires.ftc.teamcode.biobuzz.BioBuzzConstants.*;
 import com.pedropathing.api.Paths;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.paths.Path;
-import com.pedropathing.paths.interpolator.Interpolator;
-import com.pedropathing.paths.interpolator.PiecewiseInterpolator;
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.util.ElapsedTime;
@@ -34,11 +32,8 @@ import java.util.List;
  *   1. SHOT     drive to the straight-on spot in front of our up CELL, camera aim, fire the 4 pre-loads
  *   2. GARDEN   only when the pre-loads are gone (G407: max 4 balls): sweep our 4 GARDEN POLLEN with the intake, then
  *               2 in back and forth at the corner while the intake keeps running
- *   3. STRETCH  (INIT Circle/B, off by default = the proven plan) GARDEN VOLLEY: at most 1.5 s at the GARDEN corner
- *               (AutoPlanner.stretchWiggleEndSec), back to the spot, fire the GARDEN POLLEN (only if the camera sees the
- *               CELL in front still UP), cut at the park start. Too late at the corner: the default plan goes on.
- *   4. PARK     in LOADING ZONE slot A (corner end) or B (middle end), launcher 2 in off the wall, intake toward the HIVE
- *               (TeleOp's field-centric start; the turn is on the way to the lane, AutoPlanner.park): LEAVE 3 + PARK 5
+ *   3. STRETCH  GARDEN VOLLEY: OFF for good since 12 Dec night (team: it upset the Pedro pose); the code is unused
+ *   4. PARK     in LOADING ZONE slot A (corner end) or B (middle end), intake 2 in off the wall: LEAVE 3 + PARK 5
  *
  * PARK ALWAYS WINS: every step is cut short at the park start (the INIT "park by" time, earlier when the drive to the
  * slot is long). Blocked for 1 s (e.g. by our partner): before the park the step is dropped and the robot parks;
@@ -48,7 +43,7 @@ import java.util.List;
  * pose lost before the robot left the start: FALLBACK on the wheel encoders and the camera. S1: back off to the shot
  * spot, camera aim, fire the pre-loads (G417 check), back off for LEAVE. S2: LEAVE only.
  *
- * INIT (gamepad 1): D-pad L/R = start, Square/X = slot A/B, shoot + GARDEN always on, Circle/B = GARDEN volley plan,
+ * INIT (gamepad 1): D-pad L/R = start, Square/X = slot A/B, shoot + GARDEN always on,
  *                   D-pad U/D = start delay, LB/RB = park-by time.
  * Log: /sdcard/BioBuzzLogs/pedroauto_*.csv
  */
@@ -131,7 +126,9 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
 
     private Start start = Start.CELL_WALL;
     private Slot slot = Slot.B;                                 // B: no driving past a partner parked in the other slot
-    private boolean shoot = true, garden = true, stretch = false;
+    private boolean shoot = true, garden = true;
+    /** 12 Dec night (team): the GARDEN VOLLEY plan is off for good (no INIT option); its code stays unused. */
+    private final boolean stretch = false;
     private int delaySec = 0;
     private int parkBySec = PARK_BY_DEFAULT_SEC;
     /** GARDEN volley plan, from the return on: the steps before the park end this much before parkStart(). */
@@ -160,7 +157,6 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
     private double pinpointBadSince = Double.NaN;               // match time the Pinpoint stopped being READY
     private Pose lastGoodRed;                                   // last trusted pose, RED frame
     private boolean leftStart = false;                          // at least FALLBACK_LEAVE_IN from the start (LEAVE)
-    private boolean parkReplan = false;                         // a park leg was stopped to plan again (not blocked)
     private double startForwardIn;                              // wheel encoders at START (fallback back-offs)
     private final List<Double> aimHeights = new ArrayList<>();  // the CELL in front: its height on each frame of the last aim
     private final List<Double> aimFloors = new ArrayList<>();   // ... and its floor distance (log only)
@@ -354,26 +350,10 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
     private void park() {
         step = "PARK";
         log.row(now(), "EVENT", String.format("PARK %s from %s (deadline was %.1f s)", slot, redHere(), parkStart()));
-        boolean loggedNoTurn = false, loggedUnchecked = false;
         while (opModeIsActive() && now() < AutoPlanner.MATCH_SEC) {
-            Pose from = redHere();
-            List<AutoPlanner.Leg> legs = AutoPlanner.park(from, slot);
-            if (!loggedUnchecked) {
-                String problem = AutoPlanner.routeProblem(from, legs, slot.other());
-                if (problem != null && !legs.get(0).label.equals(AutoPlanner.BACK_OFF)) {   // BACK OFF: out of the
-                    // tight start, then a checked park. Else no route passed the check: the plain park, as before it
-                    log.row(now(), "EVENT", "PARK (no checked route) from " + from + ": " + problem);
-                    loggedUnchecked = true;
-                }
-            }
-            Pose end = AutoPlanner.end(from, legs);
-            if (Math.abs(AutoField.normalizeDeg(end.headingDeg - AutoField.FACE_HIVE)) > 2 && !loggedNoTurn) {
-                log.row(now(), "EVENT", "PARK without the turn (no room) from " + from);
-                loggedNoTurn = true;
-            }
-            if (drive(legs, true)) {
+            if (drive(AutoPlanner.park(redHere(), slot), true)) {
                 step = "PARKED " + slot;
-                follower.hold(pedro(end.forAlliance(alliance())));
+                follower.hold(pedro(AutoField.slot(slot).forAlliance(alliance())));
                 return;
             }
             if (poseLostOnce) {
@@ -386,10 +366,6 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
             if (!waitPoseOk()) {
                 afterPoseLost();
                 return;
-            }
-            if (parkReplan) {                                   // not blocked: plan again from here at once
-                parkReplan = false;
-                continue;
             }
             if (AutoPlanner.partlyInZone(redHere())) {         // blocked but PARK already counts: stay, don't back out
                 step = "PARKED (blocked) " + slot;
@@ -412,10 +388,8 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
             if (!waitPoseOk()) {                                // never start a path from a bad pose
                 return false;
             }
-            boolean turnHere = AutoPlanner.TURN_HERE.equals(leg.label);   // on the spot: hold here, new heading
-            Pose target = turnHere ? new Pose(here().x, here().y, leg.to.forAlliance(alliance()).headingDeg)
-                    : leg.to.forAlliance(alliance());
-            startLeg(target, leg, turnHere);
+            Pose target = leg.to.forAlliance(alliance());
+            follower.follow(path(target, leg.speed));
             ElapsedTime legTimer = new ElapsedTime(), still = new ElapsedTime();
             Pose mark = here();
             double timeout = AutoPlanner.legSec(redHere(), leg) * 2 + 2;
@@ -451,25 +425,13 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
                     // Pedro took the fault's first (bad) reading and may count the path as done: the leg starts again
                     // from where the robot is, and the blocked timer too (the stop was ours)
                     refollow = false;
-                    String problem = parking ? AutoPlanner.routeProblem(redHere(), java.util.Collections.singletonList(leg),
-                            slot.other()) : null;
-                    if (problem != null) {
-                        // e.g. stopped mid-turn near the wall: the rest of the turn on the last inches would sweep a
-                        // corner into it. park() plans again from here (turning where there is room first).
-                        log.row(now(), "EVENT", "PARK RE-PLAN after the Pinpoint fault: " + problem);
-                        halt();
-                        parkReplan = true;
-                        return false;
-                    }
-                    startLeg(target, leg, turnHere);
+                    follower.follow(path(target, leg.speed));
                     mark = here();
                     still.reset();
                     loopTick();
                     continue;
                 }
-                if (legTimer.seconds() > 0.2 && (turnHere
-                        ? Math.abs(AutoField.normalizeDeg(here().headingDeg - target.headingDeg)) < 2.0
-                        : !follower.isBusy())) {
+                if (legTimer.seconds() > 0.2 && !follower.isBusy()) {
                     break;
                 }
                 Pose p = here();
@@ -528,7 +490,7 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
                 if (!waitPoseOk()) {
                     return;
                 }
-                follower.follow(path(leg.to.forAlliance(alliance()), leg));
+                follower.follow(path(leg.to.forAlliance(alliance()), leg.speed));
                 ElapsedTime move = new ElapsedTime();
                 step = leg.label;
                 while (opModeIsActive() && now() < endSec && move.seconds() < GARDEN_WIGGLE_MOVE_SEC
@@ -830,9 +792,9 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
     /**
      * The pose is gone (Pedro stopped): no GARDEN, no park. Still at the start with the pre-loads untried (S1): the
      * fallback shot. Otherwise make LEAVE (team test plan: not touching a wall at 0:00) and stand still. Our routes only
-     * come near a wall with the intake (start, shot spot, GARDEN corner), so backing up clears it: from the start to
-     * FALLBACK_LEAVE_IN, elsewhere until the intake is CLEAR_WALL_IN off the wall in front of it (last trusted pose). At
-     * the park slot the launcher is 2 in off the wall and the intake faces the HIVE: nothing in front, no back-up.
+     * come near a wall with the intake (start, shot spot, GARDEN corner, park slot), so backing up clears it: from the
+     * start to FALLBACK_LEAVE_IN, elsewhere until the intake is CLEAR_WALL_IN off the wall in front of it (last trusted
+     * pose).
      */
     private void afterPoseLost() {
         robot.setIndexerPower(0);
@@ -1180,39 +1142,12 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
         return clock.seconds() - matchStart;
     }
 
-    /** Starts a leg: a Pedro path, or for a turn on the spot (AutoPlanner.TURN_HERE) a hold at the new heading. */
-    private void startLeg(Pose target, AutoPlanner.Leg leg, boolean turnHere) {
-        if (turnHere) {
-            follower.hold(pedro(target));
-        } else {
-            follower.follow(path(target, leg));
-        }
-    }
-
-    /**
-     * A straight Pedro path to {@code target} at the leg's speed. The heading turns the short way, over the leg's turn
-     * window (AutoPlanner.Leg.turnWindow, measured on this path from where the robot is): constant before it, constant
-     * after it. A window of the whole path is Pedro's plain linear().
-     */
-    private Path path(Pose target, AutoPlanner.Leg leg) {
+    private Path path(Pose target, double speed) {
         com.pedropathing.math.Pose from = follower.pose();
         com.pedropathing.math.Pose to = pedro(target);
-        double[] w = leg.turnWindow(Math.hypot(to.x() - from.x(), to.y() - from.y()));
-        Path line = Paths.line(from, to);
-        if (w[0] > 0 || w[1] < 1) {
-            PiecewiseInterpolator heading = Interpolator.piecewise();
-            if (w[0] > 0) {
-                heading.until(w[0], Interpolator.constant(from.heading()));
-            }
-            heading.until(w[1], Interpolator.linear(from.heading(), to.heading()));
-            if (w[1] < 1) {
-                heading.until(1, Interpolator.constant(to.heading()));
-            }
-            line = line.heading(heading);
-        } else {
-            line = line.linear(from.heading(), to.heading());                // turns the short way
-        }
-        return line.with(Constants.foresightConfig.maxPathSpeed.at(leg.speed));   // a FRACTION of top speed
+        return Paths.line(from, to)
+                .linear(from.heading(), to.heading())                       // turns the short way
+                .with(Constants.foresightConfig.maxPathSpeed.at(speed));     // a FRACTION of top speed
     }
 
     /** Field frame (AutoField / FieldMap) to Pedro (origin in a corner, same axes). */
@@ -1392,10 +1327,8 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
             slot = slot.other();
         }
         // 12 Dec (team): shooting and the GARDEN are always on (A / Y no longer switch them off - drivers press A/B
-        // for the alliance in TeleOp INIT); only Circle/B (GARDEN VOLLEY, off by default) stays an option.
-        if (gamepad1.bWasPressed()) {
-            stretch = !stretch;
-        }
+        // for the alliance in TeleOp INIT). 12 Dec night (team): the GARDEN VOLLEY is gone (it upset the Pedro pose):
+        // Circle/B does nothing.
         if (gamepad1.dpadUpWasPressed()) {
             delaySec = Math.min(AUTO_MAX_START_DELAY_SEC, delaySec + 1);
         } else if (gamepad1.dpadDownWasPressed()) {
@@ -1440,9 +1373,7 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
         telemetry.addLine(">> Tell your partner: we park in slot " + slot + ", they take slot " + slot.other());
         telemetry.addData("Shoot pre-loads", shoot ? String.format("ON (%.0f t/s)", launchTps) : "OFF");
         telemetry.addData("GARDEN POLLEN", !garden ? "OFF" : shoot ? "ON" : "ON but needs shooting (G407)");
-        telemetry.addData("Plan (Circle/B)", !stretch ? "DEFAULT: pre-loads, GARDEN (POLLEN kept for TeleOp), park"
-                : AutoPlanner.stretchAllowed(slot) ? "GARDEN VOLLEY: pre-loads, GARDEN, back + shoot the POLLEN, park"
-                : "GARDEN VOLLEY chosen, but slot A: runs the DEFAULT plan (slot B only)");
+        telemetry.addData("Plan", "pre-loads, GARDEN (POLLEN kept for TeleOp), park");
         telemetry.addData("Start delay (D-pad U/D)", "%d s", delaySec);
         telemetry.addData("Park by (LB/RB)", "%d s at the latest", parkBySec);
 

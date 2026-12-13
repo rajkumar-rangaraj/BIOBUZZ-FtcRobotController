@@ -113,11 +113,6 @@ public final class AutoField {
     public static final double FACE_AUDIENCE = -90;
     /** Heading with the intake toward the RED alliance wall. */
     public static final double FACE_ALLIANCE_WALL = 180;
-    /**
-     * Heading with the intake toward the HIVE, away from our drivers (TeleOp field-centric 0). The park ends like this
-     * (team, 12 Dec: TeleOp field-centric only works when the intake faces the HIVE after AUTO).
-     */
-    public static final double FACE_HIVE = 0;
 
     /** Intake bumper against the audience wall, straight in front of the up CELL (the shot spot is 2 in out). */
     public static final Pose START_CELL_WALL = new Pose(CELL_X, -WALL_IN + HALF_LENGTH_IN, FACE_AUDIENCE);
@@ -145,10 +140,7 @@ public final class AutoField {
     /** Where the robot turns on the audience side (far enough from the wall for its corners). */
     public static final double TURN_Y = -48.0;
 
-    /**
-     * Park: intake toward the HIVE (FACE_HIVE), launcher end 2 in off the RED wall (LEAVE still counts; the robot is as
-     * long behind its centre as in front, HALF_LENGTH_IN), PARK_IN_ZONE_IN of the robot inside the zone.
-     */
+    /** Park: intake 2 in off the RED wall (LEAVE still counts), PARK_IN_ZONE_IN of the robot inside the zone. */
     public static final double PARK_WALL_GAP_IN = 2.0;
     public static final double PARK_IN_ZONE_IN = 5.0;
     public static final double PARK_X = -WALL_IN + HALF_LENGTH_IN + PARK_WALL_GAP_IN;
@@ -198,7 +190,7 @@ public final class AutoField {
     }
 
     public static Pose slot(Slot s) {
-        return new Pose(PARK_X, s == Slot.A ? SLOT_A_Y : SLOT_B_Y, FACE_HIVE);
+        return new Pose(PARK_X, s == Slot.A ? SLOT_A_Y : SLOT_B_Y, FACE_ALLIANCE_WALL);
     }
 
     public static double normalizeDeg(double d) {

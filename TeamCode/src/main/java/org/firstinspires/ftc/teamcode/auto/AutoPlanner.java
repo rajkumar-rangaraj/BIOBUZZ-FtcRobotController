@@ -13,8 +13,7 @@ import java.util.List;
  * No FTC SDK dependency: laptop-tested in AutoPlannerTest.
  *
  * Plan: [start] -> SHOT (fire the 4 pre-loads) -> GARDEN sweep (intake the 4 POLLEN) -> [stretch: back to SHOT, fire]
- * -> PARK in slot A or B, intake toward the HIVE (TeleOp's field-centric start). Parking always wins: every step is
- * skipped or cut short so the park starts by
+ * -> PARK in slot A or B. Parking always wins: every step is skipped or cut short so the park starts by
  * {@link #parkStartSec}.
  */
 public final class AutoPlanner {
@@ -96,12 +95,6 @@ public final class AutoPlanner {
         public final Pose stop;
         public final double speed;
         public final Action action;
-        /**
-         * The heading turns only between these distances before {@link #to} (as the path goes; the op mode builds a
-         * Pedro piecewise heading from them, so a path started again from where the robot is turns at the same places).
-         * Default: from the start of the path to its end, as Pedro's linear().
-         */
-        public final double turnStartIn, turnEndIn;
 
         public Leg(String label, Pose to, double speed, Action action) {
             this(label, to, to, speed, action);
@@ -109,35 +102,16 @@ public final class AutoPlanner {
 
         /** A leg into a wall: it aims at {@code to} beyond the wall, the wall stops the robot at {@code stop}. */
         public Leg(String label, Pose to, Pose stop, double speed, Action action) {
-            this(label, to, stop, speed, action, Double.POSITIVE_INFINITY, 0);
-        }
-
-        private Leg(String label, Pose to, Pose stop, double speed, Action action, double turnStartIn,
-                    double turnEndIn) {
             this.label = label;
             this.to = to;
             this.stop = stop;
             this.speed = speed;
             this.action = action;
-            this.turnStartIn = turnStartIn;
-            this.turnEndIn = turnEndIn;
         }
 
         /** Staying still at the end of this leg means the robot has reached the wall, not that it is blocked. */
         public boolean intoWall() {
             return stop != to;
-        }
-
-        /**
-         * On a path of this length to {@link #to}: {start, end} of the turn as fractions of the path. A path too short
-         * for the window (started again past it) turns over all of it.
-         */
-        public double[] turnWindow(double lengthIn) {
-            if (lengthIn < 1e-6) {
-                return new double[]{0, 1};
-            }
-            double t0 = clamp01(1 - turnStartIn / lengthIn), t1 = clamp01(1 - turnEndIn / lengthIn);
-            return t1 - t0 < MIN_TURN_FRACTION ? new double[]{0, 1} : new double[]{t0, t1};
         }
 
         @Override
@@ -272,167 +246,18 @@ public final class AutoPlanner {
     /** The corner dwell ends this long before the return-by time: the pose after it (pushed in, off the lane) differs. */
     public static final double STRETCH_CUSHION_SEC = 0.25;
 
-    /**
-     * From anywhere on our side: to the lane, along the lane to the slot's level, into the slot, ending with the intake
-     * toward the HIVE (FACE_HIVE). The robot faces the RED wall or the audience wall on the way there, so the park turns
-     * up to 180 deg: on TO LANE, once the robot is clear of the walls (from the GARDEN / the shot spot that is the open
-     * floor at the audience end of the lane: no partner, the HIVE frame 13+ in away). Where the lane point is beside the
-     * HIVE (no room to spin there), the turn is on the PARK leg, between the HIVE side and the wall, before the zone.
-     * The route is checked with {@link #routeProblem} (review 12 Dec): if the plain one fails, first TURN OUT toward the
-     * lane, turning only where it could spin; else a turn on the spot here (TURN_HERE) if it could spin here; else the
-     * park keeping the heading (no turn); else (the pose itself in a tight place, e.g. the HIVE margin) a short BACK OFF
-     * at the current heading to where one of those passes. If none passes, or the pose has
-     * a corner a little past a wall (pose error), the plain park, unchecked: the proven behaviour, never a hold.
-     */
+    /** From anywhere on our side: to the lane, along the lane to the slot's level, into the slot. */
     public static List<Leg> park(Pose from, Slot slot) {
-        List<Leg> legs = parkLegs(from, slot, Double.NaN);
-        String startProblem = footprintProblem(from, slot.other());
-        if ((startProblem != null && startProblem.startsWith("outside the field"))
-                || routeProblem(from, legs, slot.other()) == null) {
-            // clear; or the pose itself has a corner a little past a wall (pose error), so nothing could be checked from
-            // it and the plain park is the best guess
-            return legs;
-        }
-        List<Leg> checked = checkedPark(from, slot);
-        if (checked != null) {
-            return checked;
-        }
-        // review 12 Dec: e.g. the pose itself inside the HIVE margin: a short BACK OFF at the current heading first
-        // (robot back / left / right / forward, 3 then 6 in), to where a checked park exists
-        Slot partner = slot.other();
-        String startKind = startProblem == null ? null : problemKind(startProblem);
-        double h = Math.toRadians(from.headingDeg);
-        double[][] dirs = {{-Math.cos(h), -Math.sin(h)}, {-Math.sin(h), Math.cos(h)}, {Math.sin(h), -Math.cos(h)},
-                {Math.cos(h), Math.sin(h)}};
-        for (double d : RETREAT_IN) {
-            for (double[] u : dirs) {
-                Pose q = new Pose(from.x + d * u[0], from.y + d * u[1], from.headingDeg);
-                if (footprintProblem(q, partner) != null || !retreatClear(from, q, partner, startKind)) {
-                    continue;
-                }
-                List<Leg> after = checkedPark(q, slot);
-                if (after != null) {
-                    List<Leg> out = new ArrayList<>();
-                    out.add(new Leg(BACK_OFF, q, SPEED_PARK, Action.DRIVE));
-                    out.addAll(after);
-                    return out;
-                }
-            }
-        }
-        // nothing passes the check: the plain park (the proven behaviour before it; the op mode logs
-        // "PARK (no checked route)")
-        return legs;
-    }
-
-    /** A short move at the current heading out of a tight place before the park (see {@link #park}). */
-    public static final String BACK_OFF = "BACK OFF";
-    static final double[] RETREAT_IN = {3.0, 6.0};
-
-    /**
-     * The park from {@code from} that passes {@link #routeProblem}: the plain one; else TURN OUT toward the lane,
-     * turning only where it could spin; else a turn on the spot (TURN_HERE) if it could spin here; else the park keeping
-     * the heading (the op mode logs "PARK without the turn (no room)"). Null when none passes.
-     */
-    private static List<Leg> checkedPark(Pose from, Slot slot) {
-        List<Leg> legs = parkLegs(from, slot, Double.NaN);
-        if (routeProblem(from, legs, slot.other()) == null) {
-            return legs;
-        }
-        // spinClear here proves only a turn on the spot, not one spread over a drive toward a wall (review 12 Dec)
-        Leg out = turnOut(from, slot);
-        if (out != null) {
-            List<Leg> withRoom = new ArrayList<>();
-            withRoom.add(out);
-            withRoom.addAll(parkLegs(out.to, slot, Double.NaN));
-            if (routeProblem(from, withRoom, slot.other()) == null) {
-                return withRoom;
-            }
-        }
-        if (spinClear(from.x, from.y, slot.other())) {          // turn on the spot here, then straight on
-            Pose turned = new Pose(from.x, from.y, FACE_HIVE);
-            List<Leg> here = new ArrayList<>();
-            here.add(new Leg(TURN_HERE, turned, SPEED_PARK, Action.DRIVE));
-            here.addAll(parkLegs(turned, slot, Double.NaN));
-            if (routeProblem(from, here, slot.other()) == null) {
-                return here;
-            }
-        }
-        List<Leg> keep = parkLegs(from, slot, from.headingDeg);
-        return routeProblem(from, keep, slot.other()) == null ? keep : null;
-    }
-
-    /**
-     * The straight BACK OFF from {@code from} to {@code to} (same heading) meets nothing but what the start pose already
-     * overlaps ({@code startKind}, e.g. the HIVE margin it is moving out of); the end pose is checked by the caller.
-     */
-    private static boolean retreatClear(Pose from, Pose to, Slot partner, String startKind) {
-        for (int i = 1; i <= 6; i++) {
-            double t = i / 6.0;
-            String p = footprintProblem(new Pose(from.x + t * (to.x - from.x), from.y + t * (to.y - from.y),
-                    from.headingDeg), partner);
-            if (p != null && !problemKind(p).equals(startKind)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** The kind of a footprint problem (its text before " at "), e.g. "hits the HIVE frame". */
-    private static String problemKind(String problem) {
-        int at = problem.indexOf(" at ");
-        return at < 0 ? problem : problem.substring(0, at);
-    }
-
-    /** A leg that only turns, on the spot (the op mode holds the spot and turns: no Pedro path of length 0). */
-    public static final String TURN_HERE = "TURN HERE";
-
-    /**
-     * From {@code from} straight toward the lane, keeping its heading until the robot could spin (spinClear), then turning
-     * to FACE_HIVE over MIN_TURN_WINDOW_IN + 0.5 in. Null when there is no such room before the lane.
-     */
-    static Leg turnOut(Pose from, Slot slot) {
         Pose target = AutoField.slot(slot);
-        boolean onTheWayIn = from.x < LANE_X - 0.5 && Math.abs(from.y - target.y) <= FINAL_APPROACH_HALF_Y_IN;
-        double ly = onTheWayIn ? target.y : Math.max(TURN_Y, Math.min(-TURN_Y, from.y));
-        double length = Math.hypot(LANE_X - from.x, ly - from.y);
-        for (double d = 0; d <= length; d += 0.25) {
-            double x = from.x + d / length * (LANE_X - from.x), y = from.y + d / length * (ly - from.y);
-            if (spinClear(x, y, slot.other())) {
-                double end = Math.min(length, d + MIN_TURN_WINDOW_IN + 0.5);
-                Pose room = new Pose(from.x + end / length * (LANE_X - from.x), from.y + end / length * (ly - from.y),
-                        FACE_HIVE);
-                if (!spinClear(room.x, room.y, slot.other())) {
-                    return null;
-                }
-                return new Leg("TURN OUT", room, room, SPEED_PARK, Action.DRIVE, end - d, 0);
-            }
-        }
-        return null;
-    }
-
-    /** The park legs; {@code keepH} not NaN: no turn at all, every leg (and the slot) at that heading. */
-    private static List<Leg> parkLegs(Pose from, Slot slot, double keepH) {
-        boolean keep = !Double.isNaN(keepH);
-        Pose slotPose = AutoField.slot(slot);
-        Pose target = keep ? new Pose(slotPose.x, slotPose.y, keepH) : slotPose;
-        Slot partner = slot.other();
         List<Leg> legs = new ArrayList<>();
-        String parkLabel = "PARK " + slot.name();
         if (from.x < LANE_X - 0.5 && Math.abs(from.y - target.y) <= FINAL_APPROACH_HALF_Y_IN) {
-            Leg in = keep ? null : turningLeg(parkLabel, from, target, SPEED_PARK, partner);   // already on the way in
-            legs.add(in != null ? in : new Leg(parkLabel, target, SPEED_PARK, Action.DRIVE));
+            legs.add(new Leg("PARK " + slot.name(), target, SPEED_PARK, Action.DRIVE));   // already on the way in
             return legs;
         }
         double laneY = Math.max(TURN_Y, Math.min(-TURN_Y, from.y));
-        double laneH = keep ? keepH : FACE_HIVE;
-        Leg toLane = keep ? leg("TO LANE", LANE_X, laneY, laneH, SPEED_PARK)
-                : turningLeg("TO LANE", from, new Pose(LANE_X, laneY, FACE_HIVE), SPEED_PARK, partner);
-        if (toLane == null) {                                   // no room to turn on the way: turn on the PARK leg
-            laneH = FACE_ALLIANCE_WALL;
-            toLane = leg("TO LANE", LANE_X, laneY, laneH, SPEED_PARK);
-        }
-        if (from.distanceTo(toLane.to) > 0.5 || Math.abs(normalizeDeg(from.headingDeg - laneH)) > 2) {
-            legs.add(toLane);
+        Pose laneIn = new Pose(LANE_X, laneY, FACE_ALLIANCE_WALL);
+        if (from.distanceTo(laneIn) > 0.5 || Math.abs(normalizeDeg(from.headingDeg - FACE_ALLIANCE_WALL)) > 2) {
+            legs.add(new Leg("TO LANE", laneIn, SPEED_PARK, Action.DRIVE));
         }
         if (slot == Slot.A) {
             // Slot A: a partner may already be parked in B. Pass beside B slowly (a block there stops us gently).
@@ -440,102 +265,20 @@ public final class AutoPlanner {
             double passFrom = b.y - 2 * HALF_WIDTH_IN - PASS_MARGIN_IN, passTo = b.y + 2 * HALF_WIDTH_IN + PASS_MARGIN_IN;
             double y = laneY;
             if (y < passFrom - 0.5) {
-                legs.add(leg("LANE", LANE_X, passFrom, laneH, SPEED_PARK));
+                legs.add(leg("LANE", LANE_X, passFrom, FACE_ALLIANCE_WALL, SPEED_PARK));
                 y = passFrom;
             }
             if (y < passTo - 0.5) {
-                legs.add(leg("PASS SLOT B", LANE_X, Math.min(passTo, target.y), laneH, SPEED_PASS));
+                legs.add(leg("PASS SLOT B", LANE_X, Math.min(passTo, target.y), FACE_ALLIANCE_WALL, SPEED_PASS));
                 y = Math.min(passTo, target.y);
             }
             laneY = y;
         }
         if (Math.abs(target.y - laneY) > 0.5) {
-            legs.add(leg("LANE", LANE_X, target.y, laneH, SPEED_PARK));
+            legs.add(leg("LANE", LANE_X, target.y, FACE_ALLIANCE_WALL, SPEED_PARK));
         }
-        Leg in = keep || laneH == FACE_HIVE ? null
-                : turningLeg(parkLabel, new Pose(LANE_X, target.y, laneH), target, SPEED_PARK, partner);
-        legs.add(in != null ? in : new Leg(parkLabel, target, SPEED_PARK, Action.DRIVE));
+        legs.add(new Leg("PARK " + slot.name(), target, SPEED_PARK, Action.DRIVE));
         return legs;
-    }
-
-    // ---------------- Turning ----------------
-
-    /** A turn up to this big may take the whole leg (as before the turn to the HIVE: the 90 deg turns proved clear). */
-    public static final double FREE_TURN_MAX_DEG = 120;
-    /** A bigger turn happens only where the robot could spin on the spot: its circle this far clear of everything. */
-    public static final double SPIN_MARGIN_IN = 0.5;
-    /** ... over at least this much of the leg (shorter: the robot would still be turning past the clear part). */
-    public static final double MIN_TURN_WINDOW_IN = 8.0;
-    /** A turn window shorter than this fraction of the path: the turn takes the whole path (Pedro linear). */
-    static final double MIN_TURN_FRACTION = 0.05;
-
-    /**
-     * True when the robot centred here could turn on the spot (its corners' circle, any heading) clear of the walls,
-     * our side's middle line, the HIVE frame, the FLOWERs and the partner's slot (all with the footprint check margins).
-     */
-    public static boolean spinClear(double x, double y, Slot partnerSlot) {
-        double r = Math.hypot(HALF_LENGTH_IN, HALF_WIDTH_IN) + SPIN_MARGIN_IN;
-        if (Math.abs(x) > WALL_IN - r || Math.abs(y) > WALL_IN - r || x > -OWN_SIDE_MARGIN_IN - r) {
-            return false;
-        }
-        if (boxDistance(x, y, 0, 0, HIVE_HALF_X_IN + HIVE_MARGIN_IN, HIVE_HALF_Y_IN + HIVE_MARGIN_IN) < r) {
-            return false;
-        }
-        for (FieldMap.Place f : FieldMap.Place.values()) {
-            if (f.label.startsWith("Flower") && Math.hypot(f.x - x, f.y - y) < r + FLOWER_RADIUS_IN + FLOWER_MARGIN_IN) {
-                return false;
-            }
-        }
-        if (partnerSlot != null) {
-            Pose s = AutoField.slot(partnerSlot);
-            return boxDistance(x, y, s.x, s.y, HALF_LENGTH_IN + PARTNER_MARGIN_IN, HALF_WIDTH_IN + PARTNER_MARGIN_IN) >= r;
-        }
-        return true;
-    }
-
-    /**
-     * A straight leg from {@code from} to {@code to} (heading included). A turn up to FREE_TURN_MAX_DEG takes the whole
-     * leg; a bigger one only the first stretch of at least MIN_TURN_WINDOW_IN where the robot could spin on the spot
-     * (spinClear), so it never sweeps a corner into a wall, the HIVE frame or the partner (Pedro turns the short way,
-     * either way for ~180 deg: both are clear there). Null when the leg has no such stretch.
-     */
-    static Leg turningLeg(String label, Pose from, Pose to, double speed, Slot partnerSlot) {
-        if (Math.abs(normalizeDeg(to.headingDeg - from.headingDeg)) <= FREE_TURN_MAX_DEG) {
-            return new Leg(label, to, speed, Action.DRIVE);
-        }
-        double length = from.distanceTo(to);
-        int n = Math.max(1, (int) Math.ceil(length / 0.5));
-        int runStart = -1;
-        for (int i = 0; i <= n + 1; i++) {
-            double t = (double) i / n;
-            boolean clear = i <= n && spinClear(from.x + t * (to.x - from.x), from.y + t * (to.y - from.y), partnerSlot);
-            if (clear && runStart < 0) {
-                runStart = i;
-            } else if (!clear && runStart >= 0) {
-                double t0 = (double) runStart / n, t1 = (double) (i - 1) / n;
-                if ((t1 - t0) * length >= MIN_TURN_WINDOW_IN || (t0 == 0 && t1 == 1)) {
-                    return new Leg(label, to, to, speed, Action.DRIVE, length * (1 - t0), length * (1 - t1));
-                }
-                runStart = -1;
-            }
-        }
-        return null;
-    }
-
-    /** Distance from a point to an axis-aligned box (half sizes hx, hy) at (bx, by); 0 inside. */
-    static double boxDistance(double x, double y, double bx, double by, double hx, double hy) {
-        return Math.hypot(Math.max(0, Math.abs(x - bx) - hx), Math.max(0, Math.abs(y - by) - hy));
-    }
-
-    /** The heading at fraction {@code t} of the path {@code from} -> leg end, turning {@code dh} degrees in its window. */
-    static double headingAt(Pose from, Leg leg, double dh, double t) {
-        double[] w = leg.turnWindow(from.distanceTo(leg.to));
-        double k = t <= w[0] ? 0 : t >= w[1] ? 1 : (t - w[0]) / (w[1] - w[0]);
-        return from.headingDeg + k * dh;
-    }
-
-    static double clamp01(double v) {
-        return Math.max(0, Math.min(1, v));
     }
 
     // ---------------- Time ----------------
@@ -581,12 +324,7 @@ public final class AutoPlanner {
     public static double legSec(Pose from, Leg leg) {
         double drive = from.distanceTo(leg.stop) / (leg.speed * TOP_SPEED_IN_PER_SEC * SPEED_EFFICIENCY);
         double turn = Math.abs(normalizeDeg(leg.to.headingDeg - from.headingDeg)) / 90 * TURN_SEC_PER_90;
-        double turnAdd = turn / 2;
-        double[] w = leg.turnWindow(from.distanceTo(leg.to));
-        if (w[1] - w[0] < 1) {                                  // turn on part of the leg only: it may outlast that part
-            turnAdd = Math.max(turnAdd, turn - drive * (w[1] - w[0]));
-        }
-        return drive + turnAdd + LEG_OVERHEAD_SEC
+        return drive + turn / 2 + LEG_OVERHEAD_SEC
                 + (leg.intoWall() && leg.to.distanceTo(leg.stop) > 0.01 ? WALL_SETTLE_SEC : 0);   // aimed past a wall
     }
 
@@ -666,28 +404,21 @@ public final class AutoPlanner {
     }
 
     /**
-     * Checks the robot along every leg (straight line, heading turning the short way in the leg's turn window, as the op
-     * mode's Pedro path; a turn of about 180 deg both ways, as Pedro may take either). A leg into a wall is checked up to
-     * where the wall stops the robot.
+     * Checks the robot along every leg (straight line, heading turning the short way, as Pedro's linear()). A leg into a
+     * wall is checked up to where the wall stops the robot.
      */
     public static String routeProblem(Pose from, List<Leg> legs, Slot partnerSlot) {
         Pose p = from;
         for (Leg l : legs) {
             Pose to = l.stop;
             double dh = normalizeDeg(to.headingDeg - p.headingDeg);
-            double[] turns = Math.abs(dh) > 170 ? new double[]{dh, dh - Math.signum(dh) * 360} : new double[]{dh};
-            double length = p.distanceTo(l.to);
             int n = (int) Math.max(4, Math.ceil(Math.max(p.distanceTo(to), Math.abs(dh) / 2)));
-            for (double turn : turns) {
-                for (int i = 0; i <= n; i++) {
-                    double t = (double) i / n;
-                    double x = p.x + t * (to.x - p.x), y = p.y + t * (to.y - p.y);
-                    double done = length < 1e-6 ? t : 1 - Math.hypot(l.to.x - x, l.to.y - y) / length;
-                    Pose q = new Pose(x, y, headingAt(p, l, turn, done));
-                    String problem = footprintProblem(q, partnerSlot);
-                    if (problem != null) {
-                        return l.label + ": " + problem;
-                    }
+            for (int i = 0; i <= n; i++) {
+                double t = (double) i / n;
+                Pose q = new Pose(p.x + t * (to.x - p.x), p.y + t * (to.y - p.y), p.headingDeg + t * dh);
+                String problem = footprintProblem(q, partnerSlot);
+                if (problem != null) {
+                    return l.label + ": " + problem;
                 }
             }
             p = to;

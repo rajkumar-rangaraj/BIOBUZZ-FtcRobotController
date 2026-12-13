@@ -3,7 +3,6 @@ package org.firstinspires.ftc.teamcode.auto;
 import static org.firstinspires.ftc.teamcode.auto.AutoField.*;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -192,91 +191,6 @@ public class AutoPlannerTest {
     }
 
     /**
-     * Team, 12 Dec: TeleOp field-centric only works when the intake faces the HIVE after AUTO. From the GARDEN corner the
-     * park turns 180 deg on TO LANE, only once the robot could spin clear of both walls (open floor at the audience end
-     * of the lane), and drives the lane and into the slot already facing the HIVE. It costs the planner ~0.5 s.
-     */
-    @Test
-    public void parkFromTheGardenTurnsToTheHiveOnTheWayToTheLane() {
-        Pose corner = AutoPlanner.gardenCorner();
-        for (Slot slot : Slot.values()) {
-            List<AutoPlanner.Leg> legs = AutoPlanner.park(corner, slot);
-            AutoPlanner.Leg toLane = legs.get(0);
-            assertEquals("TO LANE", toLane.label);
-            assertEquals(FACE_HIVE, toLane.to.headingDeg, 1e-9);
-            double length = corner.distanceTo(toLane.to);
-            double[] w = toLane.turnWindow(length);
-            assertTrue("not at the corner: it starts turning off the walls", w[0] > 0.2 && w[1] == 1);
-            Pose turnStart = new Pose(corner.x + w[0] * (toLane.to.x - corner.x),
-                    corner.y + w[0] * (toLane.to.y - corner.y), corner.headingDeg);
-            assertTrue(AutoPlanner.spinClear(turnStart.x, turnStart.y, slot.other()));
-            assertTrue("at least 8 in to turn", (w[1] - w[0]) * length >= AutoPlanner.MIN_TURN_WINDOW_IN);
-            for (AutoPlanner.Leg l : legs.subList(1, legs.size())) {
-                assertEquals(l.label + " already faces the HIVE", FACE_HIVE, l.to.headingDeg, 1e-9);
-            }
-            assertNull("both ways round (Pedro picks either for 180 deg)",
-                    AutoPlanner.routeProblem(corner, legs, slot.other()));
-            AutoPlanner.Leg noTurn = new AutoPlanner.Leg("TO LANE", new Pose(toLane.to.x, toLane.to.y, FACE_ALLIANCE_WALL),
-                    AutoPlanner.SPEED_PARK, AutoPlanner.Action.DRIVE);
-            double cost = AutoPlanner.legSec(corner, toLane) - AutoPlanner.legSec(corner, noTurn);
-            assertTrue("the turn costs " + cost + " s", cost > 0 && cost <= AutoPlanner.TURN_SEC_PER_90 + 1e-9);
-        }
-        assertTrue("the shot spot: a 90 deg turn as before, now the other way",
-                AutoPlanner.park(SHOT, Slot.B).get(0).turnWindow(30)[0] == 0);
-    }
-
-    /** Where the robot may turn on the spot: open floor at the audience end of the lane, not beside the HIVE / a wall. */
-    @Test
-    public void spinClearOnlyWhereThereIsRoom() {
-        assertTrue(AutoPlanner.spinClear(LANE_X, TURN_Y, Slot.A));
-        assertFalse("beside the HIVE frame", AutoPlanner.spinClear(LANE_X, 0, null));
-        assertFalse("at the GARDEN corner", AutoPlanner.spinClear(AutoPlanner.gardenCorner().x,
-                AutoPlanner.gardenCorner().y, null));
-        assertFalse("in the slot, next to the wall", AutoPlanner.spinClear(PARK_X, SLOT_B_Y, null));
-        assertFalse("next to the partner in slot B", AutoPlanner.spinClear(-45, SLOT_B_Y, Slot.B));
-        Pose besideHive = new Pose(LANE_X, 0, FACE_ALLIANCE_WALL);
-        List<AutoPlanner.Leg> spinHere = java.util.Arrays.asList(new AutoPlanner.Leg("SPIN",
-                new Pose(LANE_X, 0, FACE_HIVE), AutoPlanner.SPEED_PARK, AutoPlanner.Action.DRIVE));
-        assertTrue(AutoPlanner.routeProblem(besideHive, spinHere, null).contains("HIVE"));
-    }
-
-    /**
-     * No room to turn on the way to the lane (beside the HIVE, the partner in B close by): the robot keeps facing the RED
-     * wall along the lane and turns on the PARK leg, between the HIVE side and the wall, done before it is near the wall.
-     */
-    @Test
-    public void parkTurnsOnTheParkLegWhenTheLaneHasNoRoom() {
-        Pose from = START_ALLIANCE_WALL;                       // shoot OFF from S2, slot A, partner in B
-        List<AutoPlanner.Leg> legs = AutoPlanner.park(from, Slot.A);
-        AutoPlanner.Leg in = legs.get(legs.size() - 1);
-        for (AutoPlanner.Leg l : legs.subList(0, legs.size() - 1)) {
-            assertEquals(l.label + " still faces the RED wall", FACE_ALLIANCE_WALL, l.to.headingDeg, 1e-9);
-        }
-        assertEquals(FACE_HIVE, in.to.headingDeg, 1e-9);
-        double[] w = in.turnWindow(LANE_X - PARK_X);
-        double doneX = LANE_X + w[1] * (PARK_X - LANE_X);
-        assertTrue("turned before the wall: x " + doneX, AutoPlanner.spinClear(doneX, SLOT_A_Y, Slot.B));
-        assertNull(AutoPlanner.routeProblem(from, legs, Slot.B));
-        Pose blockedMidTurn = new Pose(-48, SLOT_A_Y, 90);
-        List<AutoPlanner.Leg> replan = AutoPlanner.park(blockedMidTurn, Slot.A);
-        assertEquals("straight on in", 1, replan.size());
-        assertNull(AutoPlanner.routeProblem(blockedMidTurn, replan, Slot.B));
-    }
-
-    /** The planner's turn window, measured back from the target, holds when the op mode starts the path again nearer. */
-    @Test
-    public void turnWindowHoldsWhenThePathStartsAgainNearer() {
-        Pose corner = AutoPlanner.gardenCorner();
-        AutoPlanner.Leg toLane = AutoPlanner.park(corner, Slot.B).get(0);
-        double length = corner.distanceTo(toLane.to);
-        double[] w = toLane.turnWindow(length);
-        double startToGo = (1 - w[0]) * length;
-        double[] again = toLane.turnWindow(length - 3);         // 3 in on, a Pinpoint fault re-follows the leg
-        assertEquals(startToGo, (1 - again[0]) * (length - 3), 1e-9);
-        assertEquals("1 in before the lane point: turns over the rest", 0, toLane.turnWindow(1.0)[0], 1e-9);
-    }
-
-    /**
      * 12 Dec night: riding the wall, the intake drives into the POLLEN line. Stopped there on the SWEEP (or WIGGLE IN) =
      * the GARDEN is reached (corner dwell, backing off from where it stopped); stopped well before it = BLOCKED.
      */
@@ -306,120 +220,6 @@ public class AutoPlannerTest {
         assertFalse(AutoPlanner.stoppedByPollen(atFirst, AutoPlanner.park(atFirst, Slot.B).get(0)));
     }
 
-    /**
-     * GPT review 12 Dec: a PARK leg resumed after a Pinpoint fault at x -57.5 still turned 60 deg spread the rest of the
-     * turn over the last inches to the wall (a corner at x -70.79). The op mode's re-follow check catches it and park()
-     * turns out toward the lane first, where the robot can spin, then drives straight in.
-     */
-    @Test
-    public void parkResumedMidTurnNearTheWallTurnsWhereThereIsRoom() {
-        Pose resumed = new Pose(-57.5, SLOT_A_Y, 60);
-        List<AutoPlanner.Leg> parkLeg = AutoPlanner.park(new Pose(LANE_X, SLOT_A_Y, FACE_ALLIANCE_WALL), Slot.A);
-        AutoPlanner.Leg in = parkLeg.get(parkLeg.size() - 1);
-        assertTrue("the plain resume hits the wall",
-                AutoPlanner.routeProblem(resumed, java.util.Collections.singletonList(in), Slot.B).contains("outside"));
-        List<AutoPlanner.Leg> legs = AutoPlanner.park(resumed, Slot.A);
-        assertEquals("TURN OUT", legs.get(0).label);
-        assertNull(AutoPlanner.routeProblem(resumed, legs, Slot.B));
-        Pose end = AutoPlanner.end(resumed, legs);
-        assertEquals(PARK_X, end.x, 1e-9);
-        assertEquals(FACE_HIVE, end.headingDeg, 1e-9);
-        for (Slot s : Slot.values()) {
-            for (double x : new double[]{-59.5, -58.5, -57.5, -57.0, -56.0, -54.0, -50.0}) {
-                for (double h : new double[]{30, 60, 90, 120, 150, -60, -120}) {
-                    Pose p = new Pose(x, slot(s).y, h);
-                    if (AutoPlanner.footprintProblem(p, s.other()) != null) {
-                        continue;                               // can't be there (a corner through the wall)
-                    }
-                    assertNull(s + " from " + p, AutoPlanner.routeProblem(p, AutoPlanner.park(p, s), s.other()));
-                }
-            }
-        }
-        Pose spinClearButNotWhileDriving = new Pose(-57.0, SLOT_A_Y, 60);   // GPT review round 2
-        assertTrue(AutoPlanner.spinClear(spinClearButNotWhileDriving.x, spinClearButNotWhileDriving.y, Slot.B));
-        assertNotNull("the plain resume hits the wall", AutoPlanner.routeProblem(spinClearButNotWhileDriving,
-                java.util.Collections.singletonList(in), Slot.B));
-        assertEquals("TURN OUT", AutoPlanner.park(spinClearButNotWhileDriving, Slot.A).get(0).label);
-    }
-
-    /**
-     * Review 12 Dec: park() falls back step by step, each fallback only when it passes the footprint check. No TURN OUT:
-     * a turn on the spot where it could spin; no room for that either: the park keeping the heading; nothing passes:
-     * the plain park (the proven behaviour; a hold could wait out AUTO), logged by the op mode.
-     */
-    @Test
-    public void parkNeverReturnsARejectedRoute() {
-        Pose turnHere = new Pose(-42.0, -25.5, -120);
-        List<AutoPlanner.Leg> here = AutoPlanner.park(turnHere, Slot.A);
-        assertEquals(AutoPlanner.TURN_HERE, here.get(0).label);
-        assertEquals(turnHere.x, here.get(0).to.x, 1e-9);
-        assertEquals(turnHere.y, here.get(0).to.y, 1e-9);
-        assertNull(AutoPlanner.routeProblem(turnHere, here, Slot.B));
-        Pose noRoom = new Pose(-61.5, -1.5, -90);
-        List<AutoPlanner.Leg> keep = AutoPlanner.park(noRoom, Slot.A);
-        assertEquals("PARK without the turn", -90, AutoPlanner.end(noRoom, keep).headingDeg, 1e-9);
-        assertNull(AutoPlanner.routeProblem(noRoom, keep, Slot.B));
-        for (Pose p : new Pose[]{new Pose(-58.5, -1.5, -75), new Pose(-37.1, -28.25, -15)}) {
-            for (Slot s : Slot.values()) {
-                List<AutoPlanner.Leg> plain = AutoPlanner.park(p, s);
-                assertFalse("nothing passes: the plain park, never a hold (" + p + ")", plain.isEmpty());
-                Pose end = AutoPlanner.end(p, plain);
-                assertEquals(slot(s).x, end.x, 1e-9);
-                assertEquals(FACE_HIVE, end.headingDeg, 1e-9);
-            }
-        }
-        int unchecked = 0, all = 0;
-        for (Slot s : Slot.values()) {
-            for (double x = -61.5; x <= -10; x += 4.5) {
-                for (double y = -61.5; y <= 61.5; y += 4.5) {
-                    for (double h = -150; h <= 180; h += 30) {
-                        Pose p = new Pose(x, y, h);
-                        if (AutoPlanner.footprintProblem(p, s.other()) == null) {
-                            all++;
-                            List<AutoPlanner.Leg> legs = AutoPlanner.park(p, s);
-                            assertFalse(legs.isEmpty());
-                            if (AutoPlanner.routeProblem(p, legs, s.other()) != null) {
-                                unchecked++;
-                                assertFalse("a fallback is only returned when it passes",
-                                        legs.get(0).label.equals("TURN OUT")
-                                                || legs.get(0).label.equals(AutoPlanner.TURN_HERE));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        assertTrue("unchecked plain parks are rare: " + unchecked + " of " + all, unchecked * 50 < all);
-    }
-
-    /**
-     * GPT review 12 Dec: from (-37, -21.25) at -65 deg (inside the HIVE margin) the plain park's TO LANE overlapped the
-     * HIVE; a short BACK OFF at the current heading first, then a checked park.
-     */
-    @Test
-    public void tightStartBacksOffBeforeTheCheckedPark() {
-        for (Pose p : new Pose[]{new Pose(-37, -21.25, -65), new Pose(-36.9, 0, -105), new Pose(-37.1, -28.25, -15)}) {
-            for (Slot s : Slot.values()) {
-                List<AutoPlanner.Leg> legs = AutoPlanner.park(p, s);
-                Pose end = AutoPlanner.end(p, legs);
-                assertEquals(slot(s).x, end.x, 1e-9);
-                assertEquals(slot(s).y, end.y, 1e-9);
-                if (legs.get(0).label.equals(AutoPlanner.BACK_OFF)) {
-                    AutoPlanner.Leg back = legs.get(0);
-                    assertTrue("short", p.distanceTo(back.to) <= 6.0 + 1e-9);
-                    assertEquals("at the current heading", p.headingDeg, back.to.headingDeg, 1e-9);
-                    assertNull(AutoPlanner.footprintProblem(back.to, s.other()));
-                    assertNull(s + " from " + p, AutoPlanner.routeProblem(back.to, legs.subList(1, legs.size()),
-                            s.other()));
-                }
-            }
-        }
-        List<AutoPlanner.Leg> probe = AutoPlanner.park(new Pose(-37, -21.25, -65), Slot.B);
-        assertEquals(AutoPlanner.BACK_OFF, probe.get(0).label);
-        Pose corner = AutoPlanner.gardenCorner();
-        assertFalse("normal parks unchanged", AutoPlanner.park(corner, Slot.B).get(0).label.equals(AutoPlanner.BACK_OFF));
-    }
-
     /** Parking must work from wherever a step is cut short, without touching the partner in the other slot. */
     @Test
     public void parkIsClearFromAnywhereOnTheRoutes() {
@@ -439,7 +239,6 @@ public class AutoPlannerTest {
                 Pose end = AutoPlanner.end(p, legs);
                 assertEquals(slot(slot).x, end.x, 1e-9);
                 assertEquals(slot(slot).y, end.y, 1e-9);
-                assertEquals("intake toward the HIVE (TeleOp field-centric)", FACE_HIVE, end.headingDeg, 1e-9);
             }
         }
     }
@@ -448,10 +247,7 @@ public class AutoPlannerTest {
     public void fullPlanFitsWithParkingFirst() {
         for (Start s : Start.values()) {
             for (Slot slot : Slot.values()) {
-                // Slot A (park ~10.4 s with the slow pass beside B and, since 12 Dec, the turn to the HIVE): the GARDEN
-                // fits on a median pre-load volley (14-15 Nov logs), no longer on the slow 8 s one (by 0.01 s)
-                double t = slot == Slot.A && s == Start.CELL_WALL ? LOG_FIRE_DONE_MED
-                        : AutoPlanner.estimateSec(start(s), AutoPlanner.toShot(s)) + FIRE_SEC;
+                double t = AutoPlanner.estimateSec(start(s), AutoPlanner.toShot(s)) + FIRE_SEC;
                 boolean garden = AutoPlanner.fits(t, SHOT, AutoPlanner.toGarden(), 1.5, slot, 24);
                 if (s == Start.CELL_WALL) {
                     assertTrue(s + "/" + slot + ": GARDEN must fit after the first volley", garden);
@@ -695,18 +491,15 @@ public class AutoPlannerTest {
         assertTrue(AutoPlanner.partlyInZone(new Pose(-52.2, SLOT_B_Y, FACE_ALLIANCE_WALL)));    // 2.1 in
     }
 
-    /** Poses along the legs, up to where the robot really stops (the wall, on a leg into a wall), turning in each window. */
+    /** Poses along the legs, up to where the robot really stops (the wall, on a leg into a wall). */
     private static List<Pose> samples(Pose from, List<AutoPlanner.Leg> legs) {
         List<Pose> out = new ArrayList<>();
         Pose p = from;
         for (AutoPlanner.Leg l : legs) {
             double dh = normalizeDeg(l.stop.headingDeg - p.headingDeg);
-            double length = p.distanceTo(l.to);
             for (int i = 0; i <= 10; i++) {
                 double t = i / 10.0;
-                double x = p.x + t * (l.stop.x - p.x), y = p.y + t * (l.stop.y - p.y);
-                double done = length < 1e-6 ? t : 1 - Math.hypot(l.to.x - x, l.to.y - y) / length;
-                out.add(new Pose(x, y, AutoPlanner.headingAt(p, l, dh, done)));
+                out.add(new Pose(p.x + t * (l.stop.x - p.x), p.y + t * (l.stop.y - p.y), p.headingDeg + t * dh));
             }
             p = l.stop;
         }
