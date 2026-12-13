@@ -714,8 +714,8 @@ public class BioBuzzPinpointTeleOp extends OpMode {
             robot.setIndexerPower(-INDEXER_UNJAM_POWER);
         } else {
             // continuous fire: ready + settled only before the first ball; the aim gates pause it
-            robot.setIndexerPower(PP_RB_WINDMILL_ONLY                // RB held = the windmill turns: no ready / aim wait
-                    ? feeder.update(t, indexerTicks, true, true, volleyOn)
+            robot.setIndexerPower(PP_RB_WINDMILL_ONLY                // RB = the windmill, paced as before: each pocket
+                    ? feeder.update(t, indexerTicks, ready, settled && !speedMismatch, volleyOn)   // waits for the flywheel (no aim wait)
                     : CONTINUOUS_FIRE
                     ? feeder.update(t, indexerTicks, ready && settled, aimOk && !speedMismatch, volleyOn)
                     : feeder.update(t, indexerTicks, ready, aimOk && settled && !speedMismatch, volleyOn));
