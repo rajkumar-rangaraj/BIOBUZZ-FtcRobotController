@@ -310,7 +310,8 @@ public class BioBuzzShotTable extends OpMode {
                 speed = ShotTableRow.adjustSpeed(speed, step);
                 diag.event("SPEED", String.format(Locale.US, "%.0f", speed));
                 if (row.total() > 0) {
-                    setStatus("Speed changed with counts in this row: save it first, or LB + X to clear");
+                    setStatus(String.format(Locale.US, "Row was shot at %.0f: set it back, or save is refused"
+                            + " (LB + X to clear)", row.rowTarget()));
                 }
             }
         }
@@ -320,7 +321,8 @@ public class BioBuzzShotTable extends OpMode {
 
         // ---------------- Flywheel ----------------
         boolean fire = gamepad1.right_bumper;
-        robot.setLauncherVelocity(flywheelOn || fire ? speed : 0);
+        // RB let go mid-pocket: the flywheel stays up until the feeder has finished the pocket
+        robot.setLauncherVelocity(flywheelOn || fire || feeder.feeding() ? speed : 0);
         boolean ready = robot.updateLauncherReady();
         double flywheel = robot.launcherVelocity();
         if (!robot.isLauncherOn()) {
@@ -415,8 +417,9 @@ public class BioBuzzShotTable extends OpMode {
         }
         double actual = row.actualAvg(robot.launcherVelocity());
         String time = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
+        double rowSpeed = row.rowTarget();                     // what this row's balls were fired at
         String line = row.csvLine(time, String.valueOf(alliance), poseDist, camDist, cam == null ? 0 : cam.tagCount,
-                cellName, speed, actual, robot.battery.getVoltage(), tableNow);
+                cellName, rowSpeed, actual, robot.battery.getVoltage(), tableNow);
         String error = append(line);
         diag.event(error == null ? "SAVE" : "SAVE_FAILED", line + (error == null ? "" : " | " + error));
         if (error != null) {
@@ -425,8 +428,8 @@ public class BioBuzzShotTable extends OpMode {
             return;
         }
         savedRows.add(String.format(Locale.US, "%s in / %.0f t/s / IN %d of %d%s", Double.isNaN(poseDist) ? "?"
-                        : String.format(Locale.US, "%.1f", poseDist), speed, row.count(ShotResults.Result.IN),
-                row.total(), row.mixedSpeed() ? " (speed changed)" : ""));
+                        : String.format(Locale.US, "%.1f", poseDist), rowSpeed, row.count(ShotResults.Result.IN),
+                row.total(), ""));
         String warn = ShotTableRow.distanceWarning(poseDist, camDist);
         setStatus("Row " + savedRows.size() + " SAVED" + (warn == null ? "" : " (warning: " + warn + ")"));
         row.clear();
@@ -490,7 +493,7 @@ public class BioBuzzShotTable extends OpMode {
                 camDist, cam.tagCount, cam.cell));
         telemetry.addData("DIFF", "%s%s", Double.isNaN(ShotTableRow.diff(poseDist, camDist)) ? "-"
                 : String.format(Locale.US, "%.1f in", ShotTableRow.diff(poseDist, camDist)),
-                warn == null ? "" : "   ** " + warn + " **");
+                warn == null ? "   (ok: save only when DIFF <= 3 in)" : "   ** " + warn + " **");
         telemetry.addData("SPEED", "%.0f target / %.0f actual   %s", speed, flywheel,
                 !robot.isLauncherOn() ? "OFF (Y)" : ready ? "READY" : "not ready");
         telemetry.addData("Table now", Double.isNaN(tableNow) ? "-" : String.format(Locale.US,
@@ -499,7 +502,11 @@ public class BioBuzzShotTable extends OpMode {
         telemetry.addData("This row", "IN %d  SHORT %d  LONG %d  SIDE %d   (balls seen %d)%s",
                 row.count(ShotResults.Result.IN), row.count(ShotResults.Result.SHORT),
                 row.count(ShotResults.Result.LONG), row.count(ShotResults.Result.SIDE), row.balls(),
-                row.mixedSpeed() ? "  SPEED CHANGED" : "");
+                row.mixedSpeed() ? "  SPEED CHANGED: LB+X to clear" : "");
+        if (!Double.isNaN(row.rowTarget()) && Math.abs(row.rowTarget() - speed) > 0.5) {
+            telemetry.addData("ROW SPEED", "%.0f (row) but speed is now %.0f: set it back, or save / LB+X clear",
+                    row.rowTarget(), speed);
+        }
         telemetry.addData("Target CELL", "%s  %s", cellName == null ? "?" : cellName,
                 gamepad1.b ? "UNJAM" : String.format(Locale.US, "windmill %s%s", feeder.state(),
                         feeder.jams() > 0 ? " jams " + feeder.jams() : ""));

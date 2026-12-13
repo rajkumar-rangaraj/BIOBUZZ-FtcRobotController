@@ -1,0 +1,146 @@
+﻿<!DOCTYPE html>
+<!-- BIOBUZZ Shot Table Guide: collect distance -> flywheel speed rows with the "BioBuzz Shot Table" OpMode. 2 pages.
+     Rebuild the PDF:  msedge --headless --no-pdf-header-footer --print-to-pdf=BioBuzz_Shot_Table_Guide.pdf tools/shot_table_guide.html
+     Keep in step with biobuzz/pp/BioBuzzShotTable.java, ShotTableRow.java and SHOT_TABLE_GUIDE.md. -->
+<html><head><meta charset="utf-8"><title>BIOBUZZ Shot Table Guide</title>
+<style>
+  @page { size: letter portrait; margin: 0.4in; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; margin: 0; color: #1a1a1a; font-size: 13px; }
+  .page { height: 10.15in; page-break-after: always; overflow: hidden; }
+  .page:last-child { page-break-after: auto; }
+  h1 { margin: 0; font-size: 25px; letter-spacing: .5px; }
+  h2 { margin: 10px 0 4px; font-size: 17px; border-left: 8px solid #FFD000; padding-left: 8px; }
+  .top { display: flex; justify-content: space-between; align-items: center; background: #111; color: #FFD000;
+         padding: 7px 16px; border-radius: 10px; }
+  .top small { color: #fff; font-size: 13px; }
+  .card { border-radius: 10px; padding: 6px 12px; margin-top: 6px; }
+  .ok { background: #EAF5E4; border-left: 8px solid #2E7D32; }
+  .warn { background: #FDECEC; border-left: 8px solid #C00000; }
+  .tip { background: #FFF4CC; border-left: 8px solid #FFD000; }
+  table { border-collapse: collapse; width: 100%; }
+  th { background: #111; color: #FFD000; padding: 4px 7px; text-align: left; }
+  td { padding: 4px 7px; border-bottom: 1px solid #ddd; vertical-align: top; }
+  td:first-child { font-weight: 700; white-space: nowrap; }
+  .two { display: flex; gap: 12px; }
+  .two > div { flex: 1; }
+  ol { margin: 4px 0; padding-left: 22px; } li { margin-bottom: 3px; }
+  .big { font-size: 15px; font-weight: 800; }
+  .mono { font-family: Consolas, monospace; background: #eee; padding: 0 4px; border-radius: 4px; }
+  .label { display: inline-block; min-width: 64px; text-align: center; font-weight: 800; border-radius: 6px; padding: 1px 6px; color: #fff; }
+  .in { background: #2E7D32; } .short { background: #1565C0; } .long { background: #C62828; } .side { background: #6D4C41; }
+  .log th, .log td { border: 1.5px solid #444; text-align: center; font-weight: 400; }
+  .log td { height: 0.31in; }
+  .log th { font-size: 12px; }
+  svg text { font-family: "Segoe UI", Arial, sans-serif; }
+</style></head><body>
+
+<!-- ============================== PAGE 1 ============================== -->
+<div class="page">
+  <div class="top"><h1>BIOBUZZ SHOT TABLE</h1><small>OpMode: <b>BioBuzz Shot Table</b> (BioBuzz Test) &nbsp;|&nbsp; find the speed that scores at each distance</small></div>
+
+  <h2>1. Start: CELL wall (keep the robot STILL)</h2>
+  <div class="two">
+    <div>
+      <ol>
+        <li>Put the robot at the <b>CELL wall start</b> (same spot as AUTO "S1"): <b>intake touching the wall</b>, right in front of our CELL that is <b>UP</b>.
+          <ul><li><b>RED:</b> the <b>audience</b> wall.</li><li><b>BLUE:</b> the <b>rear</b> wall.</li></ul></li>
+        <li>INIT <b>BioBuzz Shot Table</b>. <b>B = RED, A = BLUE</b> &larr; check it!</li>
+        <li>Start = <b>CELL wall</b> (default; D-pad LEFT/RIGHT changes it).</li>
+        <li><b>Don't touch the robot</b> until the screen says <span class="mono">Pinpoint: ok</span>. Then press START.</li>
+      </ol>
+    </div>
+    <div>
+      <svg width="330" height="170" viewBox="0 0 330 170">
+        <rect x="5" y="5" width="320" height="160" fill="#fafafa" stroke="#111" stroke-width="3"/>
+        <text x="165" y="160" text-anchor="middle" font-size="11">wall behind the robot (RED: audience, BLUE: rear)</text>
+        <rect x="140" y="30" width="60" height="30" fill="#FFD000" stroke="#111" stroke-width="2"/>
+        <text x="170" y="50" text-anchor="middle" font-size="12" font-weight="700">CELL (UP)</text>
+        <rect x="150" y="112" width="40" height="36" fill="#90A4AE" stroke="#111" stroke-width="2"/>
+        <text x="170" y="134" text-anchor="middle" font-size="11" font-weight="700">robot</text>
+        <line x1="170" y1="110" x2="170" y2="64" stroke="#C00000" stroke-width="2" stroke-dasharray="5,3"/>
+        <text x="176" y="92" font-size="11" fill="#C00000">camera ~36 in</text>
+        <path d="M120 105 L120 70" stroke="#2E7D32" stroke-width="3" marker-end="url(#a)"/>
+        <text x="16" y="90" font-size="11" fill="#2E7D32">short rows:</text>
+        <text x="16" y="103" font-size="11" fill="#2E7D32">drive TOWARD</text>
+        <text x="16" y="116" font-size="11" fill="#2E7D32">the HIVE</text>
+        <defs><marker id="a" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#2E7D32"/></marker></defs>
+      </svg>
+    </div>
+  </div>
+
+  <h2>2. Controls (one gamepad)</h2>
+  <table>
+    <tr><th style="width:30%">Press</th><th>What it does</th></tr>
+    <tr><td>Left stick / right stick</td><td>drive (robot-centric) / turn</td></tr>
+    <tr><td>X (hold)</td><td>aim at the CELL with the camera (turns only)</td></tr>
+    <tr><td>Y</td><td>flywheel ON / OFF (starts at 1400 t/s)</td></tr>
+    <tr><td>D-pad UP / DOWN</td><td>speed <b>+25 / -25</b> t/s</td></tr>
+    <tr><td>D-pad RIGHT / LEFT</td><td>speed <b>+10 / -10</b> t/s</td></tr>
+    <tr><td>RB (hold)</td><td>FIRE (one ball per pocket, waits until the flywheel is ready)</td></tr>
+    <tr><td>B (hold)</td><td>unjam the windmill</td></tr>
+    <tr><td>Right / left trigger</td><td>intake IN / OUT</td></tr>
+    <tr><td>LB + D-pad</td><td>what the ball did (one press per ball, buzzes once):<br>
+      <b>UP</b> = <span class="label long">LONG</span> &nbsp; <b>DOWN</b> = <span class="label short">SHORT</span> &nbsp;
+      <b>LEFT</b> = <span class="label side">SIDE</span> &nbsp; <b>RIGHT</b> = <span class="label in">IN</span></td></tr>
+    <tr><td>LB + X</td><td>clear this row's counts</td></tr>
+    <tr><td>Share / Back</td><td><b>SAVE</b> this row (buzzes twice, counts start again)</td></tr>
+  </table>
+
+  <h2>3. Each row (one distance)</h2>
+  <ol>
+    <li>Drive to the spot. Hold <b>X</b> to aim. Check <b>DIFF &le; 3 in</b>.</li>
+    <li><b>Y</b> = flywheel on. Load <b>5 balls</b>, hold <b>RB</b>.</li>
+    <li>After each ball: <b>LB + D-pad</b> (IN / SHORT / LONG / SIDE).</li>
+    <li>Not about <b>4 of 5 IN</b>? Mostly SHORT &rarr; speed up. Mostly LONG &rarr; speed down. <b>LB + X</b> to clear, shoot 5 again.</li>
+    <li>About 4 of 5 IN &rarr; check DIFF again &rarr; <b>Share = SAVE</b>. Also write the row in the table on page 2.</li>
+  </ol>
+  <div class="card warn"><b>Save refused?</b> The screen says why: <i>no counts</i> (label the balls first) or
+    <i>speed changed during this row</i> (LB + X, shoot 5 again at one speed). <b>DIFF &gt; 3 in: don't save</b>.</div>
+</div>
+
+<!-- ============================== PAGE 2 ============================== -->
+<div class="page">
+  <h2>4. Which distances, from where</h2>
+  <table>
+    <tr><th style="width:26%">Distances (pinpoint)</th><th>How to get there</th></tr>
+    <tr><td>about 36, 33, 30, 27 in</td><td><b>Straight on.</b> From the CELL wall start (camera ~36 in) drive <b>TOWARD the HIVE</b>. The wall is behind you: you can't back up further there.</td></tr>
+    <tr><td>about 40, 44, 48, 52, 56 in</td><td>Drive back toward <b>our alliance side</b>, or diagonally, keeping the <b>CELL in the camera's view</b>. The Pinpoint stays trusted because the camera keeps correcting it.</td></tr>
+  </table>
+  <div class="card tip"><b>Always check DIFF &le; 3 in before saving.</b> The pinpoint distance is the Pinpoint pose corrected by the tags. It is only good data when it agrees with the camera.
+    If it says <span class="mono">DIFF &gt; 3 in: don't save</span>: show the camera the CELL for a moment (or go back to the start and restart the OpMode).</div>
+
+  <h2>5. What the screen says</h2>
+  <table>
+    <tr><th style="width:26%">Line</th><th>Meaning</th></tr>
+    <tr><td>DIST pinpoint</td><td>distance to our UP CELL from the Pinpoint pose (corrected by the tags)</td></tr>
+    <tr><td>DIST camera</td><td>distance the camera measures (tags seen, which CELL), or <i>no camera</i></td></tr>
+    <tr><td>DIFF</td><td>pinpoint minus camera. <b>&le; 3 in = ok to save.</b> Warns <i>DIFF &gt; 3 in: don't save</i></td></tr>
+    <tr><td>SPEED</td><td>target / actual flywheel speed, <b>READY</b> when at speed</td></tr>
+    <tr><td>Table now</td><td>what our current speed table says at this distance (to compare)</td></tr>
+    <tr><td>Battery</td><td>battery volts (also saved with the row)</td></tr>
+    <tr><td>This row</td><td>IN / SHORT / LONG / SIDE counts and balls seen</td></tr>
+    <tr><td>ROW SPEED</td><td>the speed is now different from the one this row was shot at: set it back, or clear</td></tr>
+    <tr><td>Saved 1..8</td><td>the last saved rows: distance / speed / IN of shots</td></tr>
+    <tr><td>Note</td><td>what just happened (saved, refused and why, jam...)</td></tr>
+  </table>
+
+  <h2>6. Write each saved row here too</h2>
+  <table class="log">
+    <tr><th>#</th><th>Distance<br>pinpoint (in)</th><th>Distance<br>camera (in)</th><th>Speed<br>(t/s)</th>
+      <th>IN</th><th>SHORT</th><th>LONG</th><th>SIDE</th><th>Battery<br>(V)</th></tr>
+    <tr><td>1</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>2</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>3</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>4</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>5</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>6</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>7</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>8</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>9</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>10</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+  </table>
+  <div class="card ok">Done? Pull the logs: <span class="mono">.\tools\pull_robot_logs.ps1</span> and send
+    <span class="mono">shot_table.csv</span> + this sheet to the programmers.</div>
+</div>
+</body></html>

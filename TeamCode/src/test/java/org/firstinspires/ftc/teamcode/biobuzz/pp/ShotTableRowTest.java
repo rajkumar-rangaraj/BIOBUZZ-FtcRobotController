@@ -66,12 +66,16 @@ public class ShotTableRowTest {
     }
 
     @Test
-    public void aSpeedChangeMidRowIsFlagged() {
+    public void aSpeedChangeMidRowIsFlaggedAndCannotBeSaved() {
         ShotTableRow row = new ShotTableRow();
         row.label(ShotResults.Result.IN, 1400);
+        assertEquals("the row's speed is latched at its first label", 1400, row.rowTarget(), 0);
         row.label(ShotResults.Result.IN, 1425);
         assertTrue(row.mixedSpeed());
+        assertEquals(1400, row.rowTarget(), 0);
+        assertNotNull(row.refuseReason());
         row.clear();
         assertFalse(row.mixedSpeed());
+        assertTrue(Double.isNaN(row.rowTarget()));
     }
 }

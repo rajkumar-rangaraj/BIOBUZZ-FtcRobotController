@@ -101,9 +101,17 @@ public final class ShotTableRow {
         return mixedSpeed;
     }
 
+    /** The flywheel target of this row: latched at its first label / launched ball (NaN: none yet). */
+    public double rowTarget() {
+        return rowTarget;
+    }
+
     /** Why this row can't be saved, or null. */
     public String refuseReason() {
-        return total() == 0 ? "no counts in this row (LB + D-pad after each ball)" : null;
+        if (total() == 0) {
+            return "no counts in this row (LB + D-pad after each ball)";
+        }
+        return mixedSpeed ? "speed changed during this row: LB+X to clear" : null;
     }
 
     public void clear() {
