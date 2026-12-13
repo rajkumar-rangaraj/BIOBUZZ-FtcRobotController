@@ -51,6 +51,19 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
 
     protected abstract Alliance alliance();
 
+    /**
+     * 13 Dec (team) "FIXED" AUTOs: no camera at all (no aim, no UP/DOWN check: the pre-loads go on the planned heading
+     * from the fixed spot), the GARDEN after every finished fire (pre-loads counted gone), park-by 27 s by default (up
+     * to 29). The plain BioBuzz AUTOs return false and are unchanged.
+     */
+    protected boolean fixedPlan() {
+        return false;
+    }
+
+    private int parkByMax() {
+        return fixedPlan() ? 29 : PARK_BY_MAX_SEC;
+    }
+
     static final int PARK_BY_DEFAULT_SEC = 24;
     static final int PARK_BY_MIN_SEC = 18;
     static final int PARK_BY_MAX_SEC = 27;
@@ -177,12 +190,18 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
     public void runOpMode() {
         robot = new BioBuzzRobot(hardwareMap);                  // first: Pedro below takes over the drive motors
         String visionError = null;
-        try {
-            vision = new HiveVision(hardwareMap);
-            vision.setAimTrimDeg(settings.aimTrimDeg);
-        } catch (Exception e) {
-            vision = null;
-            visionError = e.getMessage();
+        if (fixedPlan()) {
+            vision = null;                                      // FIXED: the camera is not used
+            visionError = "not used (FIXED AUTO)";
+            parkBySec = 27;
+        } else {
+            try {
+                vision = new HiveVision(hardwareMap);
+                vision.setAimTrimDeg(settings.aimTrimDeg);
+            } catch (Exception e) {
+                vision = null;
+                visionError = e.getMessage();
+            }
         }
         String pedroError = null;
         try {
@@ -705,7 +724,7 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
         robot.setIntake(0);
         if (preloads) {
             // G407: only collect more once the windmill is empty (4 balls counted, or 3 full turns of the windmill)
-            preloadsGone = counter.balls() >= AUTO_PRELOADS || feeder.shots() >= AUTO_FEED_POCKETS;
+            preloadsGone = fixedPlan() || counter.balls() >= AUTO_PRELOADS || feeder.shots() >= AUTO_FEED_POCKETS;
         }
         log.row(now(), "EVENT", String.format("FIRE done: %d balls, %d pockets, %d jams, %s%s", counter.balls(),
                 feeder.shots(), feeder.jams(), feeder.state() == ShotFeeder.State.JAMMED ? "JAMMED" : "ok",
@@ -1356,7 +1375,7 @@ public abstract class BioBuzzPedroAutoBase extends LinearOpMode {
             delaySec = Math.max(0, delaySec - 1);
         }
         if (gamepad1.rightBumperWasPressed()) {
-            parkBySec = Math.min(PARK_BY_MAX_SEC, parkBySec + 1);
+            parkBySec = Math.min(parkByMax(), parkBySec + 1);
         } else if (gamepad1.leftBumperWasPressed()) {
             parkBySec = Math.max(PARK_BY_MIN_SEC, parkBySec - 1);
         }
