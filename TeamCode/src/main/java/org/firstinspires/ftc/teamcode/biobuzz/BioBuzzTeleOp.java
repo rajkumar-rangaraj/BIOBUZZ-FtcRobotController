@@ -101,6 +101,7 @@ public class BioBuzzTeleOp extends OpMode {
     private final PinpointInitCheck pinpointCheck = PinpointInitCheck.standard();
     private int pinpointRecalibrations = 0;
     private double imuAtInit;
+    private double driveFlipDeg = 0;                            // AUTO_HANDOFF_DRIVE_FLIP_DEG while AUTO's heading is used
     private FieldHeading fieldHeading;                          // field-centric driving: heading relative to the drivers
     private String headingFrom;
     private final TapHold optionsButton = new TapHold(FIELD_CENTRIC_HOLD_SEC);   // tap = reset, hold = on/off
@@ -117,6 +118,7 @@ public class BioBuzzTeleOp extends OpMode {
         imuAtInit = robot.headingDeg();
         double fromAuto = BioBuzzMatchState.autoHeading();      // AUTO just ran: the robot hasn't moved since
         fieldHeading = FieldHeading.standard(Double.isNaN(fromAuto) ? 0 : fromAuto);
+        driveFlipDeg = Double.isNaN(fromAuto) ? 0 : AUTO_HANDOFF_DRIVE_FLIP_DEG;
         headingFrom = Double.isNaN(fromAuto) ? "as placed: the INTAKE must point AWAY from you"
                 : String.format("from AUTO: intake %.0f deg %s of away", Math.abs(fromAuto), fromAuto > 0 ? "left" : "right");
         try {
@@ -150,6 +152,7 @@ public class BioBuzzTeleOp extends OpMode {
         if (gamepad1.optionsWasPressed()) {                      // (SDK 12: options and start are one button with
             fieldHeading.reset();                                // two latches: reading both would reset twice)
             BioBuzzMatchState.clearAutoHeading();                // the drivers' choice wins, even after a re-INIT
+            driveFlipDeg = 0;
             headingFrom = "set in INIT: the intake points away from you";
         }
         if (pinpoint != null) {                                  // a gyro calibrated while moved drifts all match
@@ -353,6 +356,7 @@ public class BioBuzzTeleOp extends OpMode {
             double before = driverHeading;
             fieldHeading.reset();
             driverHeading = fieldHeading.heading();
+            driveFlipDeg = 0;
             gamepad1.rumble(200);
             setStatus("Field-centric reset: the way the intake points now = away from you");
             diag.event("DRIVE_HEADING", String.format("reset by the driver (was %.0f deg)", before));
@@ -367,7 +371,7 @@ public class BioBuzzTeleOp extends OpMode {
         boolean aimFrame = !Double.isNaN(aimCellSeenT) && matchTimer.seconds() - aimCellSeenT < AIM_FRAME_HOLD_SEC;
         boolean fieldDrive = BioBuzzMatchState.fieldCentric && !Double.isNaN(driverHeading) && !aimFrame;
         if (fieldDrive) {                                       // stick up = away from the drivers
-            double[] r = MecanumMath.driverToRobot(forward, strafe, driverHeading);
+            double[] r = MecanumMath.driverToRobot(forward, strafe, driverHeading + driveFlipDeg);
             forward = r[0];
             strafe = r[1];
         }

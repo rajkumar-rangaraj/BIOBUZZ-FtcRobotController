@@ -93,6 +93,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
     private final PinpointInitCheck pinpointCheck = PinpointInitCheck.standard();
     private int pinpointRecalibrations = 0;
     private double[] autoPose;
+    private double driveFlipDeg = 0;                            // AUTO_HANDOFF_DRIVE_FLIP_DEG while AUTO's heading is used
     private Start start = Start.CAMERA;
     private boolean headingSetInInit = false;
     private final FieldPose pose = FieldPose.standard();
@@ -260,6 +261,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
                 pose.setPose(autoPose[0], autoPose[1], autoPose[2]);
                 tagFix.poseFromStart();
                 h = autoPose[2];
+                driveFlipDeg = AUTO_HANDOFF_DRIVE_FLIP_DEG;
                 break;
             case CELL_WALL:
                 pose.setPose(AutoField.START_CELL_WALL.x, AutoField.START_CELL_WALL.y, AutoField.START_CELL_WALL.headingDeg);
@@ -275,6 +277,7 @@ public class BioBuzzPinpointTeleOp extends OpMode {
             default:
                 double fromAuto = BioBuzzMatchState.autoHeading();
                 h = headingSetInInit || Double.isNaN(fromAuto) ? 0 : fromAuto;
+                driveFlipDeg = headingSetInInit || Double.isNaN(fromAuto) ? 0 : AUTO_HANDOFF_DRIVE_FLIP_DEG;
                 pose.setHeading(h);
         }
         fieldHeading = FieldHeading.standard(h);
@@ -567,13 +570,14 @@ public class BioBuzzPinpointTeleOp extends OpMode {
             fieldHeading.reset();
             driverHeading = 0;
             pose.setHeading(0);
+            driveFlipDeg = 0;
             gamepad1.rumble(200);
             setStatus("Heading set: the intake points AWAY from you now");
             diag.event("HEADING_SET", "driver: intake away (Options)");
         }
         double driveHeading = pose.headingKnown() && pose.rawOk() ? pose.headingDeg() : driverHeading;
         if (BioBuzzMatchState.fieldCentric && !Double.isNaN(driveHeading) && !aiming) {
-            double[] r = MecanumMath.driverToRobot(forward, strafe, driveHeading);
+            double[] r = MecanumMath.driverToRobot(forward, strafe, driveHeading + driveFlipDeg);
             forward = r[0];
             strafe = r[1];
         }

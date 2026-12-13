@@ -77,6 +77,10 @@ public final class BioBuzzConstants {
     // has none. Options tap = "the intake points away from me now".
     public static final boolean FIELD_CENTRIC_DEFAULT = false;
     public static final double AUTO_HEADING_HANDOFF_SEC = 60;                    // TeleOp INIT takes AUTO's heading if this fresh
+    // 12 Dec BLUE tests (team): after AUTO, field-centric drove the robot exactly backwards (stick up came toward the
+    // drivers, left went right). Field-centric drive only, only while the heading is the one AUTO handed over: added to
+    // it. A driver Options reset ("intake away now") ends it. The pose / aim keep AUTO's heading. 0 = off.
+    public static final double AUTO_HANDOFF_DRIVE_FLIP_DEG = 180;
     public static final double HEADING_MAX_RATE_DPS = 450;                       // the robot turns <= ~300 deg/s (312 rpm,
                                                                                  // 104 mm mecanum); faster = a sensor glitch
     public static final double HEADING_GLITCH_MARGIN_DEG = 6;                    // (a hard hit's spin: both sensors agree)
